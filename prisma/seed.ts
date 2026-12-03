@@ -2,7 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '../src/generated/prisma/client'
 import { ErroDoSeed, semearBase, type ResultadoDoSeedBase } from './seeds/base'
 
-// Seed base, rodado pelo `pnpm db:seed` (prisma db seed): categorias, turnos provisórios, configurações e o
+// Seed base, rodado pelo `pnpm db:seed` (prisma db seed): categorias, os turnos da escala, configurações e o
 // primeiro Super Admin. As variáveis vêm do ambiente ou, se não estiverem nele, do .env, que o
 // prisma7.config.ts lê. SEED_ADMIN_EMAIL e SEED_ADMIN_PASSWORD só são exigidas enquanto não há usuários.
 

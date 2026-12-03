@@ -16,10 +16,11 @@ export const CATEGORIAS_INICIAIS = [
 ] as const
 
 /**
- * Turnos provisórios: os horários oficiais dependem do hospital ("Riscos e pontos em aberto", no plano). O da
- * noite termina antes de começar, porque passa da meia-noite.
+ * Turnos iniciais: os da planilha de escala do hospital (`docs/escalas.md`, ticket 24). Depois da instalação,
+ * quem cuida deles é o Super Admin, e a importação das escalas propõe o ajuste quando a planilha trouxer
+ * outros horários. O da noite termina antes de começar, porque passa da meia-noite.
  */
-export const TURNOS_PROVISORIOS = [
+export const TURNOS_INICIAIS = [
   { nome: 'Manhã', horaInicio: '07:00', horaFim: '13:00' },
   { nome: 'Tarde', horaInicio: '13:00', horaFim: '19:00' },
   { nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' },
@@ -81,8 +82,8 @@ async function novoSuperAdmin({ email = '', senha = '' }: DadosDoSuperAdmin) {
  * Seed base: o mínimo para o sistema funcionar. Pode rodar em produção e quantas vezes for preciso, porque
  * nunca muda nem apaga o que já existe:
  * - categorias e turnos só entram com a tabela vazia, na primeira instalação. Depois, quem cuida deles é o
- *   Super Admin: uma categoria renomeada não volta com o nome antigo, e um turno com o horário oficial não
- *   volta ao provisório;
+ *   Super Admin: uma categoria renomeada não volta com o nome antigo, e um turno com outro horário não volta
+ *   ao do seed;
  * - cada configuração entra só se a chave ainda não existe. Um valor alterado continua valendo, e a
  *   configuração que uma versão nova trouxer entra sozinha;
  * - o primeiro Super Admin entra só com a tabela de usuários vazia, e só então precisa do `superAdmin`.
@@ -110,7 +111,7 @@ export async function semearBase(
         ? 0
         : (
             await tx.turno.createMany({
-              data: TURNOS_PROVISORIOS.map((turno, indice) => ({ ...turno, ordem: indice + 1 })),
+              data: TURNOS_INICIAIS.map((turno, indice) => ({ ...turno, ordem: indice + 1 })),
             })
           ).count
 

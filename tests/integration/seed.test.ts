@@ -69,7 +69,7 @@ async function lerBanco() {
 }
 
 describe('seed base', () => {
-  it('cria as 7 categorias, os 3 turnos provisórios e as 8 configurações do plano', async () => {
+  it('cria as 7 categorias, os 3 turnos da escala e as 8 configurações do plano', async () => {
     await expect(semearBase(prisma, COM_ADMIN)).resolves.toEqual({
       categorias: 7,
       turnos: 3,
