@@ -66,19 +66,19 @@ A importação acha cada coluna pelo nome da primeira linha, sem diferença de m
 ## 4. Setores
 
 - **Pelo nome:** sem diferença de maiúsculas, acentos e espaços (`Pronto atendimento` é o Pronto Atendimento).
-- **Setor que o sistema não tem:** a prévia mostra o setor, quantos plantões ele tem e três escolhas: criar o setor, juntar as linhas a um setor que já existe ou deixá-las de fora. Se a aba Setores dá a ele uma unidade com o nome de um setor do sistema (Cardiologia, unidade Ambulatório), a sugestão é juntar a esse setor; senão, criar. O setor criado ganha o nome e a descrição da planilha e o slug tirado do nome, e nasce desativado: entra na pesquisa quando o Super Admin cadastrar as perguntas e ativá-lo.
+- **Setor que o sistema não tem:** a prévia mostra o setor, quantas linhas ele tem e três escolhas: criar o setor, juntar as linhas a um setor que já existe ou deixá-las de fora. Se a aba Setores dá a ele uma unidade com o nome de um setor do sistema (Cardiologia, unidade Ambulatório), a sugestão é juntar a esse setor; senão, criar. O setor criado ganha o nome e a descrição da planilha e o slug tirado do nome, e nasce desativado: entra na pesquisa quando o Super Admin cadastrar as perguntas e ativá-lo.
 - **Setor do sistema que não está na planilha:** a prévia avisa ("Raio-X não aparece na planilha"). Ele continua com a escala que já tinha, ou sem escala, e as avaliações dele sem escala ficam sem vínculo. Dá para marcar "desativar" em cada um. O padrão é manter, porque desativar tira o setor da pesquisa dos pacientes; o histórico dele continua.
 - **Quem ajusta:** só o Super Admin (`setores:gerenciar`), com cada mudança no registro de ações. O Gestor importa só as linhas dos setores dele: as outras ficam de fora, com um aviso, e a prévia dele não propõe mudanças em setores nem em turnos.
 
 Com os dados de demonstração, a planilha de referência daria esta prévia:
 
-| Setor da planilha | Plantões | Sugestão |
+| Setor da planilha | Linhas | Sugestão |
 | --- | --- | --- |
 | Pronto Atendimento | 18 | Já existe |
 | Clínica Médica, Cardiologia, Ortopedia, Pediatria, Ginecologia, Neurologia e Dermatologia (unidade Ambulatório) | 30 | Juntar ao Ambulatório |
 | Cirurgia Geral (unidade Centro Cirúrgico) | 3 | Criar, desativado |
 | UTI Adulto (unidade Unidade de Terapia Intensiva) | 9 | Criar, desativado |
-| Internação, Raio-X, Laboratório e Maternidade | — | Não aparecem na planilha: manter (padrão) ou desativar |
+| Internação, Raio-X e Laboratório | — | Não aparecem na planilha: manter (padrão) ou desativar. A Maternidade, já desativada, e o Ambulatório, que recebe as linhas, não entram no aviso |
 
 ## 5. Profissionais
 
@@ -105,6 +105,7 @@ flowchart LR
 ```
 
 - O vínculo é feito na confirmação da escala, para as avaliações que ela cobre, e na hora, para a avaliação que chega depois. Uma importação nova refaz os vínculos dos dias dela.
+- Sem escala que cubra o dia (antes da data de início, ou num setor que nenhuma escala tem), a avaliação fica sem vínculo nenhum, e o detalhe dela não mostra a equipe.
 - `VINCULADA_PROFISSIONAL` fica de fora: só com uma evidência de quem atendeu, como uma pergunta "Quem atendeu você?", que a pesquisa não tem.
 
 ## 8. A importação, passo a passo
@@ -155,7 +156,7 @@ Duas semanas de exemplo cabem em poucas linhas, porque a escala semanal se repet
 O que a importação entende:
 
 - **O plantão de 12 horas** de Rodrigo Pires, na segunda, das 07:00 às 19:00, vale para a Manhã e a Tarde do Pronto Atendimento.
-- **Uma avaliação** do Pronto Atendimento, de uma segunda-feira à tarde, fica ligada ao plantão dele (`VINCULADA_EQUIPE`). Uma da Internação, numa terça à noite, não tem ninguém na escala e fica `NAO_VINCULADA`.
+- **Uma avaliação** do Pronto Atendimento, de uma segunda-feira à tarde, fica ligada ao plantão dele (`VINCULADA_EQUIPE`). Uma da Internação, numa quarta-feira de manhã, fica `NAO_VINCULADA`: a escala cobre o dia, e o turno não tem ninguém.
 - **A avaliação de uma terça à noite** no Pronto Atendimento fica ligada a Fernanda Kuhn, da noite de segunda, que pega a madrugada de terça, e a Rodrigo Pires, da noite de terça (seção 6).
 - **Rodrigo Pires** aparece duas vezes e é um profissional só, pelo registro.
 
@@ -187,7 +188,28 @@ Na planilha de referência:
 - **Traço no lugar do número**, como o `—` das vagas: as colunas ignoradas não dão problema.
 - **Cabeçalho na primeira linha:** abas e colunas a mais são ignoradas; a aba da escala é a que tem as colunas obrigatórias, qualquer que seja o nome dela.
 
-## 13. Pendências
+## 13. Na API (ticket 25)
 
-- **A planilha oficial** e o nome de quem a mantém em cada setor: pedidos ao hospital na homologação ([ticket 20](tickets/20-publicacao-em-homologacao.md)). Quando chegar, ela é conferida contra este documento, e o que mudar entra aqui e no ticket 25.
+Todas as rotas pedem `escalas:gerenciar`, do Super Admin e do Gestor. O contrato completo está no Swagger (`/api/docs`).
+
+| Rota | O que faz |
+| --- | --- |
+| `GET /escalas` | As escalas confirmadas que têm algum setor da pessoa, só com esses setores, e os rascunhos que ela importou, da importação mais recente para a mais antiga |
+| `GET /escalas/modelo.xlsx` | O modelo básico (seção 9), sem as linhas do exemplo |
+| `POST /escalas/importar` | Recebe o `.xlsx` no corpo, com o `Content-Type` do Excel ou `application/octet-stream`, e o nome do arquivo em `?arquivo=`. Devolve a prévia (seção 8) e a grava como rascunho |
+| `POST /escalas/:id/confirmar` | Recebe as escolhas e, na escala semanal, `vigenteDesde`. Grava tudo numa transação só |
+
+- **Limites:** 5 MB de arquivo, 50 MB depois de descompactado e 10.000 linhas na aba da escala. O arquivo que não serve dá 400, com a mensagem também no campo `arquivo`.
+- **As escolhas:** cada proposta vai pela `chave` que a prévia deu: `turnos` (`aplicar`), `setoresNovos` (`CRIAR`, `JUNTAR` com o `setorId` ou `DEIXAR_DE_FORA`) e `desativarSetores` (os IDs dos setores fora da planilha). A proposta que não vier segue a sugestão; a desativação, só se vier.
+- **A prévia que envelheceu:** a confirmação refaz a conta sobre os turnos e os setores de agora. Se as propostas mudaram (outra importação ajustou um turno, alguém criou o setor), dá 409, e a planilha precisa ser enviada de novo.
+- **Quem confirma:** só quem importou. Para os outros, o rascunho dá 404; confirmar de novo dá 409.
+- **A escala com datas** vale do primeiro ao último dia das linhas e não leva `vigenteDesde`.
+- **O vínculo** é refeito na confirmação, nas avaliações dos setores da escala a partir da data de início (na com datas, até o dia seguinte ao último, por causa da madrugada), e na gravação de cada avaliação nova. A consulta está em `src/database/vinculos.ts`.
+- **O detalhe da avaliação** (`GET /respostas/:id`) traz `equipe`: `null` sem escala; senão a situação do vínculo e os profissionais, com a função e o horário, os da noite da véspera primeiro.
+- **Registro de ações:** `importacao_de_escala` e `confirmacao_de_escala`, com os setores da escala; o ajuste e a criação de turnos e setores gravam as ações dos cadastros.
+- **Dados de demonstração:** uma escala semanal confirmada na Internação e no Pronto Atendimento, com os profissionais do exemplo da seção 10, estendida à semana inteira.
+
+## 14. Pendências
+
+- **A planilha oficial** e o nome de quem a mantém em cada setor: pedidos ao hospital na homologação ([ticket 20](tickets/20-publicacao-em-homologacao.md)). Quando chegar, ela é conferida contra este documento, e o que mudar entra aqui e num ticket novo.
 - **Notas por profissional:** só com o aval do RH ou do jurídico do hospital, e com uma evidência de quem atendeu.
