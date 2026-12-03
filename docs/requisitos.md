@@ -155,7 +155,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-AUT-02 | Manter a sessão. **Aceite:** o token de acesso vale 15 min e é renovado uma vez sozinho; recarregar a página não pede a senha de novo por até 7 dias | E | Segurança | `POST /auth/refresh` | `auth.test.ts` |
 | RF-AUT-03 | Sair. **Aceite:** o logout revoga a sessão e apaga o cookie | E | Segurança | `POST /auth/logout` | `auth.test.ts` |
 | RF-AUT-04 | Saber quem está logado, com perfil, permissões e setores. **Aceite:** o menu mostra só o que o perfil pode usar | E | B-07 | `GET /auth/me` | `auth.test.ts`; front `menu.test.ts` |
-| RF-AUT-05 | Trocar a própria senha, obrigatório no primeiro acesso. **Aceite:** mínimo de 10 caracteres, com letras e números; a troca encerra as outras sessões | E | Segurança | `PATCH /auth/senha` | `auth.test.ts`, `senha.test.ts` |
+| RF-AUT-05 | Trocar a própria senha, obrigatório no primeiro acesso. **Aceite:** mínimo de 10 caracteres, com letras e números; a troca encerra as outras sessões; com a senha provisória, a troca não pede a senha atual, a nova precisa ser diferente da provisória e a sessão provisória dura 30 minutos | E | Segurança | `PATCH /auth/senha` | `auth.test.ts`, `senha.test.ts` |
 
 #### Cadastros
 

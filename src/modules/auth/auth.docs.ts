@@ -69,7 +69,8 @@ export function documentarAuth(registry: OpenAPIRegistry) {
     name: COOKIE_DO_REFRESH,
     description:
       `Refresh token de 7 dias, gravado pelo login num cookie HttpOnly, Secure e SameSite=Strict, que o ` +
-      `navegador envia só às rotas de \`${CAMINHO_DO_COOKIE}\`. Cada uso troca o token por um novo.`,
+      `navegador envia só às rotas de \`${CAMINHO_DO_COOKIE}\`. Cada uso troca o token por um novo. Com a ` +
+      'senha provisória, vale 30 minutos, e a troca não estica o prazo.',
   })
 
   documentarRota(registry, {
@@ -78,7 +79,8 @@ export function documentarAuth(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Entra com e-mail e senha',
     description:
-      'Devolve o token de acesso no corpo e grava o refresh no cookie. Cada login com sucesso vai para a ' +
+      'Devolve o token de acesso no corpo e grava o refresh no cookie; com a senha provisória, a sessão dura ' +
+      '30 minutos, só para criar a senha. Cada login com sucesso vai para a ' +
       'auditoria. Depois de 5 tentativas erradas em 15 minutos para o mesmo IP e e-mail, a próxima recebe ' +
       '429, mesmo com a senha certa, até a janela acabar; o `Retry-After` diz quantos segundos faltam.',
     requisicao: login,
@@ -143,9 +145,12 @@ export function documentarAuth(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Troca a própria senha',
     description:
-      'Obrigatória no primeiro acesso, com a senha provisória. Encerra as outras sessões e grava um refresh ' +
-      'novo no cookie, para quem trocou continuar logado. Senha atual errada volta em `senhaAtual`, e senha ' +
-      'nova fora da regra, em `novaSenha`.',
+      'Obrigatória no primeiro acesso, com a senha provisória. Enquanto a conta está com a senha provisória ' +
+      '(`trocarSenha: true`), o `senhaAtual` pode faltar: a pessoa acabou de digitá-la no login, e a sessão ' +
+      'aberta com ela dura 30 minutos, sem a renovação esticar o prazo. Nas outras contas, o `senhaAtual` é ' +
+      'obrigatório. Encerra as outras sessões e grava um refresh novo, de duração normal, no cookie, para ' +
+      'quem trocou continuar logado. Senha atual errada ou faltando volta em `senhaAtual`, e senha nova fora ' +
+      'da regra ou igual à gravada, em `novaSenha`.',
     security: EXIGE_LOGIN,
     requisicao: trocarSenha,
     respostas: { 204: { description: 'Senha trocada.', headers: COOKIE_GRAVADO } },
@@ -153,7 +158,8 @@ export function documentarAuth(registry: OpenAPIRegistry) {
       {
         codigo: 'VALIDACAO',
         quando:
-          'senha atual errada (em `senhaAtual`) ou senha nova fora da regra ou igual à atual (em `novaSenha`).',
+          'senha atual errada, ou faltando numa conta sem a senha provisória (em `senhaAtual`), ou senha nova ' +
+          'fora da regra ou igual à atual ou à provisória (em `novaSenha`).',
         detalhes: [{ campo: 'senhaAtual', mensagem: MENSAGEM_SENHA_ATUAL_ERRADA }],
       },
       'NAO_AUTENTICADO',

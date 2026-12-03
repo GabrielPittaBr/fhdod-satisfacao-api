@@ -15,6 +15,7 @@ import { bearer, cookie, cookieDoRefresh, entrar, tokenDeAcesso } from '../helpe
 
 const SETE_DIAS_S = 7 * 24 * 60 * 60
 const QUINZE_MINUTOS_MS = 15 * 60 * 1000
+const TRINTA_MINUTOS_MS = 30 * 60 * 1000
 const REFRESH = /^[A-Za-z0-9_-]{43}$/
 const COOKIE_PROTEGIDO = { httponly: true, secure: true, samesite: 'Strict', path: '/api/v1/auth' }
 const IP = '203.0.113.10'
@@ -86,6 +87,31 @@ describe('POST /api/v1/auth/login', () => {
     ])
     expect(JSON.stringify(tokens)).not.toContain(valor)
     expect((tokens[0]!.expiraEm.getTime() - Date.now()) / (SETE_DIAS_S * 1000)).toBeCloseTo(1, 3)
+  })
+
+  it('com a senha provisória, o refresh vale 30 minutos, e a renovação não estica o prazo', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const usuario = await criarUsuario({ trocarSenha: true })
+
+    const resposta = await login({ email: usuario.email, senha: SENHA_DE_TESTE })
+
+    const primeiro = cookieDoRefresh(resposta)
+    expect(primeiro?.atributos).toMatchObject({ 'max-age': String(TRINTA_MINUTOS_MS / 1000) })
+    const [registro] = await prisma.refreshToken.findMany()
+    expect(registro!.expiraEm.getTime() - Date.now()).toBe(TRINTA_MINUTOS_MS)
+
+    // Renovada 20 minutos depois, a sessão continua vencendo no mesmo instante.
+    vi.setSystemTime(Date.now() + 20 * 60 * 1000)
+    const renovada = await renovar(primeiro?.valor).expect(200)
+    const segundo = cookieDoRefresh(renovada)
+    const novo = await prisma.refreshToken.findUniqueOrThrow({
+      where: { tokenHash: hashDoToken(segundo!.valor) },
+    })
+    expect(novo.expiraEm).toEqual(registro!.expiraEm)
+    expect(segundo?.atributos).toMatchObject({ 'max-age': String(10 * 60) })
+
+    vi.setSystemTime(registro!.expiraEm.getTime() + 1000)
+    await renovar(segundo?.valor).expect(401)
   })
 
   it('aceita o e-mail com qualquer combinação de maiúsculas', async () => {
@@ -546,7 +572,71 @@ describe('PATCH /api/v1/auth/senha', () => {
         usuarioId: usuario.id,
         entidade: 'usuarios',
         entidadeId: String(usuario.id),
+        dados: { semSenhaAtual: false },
       }),
+    ])
+  })
+
+  it('no primeiro acesso, troca sem a senha atual, e a sessão nova é a normal', async () => {
+    const usuario = await criarUsuario({ trocarSenha: true })
+    const { tokenAcesso, refresh } = await entrar(app, usuario.email)
+
+    const resposta = await trocar(tokenAcesso, { novaSenha: NOVA_SENHA }, refresh)
+
+    expect(resposta.status).toBe(204)
+    const depois = await prisma.usuario.findUniqueOrThrow({ where: { id: usuario.id } })
+    expect(depois.trocarSenha).toBe(false)
+    await expect(senhaConfere(depois.senhaHash, NOVA_SENHA)).resolves.toBe(true)
+    // A sessão aberta pela troca dura os dias de sempre, e não os 30 minutos da provisória.
+    const novo = await prisma.refreshToken.findUniqueOrThrow({
+      where: { tokenHash: hashDoToken(cookieDoRefresh(resposta)!.valor) },
+    })
+    expect((novo.expiraEm.getTime() - Date.now()) / (SETE_DIAS_S * 1000)).toBeCloseTo(1, 3)
+    await expect(prisma.auditoria.findMany({ where: { acao: 'troca_de_senha' } })).resolves.toEqual([
+      expect.objectContaining({ usuarioId: usuario.id, dados: { semSenhaAtual: true } }),
+    ])
+  })
+
+  it('depois de trocar a provisória, a senha atual volta a ser obrigatória', async () => {
+    const usuario = await criarUsuario()
+    const { tokenAcesso, refresh } = await entrar(app, usuario.email)
+
+    const resposta = await trocar(tokenAcesso, { novaSenha: NOVA_SENHA })
+
+    expect(resposta.status).toBe(400)
+    expect(resposta.body.erro.detalhes).toEqual([{ campo: 'senhaAtual', mensagem: 'Digite a senha atual' }])
+    await expect(prisma.usuario.findUniqueOrThrow({ where: { id: usuario.id } })).resolves.toMatchObject({
+      senhaHash: usuario.senhaHash,
+    })
+    expect(await prisma.auditoria.count({ where: { acao: 'troca_de_senha' } })).toBe(0)
+    await renovar(refresh).expect(200)
+  })
+
+  it('sem a senha atual, a nova igual à provisória dá 400 em novaSenha', async () => {
+    const usuario = await criarUsuario({ trocarSenha: true })
+    const { tokenAcesso } = await entrar(app, usuario.email)
+
+    const resposta = await trocar(tokenAcesso, { novaSenha: SENHA_DE_TESTE })
+
+    expect(resposta.status).toBe(400)
+    expect(resposta.body.erro.detalhes).toEqual([
+      { campo: 'novaSenha', mensagem: 'A nova senha precisa ser diferente da provisória.' },
+    ])
+    await expect(prisma.usuario.findUniqueOrThrow({ where: { id: usuario.id } })).resolves.toMatchObject({
+      senhaHash: usuario.senhaHash,
+      trocarSenha: true,
+    })
+  })
+
+  it('no primeiro acesso, a senha atual, se vier, continua sendo conferida', async () => {
+    const usuario = await criarUsuario({ trocarSenha: true })
+    const { tokenAcesso } = await entrar(app, usuario.email)
+
+    const resposta = await trocar(tokenAcesso, { senhaAtual: 'senha-errada-123', novaSenha: NOVA_SENHA })
+
+    expect(resposta.status).toBe(400)
+    expect(resposta.body.erro.detalhes).toEqual([
+      { campo: 'senhaAtual', mensagem: 'A senha atual não confere.' },
     ])
   })
 
