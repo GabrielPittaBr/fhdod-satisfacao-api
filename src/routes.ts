@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import auditoriaRoutes from './modules/auditoria/auditoria.routes'
 import { criarAuthRoutes } from './modules/auth/auth.routes'
 import categoriasRoutes from './modules/categorias/categorias.routes'
 import contatosRoutes from './modules/contatos/contatos.routes'
@@ -31,5 +32,6 @@ export function criarRotas(): Router {
   routes.use(dashboardRoutes)
   routes.use(exportacaoRoutes)
   routes.use(tvWallRoutes)
+  routes.use(auditoriaRoutes)
   return routes
 }

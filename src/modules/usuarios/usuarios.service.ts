@@ -1,4 +1,4 @@
-import type { Autor } from '../../database/auditoria'
+import { autorDe } from '../../database/auditoria'
 import { traduzirErroDoPrisma } from '../../database/erros'
 import { AppError } from '../../shared/errors/app-error'
 import type { UsuarioAutenticado } from '../../shared/security/acesso'
@@ -16,10 +16,6 @@ import {
   type Usuario,
   type UsuarioCriado,
 } from './usuarios.schemas'
-
-function autorDe(usuario: UsuarioAutenticado, ip: string | null): Autor {
-  return { usuarioId: usuario.id, ip }
-}
 
 async function buscarExistente(id: number): Promise<Usuario> {
   const usuario = await usuariosRepository.buscar(id)

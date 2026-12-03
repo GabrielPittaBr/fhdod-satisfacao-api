@@ -82,6 +82,7 @@ export const usuariosRepository = {
           acao: 'criacao_de_usuario',
           entidade: ENTIDADE,
           entidadeId: usuario.id,
+          setores: [],
           dados: { nome, email, perfil },
         }),
       })
@@ -89,20 +90,32 @@ export const usuariosRepository = {
     })
   },
 
-  /** Muda o nome e o perfil. Só a mudança de perfil vai para a auditoria, com o antes e o depois. */
+  /**
+   * Muda o nome e o perfil. Cada mudança vai para a auditoria numa linha, com o antes e o depois: a do nome
+   * (`alteracao_de_nome_do_usuario`) e a do perfil (`alteracao_de_perfil`).
+   */
   editar(atual: Usuario, dados: { nome: string; perfil: Perfil }, autor: Autor): Promise<Usuario> {
+    const mudancas = [
+      ...(dados.nome === atual.nome
+        ? []
+        : [{ acao: 'alteracao_de_nome_do_usuario' as const, antes: atual.nome, depois: dados.nome }]),
+      ...(dados.perfil === atual.perfil
+        ? []
+        : [{ acao: 'alteracao_de_perfil' as const, antes: atual.perfil, depois: dados.perfil }]),
+    ]
     return prisma.$transaction(async (tx) => {
       const usuario = await tx.usuario.update({ where: { id: atual.id }, data: dados, select: CAMPOS })
-      if (dados.perfil !== atual.perfil) {
-        await tx.auditoria.create({
-          data: linhaDeAuditoria(autor, {
-            acao: 'alteracao_de_perfil',
+      await tx.auditoria.createMany({
+        data: mudancas.map(({ acao, antes, depois }) =>
+          linhaDeAuditoria(autor, {
+            acao,
             entidade: ENTIDADE,
             entidadeId: atual.id,
-            dados: { antes: atual.perfil, depois: dados.perfil },
+            setores: [],
+            dados: { antes, depois },
           }),
-        })
-      }
+        ),
+      })
       return paraContrato(usuario)
     })
   },
@@ -122,6 +135,7 @@ export const usuariosRepository = {
           acao: 'alteracao_de_setores_do_usuario',
           entidade: ENTIDADE,
           entidadeId: atual.id,
+          setores: [...atual.setorIds, ...setorIds],
           dados: { antes: atual.setorIds, depois: setorIds },
         }),
       }),
@@ -138,6 +152,7 @@ export const usuariosRepository = {
           acao: 'alteracao_de_status_de_usuario',
           entidade: ENTIDADE,
           entidadeId: atual.id,
+          setores: [],
           dados: { ativo },
         }),
       }),
@@ -157,6 +172,7 @@ export const usuariosRepository = {
           acao: 'redefinicao_de_senha',
           entidade: ENTIDADE,
           entidadeId: atual.id,
+          setores: [],
         }),
       }),
     ])

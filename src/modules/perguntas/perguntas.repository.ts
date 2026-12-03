@@ -102,6 +102,7 @@ export const perguntasRepository = {
           acao: 'criacao_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: pergunta.id,
+          setores: [setorId],
           dados: { setorId, ...conteudo(nova) },
         }),
       })
@@ -122,6 +123,7 @@ export const perguntasRepository = {
           acao: 'edicao_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: atual.id,
+          setores: [atual.setorId],
           dados: { setorId: atual.setorId, antes: conteudo(atual), depois: conteudo(nova) },
         }),
       })
@@ -154,6 +156,7 @@ export const perguntasRepository = {
           acao: 'reordenacao_de_perguntas',
           entidade: ENTIDADE,
           entidadeId: null,
+          setores: [setorId],
           dados: { setorId, antes: atuais.map(({ id }) => id), depois: ids },
         }),
       }),
@@ -169,6 +172,7 @@ export const perguntasRepository = {
           acao: 'alteracao_de_status_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: pergunta.id,
+          setores: [pergunta.setorId],
           dados: { setorId: pergunta.setorId, ativa },
         }),
       }),

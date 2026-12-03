@@ -92,7 +92,15 @@ function noBanco(id: number) {
 function auditoria() {
   return prisma.auditoria.findMany({
     orderBy: { id: 'asc' },
-    select: { usuarioId: true, acao: true, entidade: true, entidadeId: true, dados: true },
+    select: {
+      usuarioId: true,
+      acao: true,
+      entidade: true,
+      entidadeId: true,
+      dados: true,
+      setoresDaAcao: true,
+      setoresDoAutor: true,
+    },
   })
 }
 
@@ -294,6 +302,9 @@ describe('POST /setores/:setorId/perguntas', () => {
         entidade: 'perguntas',
         entidadeId: String(id),
         ip: '198.51.100.7',
+        // O setor da pergunta e os setores de quem criou, no momento da criação.
+        setoresDaAcao: [setor.id],
+        setoresDoAutor: [setor.id],
         dados: {
           setorId: setor.id,
           texto: TEXTO,
@@ -514,6 +525,8 @@ describe('PATCH /perguntas/:id', () => {
     expect(await auditoria()).toEqual([
       {
         usuarioId: gestor.usuarioId,
+        setoresDaAcao: [setor.id],
+        setoresDoAutor: [setor.id],
         acao: 'edicao_de_pergunta',
         entidade: 'perguntas',
         entidadeId: String(id),
@@ -748,6 +761,8 @@ describe('PUT /setores/:setorId/perguntas/ordem', () => {
     expect(await auditoria()).toEqual([
       {
         usuarioId: gestor.usuarioId,
+        setoresDaAcao: [setor.id],
+        setoresDoAutor: [setor.id],
         acao: 'reordenacao_de_perguntas',
         entidade: 'perguntas',
         entidadeId: null,
@@ -874,6 +889,8 @@ describe('PATCH /perguntas/:id/status', () => {
 
     const linha = {
       usuarioId: gestor.usuarioId,
+      setoresDaAcao: [setor.id],
+      setoresDoAutor: [setor.id],
       acao: 'alteracao_de_status_de_pergunta',
       entidade: 'perguntas',
       entidadeId: String(pergunta.id),

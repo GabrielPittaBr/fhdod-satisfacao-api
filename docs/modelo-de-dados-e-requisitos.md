@@ -76,6 +76,7 @@ O PostgreSQL também guarda documentos, e o modelo usa isso onde o formato varia
 | `configuracoes.valor` | `jsonb` | Cada configuração tem um tipo (número ou texto) |
 | `auditoria.dados` | `jsonb` | Cada ação registra detalhes diferentes |
 | `perguntas.opcoes` | `text[]` | Lista simples, só na múltipla escolha |
+| `auditoria.setores_da_acao` e `setores_do_autor` | `integer[]` | Listas gravadas uma vez, comparadas inteiras no escopo do Gestor |
 
 ### 2.4 Por que PostgreSQL entre os relacionais
 
@@ -86,7 +87,7 @@ O plano começou com MySQL e passou para PostgreSQL antes de existir código ("P
 | Agregação com `FILTER` | Promotores, neutros e detratores numa única consulta |
 | `generate_series` e `date_trunc` | Evolução com os períodos sem resposta |
 | `timestamptz` e `AT TIME ZONE` | Envio gravado em UTC, agrupado pelo dia de Brasília |
-| Arrays | Opções das perguntas e o escopo de setores do usuário num parâmetro só (`= ANY(...)`) |
+| Arrays | Opções das perguntas, o escopo de setores do usuário num parâmetro só (`= ANY(...)`) e o escopo do registro de ações (`&&` e `<@`, com índice GIN) |
 | `jsonb` | Configurações e auditoria |
 | Índice único sobre expressão | Categorias sem nome repetido, mesmo com maiúsculas diferentes (`lower(nome)`) |
 
@@ -230,6 +231,8 @@ erDiagram
         int id PK
         int usuario_id FK
         jsonb dados
+        int_array setores_da_acao
+        int_array setores_do_autor
         inet ip
     }
 ```
@@ -284,8 +287,11 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 | `perguntas (setor_id)` | Perguntas de um setor |
 | `usuario_setores (setor_id)` | Quem enxerga um setor |
 | `refresh_tokens (usuario_id)` | Revogar as sessões de uma pessoa |
+| `auditoria (criado_em, id)` | O registro de ações, da mais recente para a mais antiga, e o filtro por período |
+| `auditoria (usuario_id, criado_em)` | O filtro "Quem fez" |
+| `auditoria (setores_da_acao)` e `auditoria (setores_do_autor)`, GIN | O escopo do Gestor (`&&` e `<@`) e o filtro por setor (`@>`) |
 
-No PostgreSQL, chave estrangeira não cria índice sozinha. O teste `tests/integration/modelo-de-dados.test.ts` falha quando aparece uma chave sem índice que não esteja na lista de exceções, cada uma com o motivo. Hoje são 7: `auditoria.usuario_id`, `comentarios.categoria_id`, `configuracoes.atualizado_por_id`, `contatos_retorno.responsavel_id`, `perguntas.categoria_id`, `respostas.turno_id` e `tv_telas.criado_por_id`.
+No PostgreSQL, chave estrangeira não cria índice sozinha. O teste `tests/integration/modelo-de-dados.test.ts` falha quando aparece uma chave sem índice que não esteja na lista de exceções, cada uma com o motivo. Hoje são 6: `comentarios.categoria_id`, `configuracoes.atualizado_por_id`, `contatos_retorno.responsavel_id`, `perguntas.categoria_id`, `respostas.turno_id` e `tv_telas.criado_por_id`.
 
 ### 4.5 Tipos enumerados
 
@@ -462,18 +468,23 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `acao` | `text` | Não | | Login, mudança, exportação, telefone revelado... |
 | `entidade`, `entidade_id` | `text` | Não / Sim | | O que foi afetado |
 | `dados` | `jsonb` | Sim | | Detalhes da ação, sem dado pessoal do paciente |
+| `setores_da_acao` | `integer[]` | Não | Padrão: vazio | Os setores que a ação envolve, como o da pergunta editada; vazio na ação sem setor, como o login |
+| `setores_do_autor` | `integer[]` | Não | Padrão: vazio | Os setores de quem fez, no momento da ação; vazio para quem enxerga todos (Super Admin e Ouvidoria) |
 | `ip` | `inet` | Sim | | IP de quem usa o painel; o do paciente nunca é gravado |
 | `criado_em` | `timestamptz(3)` | Não | | |
 
 ## 6. Normalização
 
-O modelo está na terceira forma normal: cada coluna depende só da chave da própria tabela, e o que se repete (setores, categorias, turnos, perguntas, perfis) está em tabela própria ou em tipo enumerado. Três colunas guardam de propósito um dado que poderia ser derivado:
+O modelo está na terceira forma normal: cada coluna depende só da chave da própria tabela, e o que se repete (setores, categorias, turnos, perguntas, perfis) está em tabela própria ou em tipo enumerado. Estas colunas guardam de propósito um dado que poderia ser derivado:
 
 | Coluna | Poderia vir de | Por que fica gravada |
 | --- | --- | --- |
 | `resposta_itens.pergunta_texto`, `tipo` e `categoria_id` | `perguntas` | É o que a pessoa leu **naquele dia**. Se o gestor reescrever a pergunta, a resposta antiga continua com o sentido original |
 | `respostas.classificacao` | O NPS, as notas e os limites de `configuracoes` | Os limites podem mudar; a avaliação fica com a classificação do momento do envio |
 | `contatos_retorno.telefone_final` | `telefone_cifrado` | Mostrar o número mascarado sem decifrar, nem precisar da permissão de ver telefones |
+| `auditoria.setores_do_autor` | `usuario_setores` | É a lista **no momento da ação**. Se a pessoa troca de setor, o que ela fez antes continua aparecendo para o gestor do setor antigo |
+
+As duas listas de setores da `auditoria` (`integer[]`) fogem da primeira forma normal, como as opções das perguntas. Uma tabela de ligação (`auditoria_setores`) faria o mesmo, com uma junção a mais em cada consulta do registro. Como as listas só são gravadas uma vez, nunca editadas, e o escopo do Gestor é uma comparação entre listas (`&&` e `<@`, com índice GIN), elas ficam na própria linha. Os IDs não têm chave estrangeira: um setor nunca é apagado (só desativado), e o registro mostra o nome de hoje.
 
 ## 7. Scripts de criação e povoamento
 

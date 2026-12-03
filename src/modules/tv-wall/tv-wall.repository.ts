@@ -1,7 +1,11 @@
+import { linhaDeAuditoria, type Autor } from '../../database/auditoria'
 import { prisma } from '../../database/prisma'
 import type { Prisma } from '../../generated/prisma/client'
 import { porNome } from '../../shared/rules/ordem-alfabetica'
 import type { TelaTv } from './tv-wall.schemas'
+
+// Linhas da auditoria: a criação e a mudança de situação de uma tela, que não é de um setor. O token nunca vai.
+const ENTIDADE = 'tv_telas'
 
 /** Os campos da `TelaTv` do contrato. O hash do token nunca sai daqui, nem na criação. */
 const CAMPOS = { id: true, nome: true, ativa: true, ultimoAcessoEm: true } satisfies Prisma.TvTelaSelect
@@ -26,14 +30,42 @@ export const tvWallRepository = {
     return telas.map(paraContrato).sort(porNome)
   },
 
-  async criar(tela: NovaTela): Promise<TelaTv> {
-    return paraContrato(await prisma.tvTela.create({ data: tela, select: CAMPOS }))
+  /** Cria a tela e registra na auditoria, com o nome e sem o token. */
+  criar(tela: NovaTela, autor: Autor): Promise<TelaTv> {
+    return prisma.$transaction(async (tx) => {
+      const criada = await tx.tvTela.create({ data: tela, select: CAMPOS })
+      await tx.auditoria.create({
+        data: linhaDeAuditoria(autor, {
+          acao: 'criacao_de_tela_de_tv',
+          entidade: ENTIDADE,
+          entidadeId: criada.id,
+          setores: [],
+          dados: { nome: tela.nome },
+        }),
+      })
+      return paraContrato(criada)
+    })
   },
 
-  /** Ativa ou desativa. Devolve `false` se a tela não existir. */
-  async alterarStatus(id: number, ativa: boolean): Promise<boolean> {
-    const { count } = await prisma.tvTela.updateMany({ where: { id }, data: { ativa } })
-    return count > 0
+  /**
+   * Ativa ou desativa e registra na auditoria. Devolve `false` se a tela não existir. A tela que já está na
+   * situação pedida não é gravada nem vai para a auditoria: a condição vai no próprio `UPDATE`.
+   */
+  alterarStatus(id: number, ativa: boolean, autor: Autor): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      const { count } = await tx.tvTela.updateMany({ where: { id, ativa: !ativa }, data: { ativa } })
+      if (count === 0) return (await tx.tvTela.count({ where: { id } })) > 0
+      await tx.auditoria.create({
+        data: linhaDeAuditoria(autor, {
+          acao: 'alteracao_de_status_de_tela_de_tv',
+          entidade: ENTIDADE,
+          entidadeId: id,
+          setores: [],
+          dados: { ativa },
+        }),
+      })
+      return true
+    })
   },
 
   /** A tela do token, pelo hash, com o que a autenticação confere; `null` se nenhuma tela tiver este token. */

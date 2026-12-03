@@ -49,6 +49,7 @@ O modelo em si está em [`modelo-de-dados-e-requisitos.md`](modelo-de-dados-e-re
 | Parte visível de um segredo | Nome do que mostra | `telefone_final` (os 4 últimos dígitos) |
 | Valor de tipo variável | Prefixo `valor` + o tipo | `valor_numero`, `valor_texto`; `configuracoes.valor` (`jsonb`) |
 | Cópia de outra tabela | Nome da origem + o campo | `pergunta_texto` (cópia de `perguntas.texto`) |
+| Lista de IDs | Plural do que a lista guarda, com o papel | `setores_da_acao`, `setores_do_autor` (`integer[]`, não nulas, vazias por padrão) |
 
 - **`ativo` ou `ativa`:** concorda com o gênero da entidade (`setores.ativo`, `perguntas.ativa`, `categorias.ativa`, `tv_telas.ativa`).
 - **Todo instante é `timestamptz(3)`.** Sem o `@db.Timestamptz(3)`, o Prisma criaria `timestamp` sem fuso.
@@ -69,6 +70,7 @@ O modelo em si está em [`modelo-de-dados-e-requisitos.md`](modelo-de-dados-e-re
 
 - **Toda chave estrangeira usada para buscar os registros filhos tem índice** (`@@index` no schema). As que não precisam ficam, com o motivo, na lista `CHAVES_SEM_INDICE` de [`tests/integration/modelo-de-dados.test.ts`](../tests/integration/modelo-de-dados.test.ts), e o teste falha quando aparece uma chave nova sem índice e sem motivo.
 - **Índice composto** começa pela coluna mais filtrada: `(setor_id, enviado_em)`.
+- **Lista comparada inteira** (`&&`, `<@`, `@>`) usa índice GIN (`type: Gin` no `@@index`): `auditoria (setores_da_acao)` e `auditoria (setores_do_autor)`.
 - **Uma chave única que já começa pela coluna buscada dispensa outro índice**, e o schema diz isso num comentário (`usuario_setores`, `resposta_itens`).
 
 ## 6. Relacionamentos
@@ -93,7 +95,7 @@ Todas as chaves estrangeiras têm `ON UPDATE CASCADE`, o padrão do Prisma. Como
 
 - **CRUD pela API do Prisma** (`prisma.setor.findMany`, `prisma.pergunta.update`...).
 - **Relatórios com `$queryRaw` em template**, sempre com parâmetros: `${valor}` vira `$1`, `$2`... e nunca é colado no texto do SQL. Pedaços reaproveitados são `Prisma.sql` e se juntam com `Prisma.join`; nenhum SQL é montado com texto vindo do usuário.
-- **Apelidos fixos nas consultas:** `r` para `respostas`, `i` para `resposta_itens`, `s` para `setores`, `c` para `categorias` e `co` para `comentarios`. As condições comuns do painel (`src/database/filtros-do-painel.ts`) contam com o apelido `r`.
+- **Apelidos fixos nas consultas:** `r` para `respostas`, `i` para `resposta_itens`, `s` para `setores`, `c` para `categorias`, `co` para `comentarios` e `a` para `auditoria`. As condições comuns do painel (`src/database/filtros-do-painel.ts`) contam com o apelido `r`.
 - **Colunas devolvidas em camelCase entre aspas**, como o TypeScript espera: `r.setor_id AS "setorId"`.
 - **`::int` nas contagens e somas**, para chegarem como `number`, e não como `BigInt`.
 - **Enums comparados com conversão explícita**, como em `r.canal = ${canal}::canal`.

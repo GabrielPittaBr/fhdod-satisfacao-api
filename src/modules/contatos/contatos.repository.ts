@@ -86,6 +86,7 @@ export const contatosRepository = {
         acao: 'revelacao_de_telefone',
         entidade: ENTIDADE,
         entidadeId: pedido.id,
+        setores: [pedido.setorId],
         dados: { respostaId: pedido.respostaId, setorId: pedido.setorId },
       }),
     })

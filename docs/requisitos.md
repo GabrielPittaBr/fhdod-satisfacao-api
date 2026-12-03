@@ -18,7 +18,7 @@ O **Sistema de Satisfação Hospitalar** substitui a pesquisa em papel e o formu
 
 | Entra no MVP | Fica para depois | Fora do projeto |
 | --- | --- | --- |
-| Pesquisa por setor (celular, computador e totem) e pesquisa geral (`/avaliar`), com NPS obrigatório, comentário e telefone para retorno · Cadastros de setores, categorias, turnos, perguntas e usuários · Login com perfis e escopo por setor · Dashboard · Respostas e pedidos de retorno · TV Wall · Exportação em Excel e PDF | **Fase 2:** gestão da ouvidoria (status e responsável), alertas por e-mail, importação de escalas e vínculo com equipes, configurações pela tela, consulta da auditoria · **Fase 3:** atualização em tempo real (SSE), WhatsApp, taxa de adesão | Leitura da pulseira e dados de prontuário |
+| Pesquisa por setor (celular, computador e totem) e pesquisa geral (`/avaliar`), com NPS obrigatório, comentário e telefone para retorno · Cadastros de setores, categorias, turnos, perguntas e usuários · Login com perfis e escopo por setor · Dashboard · Respostas e pedidos de retorno · TV Wall · Exportação em Excel e PDF · Registro de ações (auditoria) | **Fase 2:** gestão da ouvidoria (status e responsável), alertas por e-mail, importação de escalas e vínculo com equipes, configurações pela tela · **Fase 3:** atualização em tempo real (SSE), WhatsApp, taxa de adesão | Leitura da pulseira e dados de prontuário |
 
 ### 1.3 Definições e siglas
 
@@ -107,7 +107,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | Status, responsável e histórico dos pedidos de retorno | 2 | O MVP registra os pedidos; o fluxo de atendimento depende da rotina da Ouvidoria |
 | E-mail em nota baixíssima e recuperação de senha por e-mail | 2 | Precisa do servidor de e-mail do hospital; a classificação já é gravada desde o MVP |
 | Importação das escalas e vínculo da avaliação com a equipe | 2 | Depende do modelo de planilha do hospital |
-| Tela de configurações e consulta da auditoria | 2 | Os padrões atendem o MVP; a auditoria já é gravada |
+| Tela de configurações | 2 | Os padrões atendem o MVP |
 | Atualização em tempo real (SSE) | 3 | A consulta a cada 60 s (painel) e 30 s (TV) atende indicadores que mudam devagar |
 | Pesquisa pelo WhatsApp | 3 | A API já tem o campo `canal` e as regras nos services |
 | Taxa de adesão | 3 | Precisa do número de atendimentos de cada mês |
@@ -207,7 +207,8 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-EXP-01 | Exportar o resumo dos indicadores em Excel, com os filtros aplicados | E | B-10 | `GET /exportacoes/resumo.xlsx` | `exportacao.test.ts` |
 | RF-EXP-02 | Exportar as avaliações detalhadas em Excel (avaliações, itens e comentários). **Aceite:** telefones só para quem tem `contatos:ver` | E | B-10 | `GET /exportacoes/respostas.xlsx` | `exportacao.test.ts` |
 | RF-EXP-03 | Exportar o resumo em PDF | D | RN-14 | `GET /exportacoes/resumo.pdf` | `exportacao-pdf.test.ts` |
-| RF-AUD-01 | Registrar ações sensíveis: login, troca e redefinição de senha, mudanças em usuários e perguntas, exportações e telefones revelados | E | Segurança, LGPD | `src/database/auditoria.ts` | `auth.test.ts`, `usuarios.test.ts`, `perguntas.test.ts`, `contatos.test.ts`, `exportacao.test.ts` |
+| RF-AUD-01 | Registrar ações sensíveis: login, troca e redefinição de senha, mudanças em usuários, perguntas, setores, categorias, turnos e telas de TV, exportações e telefones revelados. **Aceite:** a linha entra na mesma transação da mudança, com o antes e o depois nas edições, e guarda os setores da ação e os de quem fez | E | Segurança, LGPD | `src/database/auditoria.ts` | `auth.test.ts`, `usuarios.test.ts`, `perguntas.test.ts`, `contatos.test.ts`, `exportacao.test.ts`, `auditoria.test.ts` |
+| RF-AUD-02 | Consultar o registro de ações: quem fez, o quê, sobre o quê, o que mudou e quando, com filtros por período, pessoa, ação e setor. **Aceite:** o Super Admin vê tudo, com o IP; o Gestor, as ações das pessoas dos seus setores, sem setor de fora e sem o IP; a Ouvidoria e o Visualizador, nada. Nenhuma rota edita ou apaga uma linha | E | Segurança, ticket 23 | `GET /auditoria`, `GET /auditoria/pessoas` | `auditoria.test.ts`, `auditoria.leitura.test.ts` |
 
 #### Acessibilidade e ajuda
 

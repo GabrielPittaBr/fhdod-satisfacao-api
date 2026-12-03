@@ -121,6 +121,36 @@ describe('POST /api/v1/auth/login', () => {
     expect(depois.atualizadoEm).toEqual(usuario.atualizadoEm)
   })
 
+  it('o login e a troca de senha guardam os setores de quem fez, e nenhum para quem enxerga todos', async () => {
+    const [raioX, laboratorio] = [await criarSetor(), await criarSetor()]
+    const gestor = await criarUsuario({ perfil: 'GESTOR', setorIds: [laboratorio.id, raioX.id] })
+    // O Super Admin com um setor na lista (de quando era Gestor) continua sem setor ligado: enxerga todos.
+    const admin = await criarUsuario({ perfil: 'SUPER_ADMIN', setorIds: [raioX.id] })
+
+    const doGestor = await entrar(app, gestor.email)
+    await entrar(app, admin.email)
+    await request(app)
+      .patch('/api/v1/auth/senha')
+      .set('Authorization', bearer(doGestor.tokenAcesso))
+      .send({ senhaAtual: SENHA_DE_TESTE, novaSenha: 'outra-senha-boa-42' })
+      .expect(204)
+
+    const linhas = await prisma.auditoria.findMany({
+      orderBy: { id: 'asc' },
+      select: { usuarioId: true, acao: true, setoresDaAcao: true, setoresDoAutor: true },
+    })
+    expect(linhas).toEqual([
+      { usuarioId: gestor.id, acao: 'login', setoresDaAcao: [], setoresDoAutor: [raioX.id, laboratorio.id] },
+      { usuarioId: admin.id, acao: 'login', setoresDaAcao: [], setoresDoAutor: [] },
+      {
+        usuarioId: gestor.id,
+        acao: 'troca_de_senha',
+        setoresDaAcao: [],
+        setoresDoAutor: [raioX.id, laboratorio.id],
+      },
+    ])
+  })
+
   it('e-mail ou senha errados, ou usuário inativo, recebem o mesmo 401, sem sessão nem auditoria', async () => {
     const ativo = await criarUsuario()
     const inativo = await criarUsuario({ ativo: false })

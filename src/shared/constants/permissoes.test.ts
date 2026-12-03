@@ -25,6 +25,7 @@ const TABELA_DO_PLANO = {
     'escalas:gerenciar',
   ],
   GESTOR: [
+    'auditoria:ver',
     'perguntas:gerenciar',
     'dashboard:ver',
     'respostas:ver',
@@ -72,6 +73,12 @@ describe('mapa de permissões por perfil', () => {
     const comTelefone = PERFIS.filter((perfil) => permissoesDoPerfil(perfil).includes('contatos:ver'))
 
     expect(comTelefone).toEqual(['SUPER_ADMIN', 'OUVIDORIA'])
+  })
+
+  it('só Super Admin e Gestor veem o registro de ações; a Ouvidoria e o Visualizador, não', () => {
+    const comAuditoria = PERFIS.filter((perfil) => permissoesDoPerfil(perfil).includes('auditoria:ver'))
+
+    expect(comAuditoria).toEqual(['SUPER_ADMIN', 'GESTOR'])
   })
 
   it('o Visualizador não vê respostas, comentários nem a exportação detalhada', () => {

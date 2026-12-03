@@ -33,6 +33,239 @@
       }
     },
     "schemas": {
+      "AcaoDaAuditoria": {
+        "type": "string",
+        "enum": [
+          "login",
+          "troca_de_senha",
+          "criacao_de_pergunta",
+          "edicao_de_pergunta",
+          "reordenacao_de_perguntas",
+          "alteracao_de_status_de_pergunta",
+          "exportacao_de_resumo",
+          "exportacao_de_resumo_em_pdf",
+          "exportacao_de_respostas",
+          "revelacao_de_telefone",
+          "criacao_de_usuario",
+          "alteracao_de_nome_do_usuario",
+          "alteracao_de_perfil",
+          "alteracao_de_status_de_usuario",
+          "redefinicao_de_senha",
+          "alteracao_de_setores_do_usuario",
+          "criacao_de_setor",
+          "edicao_de_setor",
+          "alteracao_de_status_de_setor",
+          "criacao_de_categoria",
+          "edicao_de_categoria",
+          "criacao_de_turno",
+          "edicao_de_turno",
+          "criacao_de_tela_de_tv",
+          "alteracao_de_status_de_tela_de_tv"
+        ],
+        "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin."
+      },
+      "AcaoRegistrada": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "criadoEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Quando, em UTC; o front mostra no horário de Brasília."
+          },
+          "acao": {
+            "$ref": "#/components/schemas/AcaoDaAuditoria"
+          },
+          "autor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "nome": {
+                "type": "string"
+              },
+              "perfil": {
+                "$ref": "#/components/schemas/Perfil"
+              }
+            },
+            "required": [
+              "id",
+              "nome",
+              "perfil"
+            ],
+            "description": "Quem fez; `null` só numa linha sem autor."
+          },
+          "alvo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "tipo": {
+                "$ref": "#/components/schemas/TipoDoAlvo"
+              },
+              "id": {
+                "type": "integer"
+              },
+              "nome": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Um nome para ler, como está hoje: o texto da pergunta, o nome do setor, da pessoa, da categoria, do turno ou da tela. `null` na resposta, que não tem nome."
+              }
+            },
+            "required": [
+              "tipo",
+              "id",
+              "nome"
+            ],
+            "description": "Sobre o quê; `null` nas exportações, que não são de um registro."
+          },
+          "setores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SetorDaAcao"
+            },
+            "description": "Os setores que a ação envolve, em ordem alfabética; vazio na ação sem setor, como o login."
+          },
+          "mudancas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MudancaDaAcao"
+            },
+            "description": "Só os campos que mudaram, com o antes e o depois; numa criação, o que foi criado. Vazio no login, na troca e na redefinição de senha, nas exportações e na revelação do telefone. Nunca traz senha, token, telefone ou texto do paciente."
+          },
+          "exportacao": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "filtros": {
+                "type": "object",
+                "properties": {
+                  "inicio": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "fim": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "base": {
+                    "$ref": "#/components/schemas/BaseData"
+                  },
+                  "setor": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "nome": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "nome"
+                    ],
+                    "description": "O setor do filtro; `null` sem filtro de setor."
+                  },
+                  "turno": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "nome": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "nome"
+                    ],
+                    "description": "O turno do filtro; `null` sem filtro de turno."
+                  },
+                  "canal": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "WEB",
+                      "TOTEM",
+                      null
+                    ],
+                    "description": "O canal do filtro; `null` sem filtro de canal."
+                  }
+                },
+                "required": [
+                  "inicio",
+                  "fim",
+                  "base",
+                  "setor",
+                  "turno",
+                  "canal"
+                ]
+              },
+              "respostas": {
+                "type": "integer",
+                "description": "Quantas avaliações o arquivo cobriu."
+              },
+              "comTelefones": {
+                "type": "boolean",
+                "description": "O arquivo levou os telefones completos."
+              },
+              "telefones": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Quantos telefones foram, na exportação detalhada; `null` no resumo, que nunca tem telefone."
+              }
+            },
+            "required": [
+              "filtros",
+              "respostas",
+              "comTelefones",
+              "telefones"
+            ],
+            "description": "Só nas exportações; `null` nas outras ações."
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "O IP de quem fez, só para o Super Admin; para o Gestor, o campo não vem. `null` quando a requisição não trouxe um IP válido."
+          }
+        },
+        "required": [
+          "id",
+          "criadoEm",
+          "acao",
+          "autor",
+          "alvo",
+          "setores",
+          "mudancas",
+          "exportacao"
+        ],
+        "description": "Uma ação do registro: quem fez, o quê, sobre o quê, o que mudou e quando."
+      },
       "BaseData": {
         "type": "string",
         "enum": [
@@ -41,6 +274,27 @@
         ],
         "default": "ATENDIMENTO",
         "description": "`ATENDIMENTO` compara o período com o dia do atendimento; `ENVIO`, com o dia do envio da avaliação no horário de Brasília (uma resposta enviada às 23h30 do dia 10 conta no dia 10)."
+      },
+      "CampoDaMudanca": {
+        "type": "string",
+        "enum": [
+          "texto",
+          "categoria",
+          "tipo",
+          "opcoes",
+          "ordem",
+          "nome",
+          "email",
+          "perfil",
+          "setores",
+          "slug",
+          "descricao",
+          "horaInicio",
+          "horaFim",
+          "ativa",
+          "ativo"
+        ],
+        "description": "O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); `perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo."
       },
       "Canal": {
         "type": "string",
@@ -719,6 +973,46 @@
         ],
         "description": "Paginação de uma lista."
       },
+      "MudancaDaAcao": {
+        "type": "object",
+        "properties": {
+          "campo": {
+            "$ref": "#/components/schemas/CampoDaMudanca"
+          },
+          "antes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "O valor de antes; `null` numa criação."
+          },
+          "depois": {
+            "$ref": "#/components/schemas/ValorDaMudanca"
+          }
+        },
+        "required": [
+          "campo",
+          "antes",
+          "depois"
+        ],
+        "description": "Um campo que a ação mudou ou, numa criação, um campo do que foi criado."
+      },
       "NpsSetor": {
         "type": "object",
         "properties": {
@@ -1091,6 +1385,22 @@
           "totem"
         ],
         "description": "O que a tela da pesquisa precisa, lido do cadastro e das configurações. Os limites de nota baixa não vêm: a classificação é da API."
+      },
+      "PessoaDaAuditoria": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "nome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nome"
+        ],
+        "description": "Alguém que aparece como autor nas ações que a pessoa logada pode ver."
       },
       "PontoEvolucao": {
         "type": "object",
@@ -1566,6 +1876,22 @@
         ],
         "description": "Unidade do hospital com pesquisa própria."
       },
+      "SetorDaAcao": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "nome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "nome"
+        ],
+        "description": "Um setor que a ação envolve, com o nome de hoje."
+      },
       "SetorDaPesquisa": {
         "type": "object",
         "properties": {
@@ -1648,6 +1974,19 @@
           "SUGESTAO",
           "OUTRO"
         ]
+      },
+      "TipoDoAlvo": {
+        "type": "string",
+        "enum": [
+          "usuario",
+          "pergunta",
+          "setor",
+          "categoria",
+          "turno",
+          "tela_de_tv",
+          "resposta"
+        ],
+        "description": "O registro da ação. A nova ordem das perguntas é sobre o `setor`; a revelação do telefone, sobre a `resposta` do pedido de retorno."
       },
       "TipoPergunta": {
         "type": "string",
@@ -1743,6 +2082,29 @@
           "ultimoLoginEm"
         ],
         "description": "Conta do painel."
+      },
+      "ValorDaMudanca": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "O valor de um campo antes ou depois da ação: texto, número, sim ou não, uma lista de textos (as opções, os setores ou a ordem das perguntas) ou `null`, quando o campo não tinha valor."
       }
     },
     "parameters": {}
@@ -9756,6 +10118,407 @@
                   "erro": {
                     "codigo": "NAO_AUTENTICADO",
                     "mensagem": "Esta tela não está ativa.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auditoria": {
+      "get": {
+        "tags": [
+          "Auditoria"
+        ],
+        "summary": "Registro de ações: quem fez, o quê, sobre o quê, o que mudou e quando",
+        "description": "Da ação mais recente para a mais antiga. Os filtros são opcionais: o período em dias do horário de Brasília, quem fez, a ação e o setor. 20 por página se o pedido não disser outro número; `meta.total` conta todas as páginas. Os nomes vêm resolvidos, como estão hoje; os códigos (perfil, tipo de pergunta, canal) continuam códigos. O `ip` só vem para o Super Admin. Ler o registro não grava linha nova. Exige `auditoria:ver`: o Super Admin e o Gestor; a Ouvidoria e o Visualizador recebem 403. O Super Admin vê todas as ações; o Gestor, as das pessoas que tinham um dos seus setores no momento da ação, ele incluído, desde que a ação não envolva setor fora dos dele (as ações do Super Admin e da Ouvidoria, que não têm setor ligado, não aparecem). O Gestor sem setor recebe a lista vazia.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Primeiro dia do período, em AAAA-MM-DD no horário de Brasília, incluído. Sem ele, desde o início.",
+              "example": "2026-11-01"
+            },
+            "required": false,
+            "description": "Primeiro dia do período, em AAAA-MM-DD no horário de Brasília, incluído. Sem ele, desde o início.",
+            "name": "inicio",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Último dia do período, em AAAA-MM-DD no horário de Brasília, incluído. Sem ele, até agora.",
+              "example": "2026-11-30"
+            },
+            "required": false,
+            "description": "Último dia do período, em AAAA-MM-DD no horário de Brasília, incluído. Sem ele, até agora.",
+            "name": "fim",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "example": 1,
+              "description": "Só as ações desta pessoa (a lista de `/auditoria/pessoas`)."
+            },
+            "required": false,
+            "description": "Só as ações desta pessoa (a lista de `/auditoria/pessoas`).",
+            "name": "usuarioId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/AcaoDaAuditoria"
+            },
+            "required": false,
+            "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin.",
+            "name": "acao",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "example": 1,
+              "description": "Só as ações que envolvem este setor. O Gestor que pede um setor que não é seu recebe 403. Sem ele, todas as que a pessoa pode ver."
+            },
+            "required": false,
+            "description": "Só as ações que envolvem este setor. O Gestor que pede um setor que não é seu recebe 403. Sem ele, todas as que a pessoa pode ver.",
+            "name": "setorId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "pagina",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "porPagina",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As ações da página.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": 912,
+                      "criadoEm": "2026-11-28T13:42:10.000Z",
+                      "acao": "edicao_de_pergunta",
+                      "autor": {
+                        "id": 7,
+                        "nome": "Carla Mendes",
+                        "perfil": "GESTOR"
+                      },
+                      "alvo": {
+                        "tipo": "pergunta",
+                        "id": 41,
+                        "nome": "Como você avalia o tempo de espera para o exame?"
+                      },
+                      "setores": [
+                        {
+                          "id": 3,
+                          "nome": "Raio-X"
+                        }
+                      ],
+                      "mudancas": [
+                        {
+                          "campo": "texto",
+                          "antes": "Como foi a espera?",
+                          "depois": "Como você avalia o tempo de espera para o exame?"
+                        },
+                        {
+                          "campo": "categoria",
+                          "antes": "Recepção",
+                          "depois": "Tempo de Espera"
+                        }
+                      ],
+                      "exportacao": null,
+                      "ip": "203.0.113.25"
+                    },
+                    {
+                      "id": 905,
+                      "criadoEm": "2026-11-28T12:05:44.000Z",
+                      "acao": "exportacao_de_resumo",
+                      "autor": {
+                        "id": 7,
+                        "nome": "Carla Mendes",
+                        "perfil": "GESTOR"
+                      },
+                      "alvo": null,
+                      "setores": [
+                        {
+                          "id": 3,
+                          "nome": "Raio-X"
+                        }
+                      ],
+                      "mudancas": [],
+                      "exportacao": {
+                        "filtros": {
+                          "inicio": "2026-11-01",
+                          "fim": "2026-11-27",
+                          "base": "ATENDIMENTO",
+                          "setor": {
+                            "id": 3,
+                            "nome": "Raio-X"
+                          },
+                          "turno": null,
+                          "canal": null
+                        },
+                        "respostas": 218,
+                        "comTelefones": false,
+                        "telefones": null
+                      },
+                      "ip": "203.0.113.25"
+                    },
+                    {
+                      "id": 901,
+                      "criadoEm": "2026-11-28T11:58:02.000Z",
+                      "acao": "login",
+                      "autor": {
+                        "id": 7,
+                        "nome": "Carla Mendes",
+                        "perfil": "GESTOR"
+                      },
+                      "alvo": {
+                        "tipo": "usuario",
+                        "id": 7,
+                        "nome": "Carla Mendes"
+                      },
+                      "setores": [],
+                      "mudancas": [],
+                      "exportacao": null,
+                      "ip": "203.0.113.25"
+                    }
+                  ],
+                  "meta": {
+                    "pagina": 1,
+                    "porPagina": 20,
+                    "total": 57
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AcaoRegistrada"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: data fora do formato AAAA-MM-DD ou que não existe; `fim` antes de `inicio`; ou `usuarioId`, `acao`, `setorId`, `pagina` ou `porPagina` (de 1 a 100) fora dos valores aceitos.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "fim",
+                        "mensagem": "A data final precisa ser igual ou depois da inicial"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `auditoria:ver` (a Ouvidoria e o Visualizador não a têm), num `setorId` que não é do Gestor ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem acesso a este setor.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auditoria/pessoas": {
+      "get": {
+        "tags": [
+          "Auditoria"
+        ],
+        "summary": "Quem aparece no registro, para o filtro \"Quem fez\"",
+        "description": "Os autores das ações que a pessoa logada pode ver, em ordem alfabética, com o ID e o nome. O Gestor não tem acesso a `/usuarios`, por isso a lista sai daqui. Exige `auditoria:ver`: o Super Admin e o Gestor; a Ouvidoria e o Visualizador recebem 403. O Super Admin vê todas as ações; o Gestor, as das pessoas que tinham um dos seus setores no momento da ação, ele incluído, desde que a ação não envolva setor fora dos dele (as ações do Super Admin e da Ouvidoria, que não têm setor ligado, não aparecem). O Gestor sem setor recebe a lista vazia.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As pessoas, em ordem alfabética.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": 7,
+                      "nome": "Carla Mendes"
+                    },
+                    {
+                      "id": 12,
+                      "nome": "João Pereira"
+                    }
+                  ]
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PessoaDaAuditoria"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `auditoria:ver` (a Ouvidoria e o Visualizador não a têm) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
                     "detalhes": [],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
                   }

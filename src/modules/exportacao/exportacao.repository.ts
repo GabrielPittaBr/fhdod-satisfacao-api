@@ -2,6 +2,7 @@ import { linhaDeAuditoria, type Autor } from '../../database/auditoria'
 import { condicoesDoPainel } from '../../database/filtros-do-painel'
 import { prisma } from '../../database/prisma'
 import type { Prisma } from '../../generated/prisma/client'
+import type { AcaoDaAuditoria } from '../../shared/constants/acoes-da-auditoria'
 import type { TipoComentario } from '../../shared/constants/tipos-de-comentario'
 import type { TipoPergunta } from '../../shared/constants/tipos-de-pergunta'
 import type { Canal } from '../../shared/http/canal'
@@ -151,10 +152,24 @@ export const exportacaoRepository = {
     return prisma.setor.findMany({ where: { id: { in: [...ids] } }, select: { id: true, nome: true } })
   },
 
-  /** A linha da auditoria de uma exportação: quem exportou, de onde, com quais filtros e se levou telefones. */
-  async registrarExportacao(autor: Autor, acao: string, dados: Prisma.InputJsonObject): Promise<void> {
+  /** Os IDs de todos os setores, ativos e inativos: os que cobre a exportação sem setor de quem enxerga todos. */
+  async idsDosSetores(): Promise<number[]> {
+    const setores = await prisma.setor.findMany({ select: { id: true } })
+    return setores.map(({ id }) => id)
+  },
+
+  /**
+   * A linha da auditoria de uma exportação: quem exportou, de onde, os setores que o arquivo cobriu, com quais
+   * filtros e se levou telefones.
+   */
+  async registrarExportacao(
+    autor: Autor,
+    acao: AcaoDaAuditoria,
+    setores: readonly number[],
+    dados: Prisma.InputJsonObject,
+  ): Promise<void> {
     await prisma.auditoria.create({
-      data: linhaDeAuditoria(autor, { acao, entidade: ENTIDADE, entidadeId: null, dados }),
+      data: linhaDeAuditoria(autor, { acao, entidade: ENTIDADE, entidadeId: null, setores, dados }),
     })
   },
 }

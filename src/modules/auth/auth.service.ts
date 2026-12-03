@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { env } from '../../config/env'
+import { autorDe } from '../../database/auditoria'
 import { enxergaTodosOsSetores } from '../../shared/constants/perfis'
 import { permissoesDoPerfil } from '../../shared/constants/permissoes'
 import { AppError } from '../../shared/errors/app-error'
@@ -59,7 +60,8 @@ export const authService = {
     if (!usuario || !usuario.ativo || !confere) throw AppError.naoAutenticado(MENSAGEM_LOGIN_INVALIDO)
 
     const { emitido, registro } = novoRefresh(usuario.id)
-    await authRepository.registrarLogin(registro, ip)
+    const setores = enxergaTodosOsSetores(usuario.perfil) ? [] : usuario.setores.map(({ setorId }) => setorId)
+    await authRepository.registrarLogin(registro, { usuarioId: usuario.id, ip, setores })
     return { tokenAcesso: await emitirTokenDeAcesso(usuario.id), refresh: emitido }
   },
 
@@ -143,7 +145,7 @@ export const authService = {
     }
 
     const { emitido, registro } = novoRefresh(usuario.id)
-    await authRepository.trocarSenha(await gerarHashDaSenha(novaSenha), registro, ip)
+    await authRepository.trocarSenha(await gerarHashDaSenha(novaSenha), registro, autorDe(usuario, ip))
     return emitido
   },
 }

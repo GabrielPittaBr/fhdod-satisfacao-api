@@ -27,7 +27,8 @@ export type Permissao = (typeof PERMISSOES)[number]
 
 /**
  * Quem tem cada permissão: uma linha por linha da tabela do plano. "Nos seus setores" não aparece aqui: quem
- * limita o Gestor e o Visualizador aos seus setores é o escopo (o `setorScope` e as consultas das listagens).
+ * limita o Gestor e o Visualizador aos seus setores é o escopo (o `setorScope` e as consultas das listagens). Na
+ * auditoria, o Gestor vê só as ações das pessoas dos seus setores, sem o IP: a regra fica na consulta dela.
  */
 const PERFIS_DA_PERMISSAO: Record<Permissao, readonly Perfil[]> = {
   'setores:gerenciar': ['SUPER_ADMIN'],
@@ -36,7 +37,7 @@ const PERFIS_DA_PERMISSAO: Record<Permissao, readonly Perfil[]> = {
   'turnos:gerenciar': ['SUPER_ADMIN'],
   'tvwall:gerenciar': ['SUPER_ADMIN'],
   'configuracoes:gerenciar': ['SUPER_ADMIN'],
-  'auditoria:ver': ['SUPER_ADMIN'],
+  'auditoria:ver': ['SUPER_ADMIN', 'GESTOR'],
   'perguntas:gerenciar': ['SUPER_ADMIN', 'GESTOR'],
   'dashboard:ver': ['SUPER_ADMIN', 'GESTOR', 'OUVIDORIA', 'VISUALIZADOR'],
   'respostas:ver': ['SUPER_ADMIN', 'GESTOR', 'OUVIDORIA'],

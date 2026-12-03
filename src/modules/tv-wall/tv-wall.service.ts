@@ -1,3 +1,4 @@
+import { autorDe } from '../../database/auditoria'
 import { AppError } from '../../shared/errors/app-error'
 import type { FiltrosDoDashboard } from '../../shared/http/filtros-do-painel'
 import {
@@ -52,20 +53,34 @@ export const tvWallService = {
 
   /**
    * Cria a tela, já ativa, com um token aleatório que só sai nesta resposta: o banco guarda o hash, e o link
-   * não pode ser mostrado de novo. Quem criou fica em `criado_por_id`.
+   * não pode ser mostrado de novo. Quem criou fica em `criado_por_id` e na auditoria, que guarda o nome da tela e
+   * nunca o token.
    */
-  async criar(autor: UsuarioAutenticado, { nome }: DadosDaNovaTela): Promise<TelaTvCriada> {
+  async criar(
+    usuario: UsuarioAutenticado,
+    { nome }: DadosDaNovaTela,
+    ip: string | null,
+  ): Promise<TelaTvCriada> {
     const token = gerarTokenOpaco()
-    const tela = await tvWallRepository.criar({ nome, tokenHash: hashDoToken(token), criadoPorId: autor.id })
+    const tela = await tvWallRepository.criar(
+      { nome, tokenHash: hashDoToken(token), criadoPorId: usuario.id },
+      autorDe(usuario, ip),
+    )
     return { tela, token }
   },
 
   /**
    * Ativa ou desativa. A tela desativada para de abrir na consulta seguinte da TV, porque cada consulta confere
-   * a tela no banco; ativada de novo, o mesmo link volta a abrir. Tela inexistente dá 404.
+   * a tela no banco; ativada de novo, o mesmo link volta a abrir. A mudança vai para a auditoria. Tela
+   * inexistente dá 404.
    */
-  async alterarStatus(id: number, ativa: boolean): Promise<void> {
-    if (!(await tvWallRepository.alterarStatus(id, ativa))) {
+  async alterarStatus(
+    usuario: UsuarioAutenticado,
+    id: number,
+    ativa: boolean,
+    ip: string | null,
+  ): Promise<void> {
+    if (!(await tvWallRepository.alterarStatus(id, ativa, autorDe(usuario, ip)))) {
       throw AppError.naoEncontrado(MENSAGEM_TELA_NAO_ENCONTRADA)
     }
   },

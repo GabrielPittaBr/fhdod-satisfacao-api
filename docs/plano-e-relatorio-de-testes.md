@@ -29,8 +29,8 @@ No prazo do MVP, os testes foram para onde um erro custa mais caro (plano, "Test
 
 | Nível | Ferramentas | Onde | Arquivos | Testes | O que cobre |
 | --- | --- | --- | --- | --- | --- |
-| **Unitário** (API) | Vitest | `src/**/*.test.ts` e `tests/*.test.ts` | 31 | 167 | Regras (`src/shared/rules/`: NPS, classificação, média, ranking, calendário, senha, telefone), segurança (`src/shared/security/`: cifra, senha, tokens), auxiliares HTTP, constantes, configuração, geração do PDF e das planilhas; contrato OpenAPI, composes de produção, commitlint |
-| **Integração** (API) | Vitest + Supertest + PostgreSQL 18 | `tests/integration/` | 24 | 468 | Cada rota de ponta a ponta na API, com banco real: status, formato da resposta e do erro, permissão, escopo de setor, transações, idempotência, auditoria, arquivos exportados, seed e dados de demonstração |
+| **Unitário** (API) | Vitest | `src/**/*.test.ts` e `tests/*.test.ts` | 32 | 175 | Regras (`src/shared/rules/`: NPS, classificação, média, ranking, calendário, senha, telefone), segurança (`src/shared/security/`: cifra, senha, tokens), auxiliares HTTP, constantes, configuração, geração do PDF e das planilhas; contrato OpenAPI, composes de produção, commitlint |
+| **Integração** (API) | Vitest + Supertest + PostgreSQL 18 | `tests/integration/` | 25 | 498 | Cada rota de ponta a ponta na API, com banco real: status, formato da resposta e do erro, permissão, escopo de setor, transações, idempotência, auditoria, arquivos exportados, seed e dados de demonstração |
 | **Unitário** (front) | Vitest | `src/**/*.test.ts` e `tests/` do front | 23 | 161 | Clientes da API de cada funcionalidade, fluxo da pesquisa por setor e geral, filtros do painel na URL, visões da TV, menu, acessibilidade, VLibras, regras de commit |
 | **Funcional manual** | Roteiro | Homologação (ticket 20) | — | — | Pesquisa no celular e no totem, painel com cada perfil, TV, exportações |
 | **Usabilidade** | Roteiro com pessoas | Homologação | — | — | Os cenários da seção 12 |

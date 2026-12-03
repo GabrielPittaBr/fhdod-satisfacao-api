@@ -1,4 +1,4 @@
-import type { Autor } from '../../database/auditoria'
+import { autorDe } from '../../database/auditoria'
 import { TIPO_COM_OPCOES } from '../../shared/constants/tipos-de-pergunta'
 import { AppError } from '../../shared/errors/app-error'
 import {
@@ -18,10 +18,6 @@ import {
   type DadosDaPergunta,
   type Pergunta,
 } from './perguntas.schemas'
-
-function autorDe(usuario: UsuarioAutenticado, ip: string | null): Autor {
-  return { usuarioId: usuario.id, ip }
-}
 
 /** O setor da rota existe. Para o Gestor, o `setorScope` já barrou o que não é dele; aqui sobra o Super Admin. */
 async function exigirSetor(setorId: number): Promise<void> {

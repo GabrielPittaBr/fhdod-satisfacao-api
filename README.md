@@ -65,7 +65,7 @@ O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem,
   <tr>
     <td width="33%"><b>📱 Pesquisa sem login</b><br><sub>Pelo QR Code do setor ou pelo link geral, em que a pessoa escolhe os setores. NPS de 0 a 10 e as perguntas de cada setor, com comentário e pedido de retorno. O IP do paciente não é gravado.</sub></td>
     <td width="33%"><b>📊 Indicadores</b><br><sub>NPS, médias de 1 a 5, evolução, categorias, ranking e comentários, com filtros de período, setor, turno e canal.</sub></td>
-    <td width="33%"><b>🔐 Perfis e setores</b><br><sub>Super Admin, Gestor, Ouvidoria e Visualizador, com a permissão e o setor conferidos em cada rota.</sub></td>
+    <td width="33%"><b>🔐 Perfis e setores</b><br><sub>Super Admin, Gestor, Ouvidoria e Visualizador, com a permissão e o setor conferidos em cada rota. O registro de ações mostra quem fez o quê: tudo para o Super Admin, a equipe para o Gestor.</sub></td>
   </tr>
   <tr>
     <td><b>📺 TV Wall</b><br><sub>Só números agregados, por um link com token que o Super Admin cria e desativa.</sub></td>
