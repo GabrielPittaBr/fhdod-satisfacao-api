@@ -119,7 +119,29 @@ export const auditoriaRepository = {
     return prisma.turno.findMany({ where: { id: { in: [...ids] } }, select: { id: true, nome: true } })
   },
 
-  telas(ids: readonly number[]): Promise<Nomeados> {
-    return prisma.tvTela.findMany({ where: { id: { in: [...ids] } }, select: { id: true, nome: true } })
+  /**
+   * O nome de cada tela. A tela excluída saiu do banco (é a única coisa que sai): ela fica com o nome gravado na
+   * linha da exclusão, e todas as linhas dela continuam com nome. A segunda consulta só roda se faltar alguma.
+   */
+  async telas(ids: readonly number[]): Promise<Nomeados> {
+    const telas = await prisma.tvTela.findMany({
+      where: { id: { in: [...ids] } },
+      select: { id: true, nome: true },
+    })
+    const encontradas = new Set(telas.map(({ id }) => id))
+    const excluidas = ids.filter((id) => !encontradas.has(id)).map(String)
+    if (excluidas.length === 0) return telas
+
+    const exclusoes = await prisma.auditoria.findMany({
+      where: { acao: 'exclusao_de_tela_de_tv', entidade: 'tv_telas', entidadeId: { in: excluidas } },
+      select: { entidadeId: true, dados: true },
+    })
+    return [
+      ...telas,
+      ...exclusoes.flatMap(({ entidadeId, dados }) => {
+        const nome = dados !== null && typeof dados === 'object' && !Array.isArray(dados) ? dados.nome : null
+        return typeof nome === 'string' ? [{ id: Number(entidadeId), nome }] : []
+      }),
+    ]
   },
 }

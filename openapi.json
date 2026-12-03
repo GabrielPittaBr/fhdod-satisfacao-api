@@ -60,7 +60,8 @@
           "criacao_de_turno",
           "edicao_de_turno",
           "criacao_de_tela_de_tv",
-          "alteracao_de_status_de_tela_de_tv"
+          "alteracao_de_status_de_tela_de_tv",
+          "exclusao_de_tela_de_tv"
         ],
         "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin."
       },
@@ -118,7 +119,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Um nome para ler, como está hoje: o texto da pergunta, o nome do setor, da pessoa, da categoria, do turno ou da tela. `null` na resposta, que não tem nome."
+                "description": "Um nome para ler, como está hoje: o texto da pergunta, o nome do setor, da pessoa, da categoria, do turno ou da tela. A tela de TV excluída fica com o nome que tinha ao ser excluída. `null` na resposta, que não tem nome."
               }
             },
             "required": [
@@ -9668,7 +9669,7 @@
           "TV Wall"
         ],
         "summary": "Cria uma tela e devolve o token do link, uma única vez",
-        "description": "A tela nasce ativa. O `token` só aparece nesta resposta, que não fica em cache (`Cache-Control: no-store`): o banco guarda o hash, e o link não pode ser mostrado de novo. O front monta o link `/tv#<token>`, com o token depois do `#`, a parte da URL que o navegador não envia ao servidor. Perdido o link, a tela é desativada e outra é criada.",
+        "description": "A tela nasce ativa. O `token` só aparece nesta resposta, que não fica em cache (`Cache-Control: no-store`): o banco guarda o hash, e o link não pode ser mostrado de novo. O front monta o link `/tv#<token>`, com o token depois do `#`, a parte da URL que o navegador não envia ao servidor. Perdido o link, a tela é excluída (ou desativada) e outra é criada.",
         "security": [
           {
             "tokenAcesso": []
@@ -9723,7 +9724,7 @@
                         },
                         "token": {
                           "type": "string",
-                          "description": "Aleatório e mostrado só nesta resposta: o banco guarda o hash. O front monta o link `/tv#<token>`, e a TV o manda no cabeçalho `X-Tv-Token`. Perdido o link, a tela é desativada e outra é criada.",
+                          "description": "Aleatório e mostrado só nesta resposta: o banco guarda o hash. O front monta o link `/tv#<token>`, e a TV o manda no cabeçalho `X-Tv-Token`. Perdido o link, a tela é excluída (ou desativada) e outra é criada.",
                           "example": "jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs"
                         }
                       },
@@ -9826,7 +9827,7 @@
           "TV Wall"
         ],
         "summary": "Ativa ou desativa uma tela",
-        "description": "Desativada, a tela para de abrir na consulta seguinte da TV, em até 30 s: o link recebe 401. Ativada de novo, o mesmo link volta a abrir. Nada é apagado.",
+        "description": "Desativada, a tela para de abrir na consulta seguinte da TV, em até 30 s: o link recebe 401. Ativada de novo, o mesmo link volta a abrir. Nada é apagado: para tirar a tela da lista, use o `DELETE`.",
         "security": [
           {
             "tokenAcesso": []
@@ -9880,6 +9881,133 @@
                       {
                         "campo": "ativa",
                         "mensagem": "Obrigatório"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `tvwall:gerenciar` (só o Super Admin a tem) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: não existe tela com este ID.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Tela não encontrada.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tv-telas/{id}": {
+      "delete": {
+        "tags": [
+          "TV Wall"
+        ],
+        "summary": "Exclui uma tela",
+        "description": "Apaga a tela de verdade, ativa ou desativada, e ela sai da lista. O link para na consulta seguinte da TV, em até 30 s, com o mesmo 401 da tela desativada. A tela de TV é a única coisa que sai do banco: setores, perguntas, categorias e usuários são só desativados, porque o histórico das respostas aponta para eles. A exclusão vai para a auditoria com o nome, a situação, a criação e o último acesso da tela, e não se desfaz: para voltar, crie outra tela, com um link novo.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "example": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Tela excluída."
+          },
+          "400": {
+            "description": "`VALIDACAO`: dados inválidos, com um item em `detalhes` para cada campo errado.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "contato.telefone",
+                        "mensagem": "Telefone com DDD, só números"
                       }
                     ],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
@@ -10111,7 +10239,7 @@
             }
           },
           "401": {
-            "description": "`NAO_AUTENTICADO`: sem o token, com um que não existe ou com o de uma tela desativada.",
+            "description": "`NAO_AUTENTICADO`: sem o token, com um que não existe (também o de uma tela excluída) ou com o de uma tela desativada.",
             "content": {
               "application/json": {
                 "example": {

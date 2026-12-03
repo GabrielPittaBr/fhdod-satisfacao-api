@@ -66,7 +66,7 @@ async function tokenDe(dados: DadosDoUsuario = {}) {
   return emitirTokenDeAcesso(usuario.id)
 }
 
-function pedir(metodo: 'get' | 'post' | 'patch', caminho: string, token?: string) {
+function pedir(metodo: 'get' | 'post' | 'patch' | 'delete', caminho: string, token?: string) {
   const pedido = request(app)[metodo](`/api/v1${caminho}`)
   return token ? pedido.set('Authorization', bearer(token)) : pedido
 }
@@ -313,6 +313,75 @@ describe('PATCH /tv-telas/:id/status', () => {
       expect(resposta.status, id).toBe(400)
       expect(erroDe(resposta).detalhes, id).toEqual([{ campo: 'id', mensagem: MENSAGEM_ID }])
     }
+  })
+})
+
+describe('DELETE /tv-telas/:id', () => {
+  it('sem login: 401; Gestor, Ouvidoria e Visualizador: 403; com a senha provisória: 403, sem apagar nada', async () => {
+    const { tela } = await criarTelaTv()
+
+    expect((await pedir('delete', `/tv-telas/${tela.id}`)).status).toBe(401)
+    for (const perfil of SEM_A_PERMISSAO) {
+      const resposta = await pedir('delete', `/tv-telas/${tela.id}`, await tokenDe({ perfil }))
+      expect(resposta.status, perfil).toBe(403)
+      expect(erroDe(resposta).codigo, perfil).toBe('SEM_PERMISSAO')
+    }
+    const provisoria = await tokenDe({ perfil: 'SUPER_ADMIN', trocarSenha: true })
+    expect((await pedir('delete', `/tv-telas/${tela.id}`, provisoria)).status).toBe(403)
+
+    expect(await telaNoBanco(tela.id)).toEqual(tela)
+  })
+
+  it('a tela ativa sai com 204, some da lista e o link para na consulta seguinte; as outras continuam', async () => {
+    const recepcao = await criarTelaTv({ nome: 'Recepção principal' })
+    const corredor = await criarTelaTv({ nome: 'Corredor da Internação' })
+    const admin = await tokenDe({ perfil: 'SUPER_ADMIN' })
+    await lerIndicadores(recepcao.token)
+
+    const resposta = await pedir('delete', `/tv-telas/${recepcao.tela.id}`, admin)
+
+    expect(resposta.status).toBe(204)
+    expect(resposta.text).toBe('')
+    expect(await prisma.tvTela.findUnique({ where: { id: recepcao.tela.id } })).toBeNull()
+    esperarTelaInativa(await indicadores(recepcao.token))
+    expect((await lerIndicadores(corredor.token)).tela).toBe('Corredor da Internação')
+    expect((await pedir('get', '/tv-telas', admin)).body).toMatchObject({
+      data: [{ id: corredor.tela.id, nome: 'Corredor da Internação', ativa: true }],
+    })
+  })
+
+  it('a tela desativada também sai, e o link dela continua parado', async () => {
+    const { tela, token } = await criarTelaTv({ ativa: false })
+    const admin = await tokenDe({ perfil: 'SUPER_ADMIN' })
+
+    expect((await pedir('delete', `/tv-telas/${tela.id}`, admin)).status).toBe(204)
+
+    expect(await prisma.tvTela.count()).toBe(0)
+    esperarTelaInativa(await indicadores(token))
+  })
+
+  it('tela inexistente ou já excluída: 404; ID que não é um inteiro positivo: 400 em id', async () => {
+    const { tela } = await criarTelaTv()
+    const admin = await tokenDe({ perfil: 'SUPER_ADMIN' })
+    await pedir('delete', `/tv-telas/${tela.id}`, admin).expect(204)
+
+    for (const id of [tela.id, 999]) {
+      const resposta = await pedir('delete', `/tv-telas/${id}`, admin)
+      expect(resposta.status, String(id)).toBe(404)
+      expect(erroDe(resposta)).toMatchObject({
+        codigo: 'NAO_ENCONTRADO',
+        mensagem: MENSAGEM_TELA_NAO_ENCONTRADA,
+      })
+    }
+    for (const id of ['0', '-1', 'abc', '1.5']) {
+      const resposta = await pedir('delete', `/tv-telas/${id}`, admin)
+      expect(resposta.status, id).toBe(400)
+      expect(erroDe(resposta).detalhes, id).toEqual([{ campo: 'id', mensagem: MENSAGEM_ID }])
+    }
+    // Excluída, a tela também não volta pelo PATCH: não há o que ativar.
+    expect((await pedir('patch', `/tv-telas/${tela.id}/status`, admin).send({ ativa: true })).status).toBe(
+      404,
+    )
   })
 })
 

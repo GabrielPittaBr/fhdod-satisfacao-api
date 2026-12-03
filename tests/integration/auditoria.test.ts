@@ -531,7 +531,7 @@ describe('o que cada linha traz', () => {
 describe('as ações novas vão para o registro', () => {
   async function comoSuperAdmin() {
     const admin = await entrarComo({ perfil: 'SUPER_ADMIN' })
-    const enviar = (metodo: 'post' | 'patch', caminho: string, corpo: object) =>
+    const enviar = (metodo: 'post' | 'patch' | 'delete', caminho: string, corpo: object = {}) =>
       request(app)[metodo](`/api/v1${caminho}`).set('Authorization', bearer(admin.token)).send(corpo)
     return { id: admin.usuario.id, enviar }
   }
@@ -641,6 +641,69 @@ describe('as ações novas vão para o registro', () => {
     expect(JSON.stringify(linhas)).not.toContain(criada.token)
   })
 
+  it('telas de TV: a exclusão guarda o que a tela era, e o registro continua com o nome dela', async () => {
+    const admin = await comoSuperAdmin()
+    const { tela } = await criarTelaTv({
+      nome: 'Recepção principal',
+      ativa: false,
+      ultimoAcessoEm: '2026-11-24T14:55:02.318Z',
+      criadoPorId: admin.id,
+    })
+    const corredor = await criarTelaTv({ nome: 'Corredor', criadoPorId: admin.id })
+    await admin.enviar('patch', `/tv-telas/${tela.id}/status`, { ativa: true }).expect(204)
+    await admin.enviar('delete', `/tv-telas/${tela.id}`).expect(204)
+    await admin.enviar('patch', `/tv-telas/${corredor.tela.id}/status`, { ativa: false }).expect(204)
+    // Uma linha de exclusão de outra tela, gravada sem o nome: o alvo fica sem nome, e a consulta não quebra.
+    await gravar({
+      usuarioId: admin.id,
+      acao: 'exclusao_de_tela_de_tv',
+      entidade: 'tv_telas',
+      entidadeId: '999',
+      dados: {},
+    })
+
+    const linha = { usuarioId: admin.id, entidade: 'tv_telas', setoresDaAcao: [], setoresDoAutor: [] }
+    expect((await linhasGravadas()).slice(0, 2)).toEqual([
+      {
+        ...linha,
+        entidadeId: String(tela.id),
+        acao: 'alteracao_de_status_de_tela_de_tv',
+        dados: { ativa: true },
+      },
+      {
+        ...linha,
+        entidadeId: String(tela.id),
+        acao: 'exclusao_de_tela_de_tv',
+        dados: {
+          nome: 'Recepção principal',
+          ativa: true,
+          criadoEm: tela.criadoEm.toISOString(),
+          ultimoAcessoEm: '2026-11-24T14:55:02.318Z',
+        },
+      },
+    ])
+
+    const token = await emitirTokenDeAcesso(admin.id)
+    const { data } = await listar({}, token)
+    const recepcao = { tipo: 'tela_de_tv', id: tela.id, nome: 'Recepção principal' }
+    // Da mais recente para a mais antiga; a linha gravada à mão é de novembro e fica por último.
+    expect(data.map(({ acao, alvo, mudancas }) => ({ acao, alvo, mudancas }))).toEqual([
+      {
+        acao: 'alteracao_de_status_de_tela_de_tv',
+        alvo: { tipo: 'tela_de_tv', id: corredor.tela.id, nome: 'Corredor' },
+        mudancas: [{ campo: 'ativa', antes: true, depois: false }],
+      },
+      { acao: 'exclusao_de_tela_de_tv', alvo: recepcao, mudancas: [] },
+      {
+        acao: 'alteracao_de_status_de_tela_de_tv',
+        alvo: recepcao,
+        mudancas: [{ campo: 'ativa', antes: false, depois: true }],
+      },
+      { acao: 'exclusao_de_tela_de_tv', alvo: { tipo: 'tela_de_tv', id: 999, nome: null }, mudancas: [] },
+    ])
+    expect((await listar({ acao: 'exclusao_de_tela_de_tv' }, token)).meta.total).toBe(2)
+  })
+
   it('a mudança recusada não grava linha', async () => {
     const admin = await comoSuperAdmin()
     await criarSetor({ slug: 'raio-x' })
@@ -675,6 +738,7 @@ describe('as ações novas vão para o registro', () => {
       .enviar('patch', `/turnos/${turno.id}`, { nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' })
       .expect(500)
     await admin.enviar('patch', `/tv-telas/${tela.id}/status`, { ativa: false }).expect(500)
+    await admin.enviar('delete', `/tv-telas/${tela.id}`).expect(500)
 
     expect(await prisma.setor.count()).toBe(0)
     expect(await prisma.categoria.findUniqueOrThrow({ where: { id: categoria.id } })).toEqual(categoria)

@@ -86,8 +86,19 @@ export const tvWallService = {
   },
 
   /**
-   * A tela de um token. Sem token, com um que não existe ou de uma tela desativada, 401, sempre com a mesma
-   * mensagem. O último acesso é gravado se a tela nunca foi aberta ou se o último foi há `MINUTOS_ENTRE_ACESSOS`
+   * Exclui a tela, ativa ou desativada: ela sai do banco, porque não está no histórico de nada, e o link para na
+   * consulta seguinte da TV, que não acha mais o token. A auditoria guarda o nome, a situação, a criação e o
+   * último acesso. Tela inexistente dá 404.
+   */
+  async excluir(usuario: UsuarioAutenticado, id: number, ip: string | null): Promise<void> {
+    if (!(await tvWallRepository.excluir(id, autorDe(usuario, ip)))) {
+      throw AppError.naoEncontrado(MENSAGEM_TELA_NAO_ENCONTRADA)
+    }
+  },
+
+  /**
+   * A tela de um token. Sem token, com um que não existe (também o de uma tela excluída) ou de uma tela
+   * desativada, 401, sempre com a mesma mensagem. O último acesso é gravado se a tela nunca foi aberta ou se o último foi há `MINUTOS_ENTRE_ACESSOS`
    * minutos ou mais.
    */
   async autenticarTela(token: string | undefined, agora = new Date()): Promise<TelaAutenticada> {
