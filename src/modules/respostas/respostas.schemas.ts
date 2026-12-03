@@ -145,7 +145,9 @@ const equipeDoPlantaoSchema = z
     id: 'EquipeDoPlantao',
     description:
       'Quem estava no plantão do setor, no dia e no turno do atendimento, pela escala importada. A avaliação fica ' +
-      'ligada à equipe, nunca a um profissional sozinho: a pesquisa não pergunta quem atendeu.',
+      'ligada à equipe, nunca a um profissional sozinho: a pesquisa não pergunta quem atendeu. No detalhe da ' +
+      'avaliação, `equipe` é `null` quando nenhuma escala importada cobre o dia do atendimento; a API sempre manda ' +
+      'o campo.',
   })
 
 export type EquipeDoPlantao = z.output<typeof equipeDoPlantaoSchema>
@@ -165,10 +167,9 @@ export const respostaDetalheSchema = z
       })
       .nullable()
       .meta({ description: 'O pedido de retorno, se o paciente deixou o telefone; o número vem mascarado.' }),
-    equipe: equipeDoPlantaoSchema.nullable().meta({
-      description:
-        'Quem estava no plantão; `null` quando nenhuma escala importada cobre o dia do atendimento.',
-    }),
+    // Sem `.meta()` próprio: com a descrição no campo, o gerador do OpenAPI repete o objeto no lugar do `$ref`.
+    // Opcional só no contrato, para os tipos novos não quebrarem o front: a API sempre manda o campo.
+    equipe: equipeDoPlantaoSchema.nullable().optional(),
   })
   .meta({
     id: 'RespostaDetalhe',

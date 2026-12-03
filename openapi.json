@@ -634,6 +634,69 @@
         ],
         "description": "Uma avaliação, gravada ao confirmar a nota de 0 a 10."
       },
+      "EquipeDoPlantao": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "VINCULADA_EQUIPE",
+              "NAO_VINCULADA"
+            ],
+            "description": "`VINCULADA_EQUIPE`: a escala tinha alguém no setor, no dia e no turno. `NAO_VINCULADA`: a escala cobre o dia, e o turno estava vazio."
+          },
+          "profissionais": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "nome": {
+                  "type": "string",
+                  "example": "Rodrigo Pires"
+                },
+                "funcao": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A função no plantão.",
+                  "example": "Médico plantonista"
+                },
+                "inicio": {
+                  "type": "string",
+                  "description": "O início do plantão, em HH:mm.",
+                  "example": "19:00"
+                },
+                "fim": {
+                  "type": "string",
+                  "description": "O fim do plantão, em HH:mm.",
+                  "example": "07:00"
+                },
+                "daVespera": {
+                  "type": "boolean",
+                  "description": "O plantão da noite da véspera, que pega a madrugada do dia do atendimento."
+                }
+              },
+              "required": [
+                "nome",
+                "funcao",
+                "inicio",
+                "fim",
+                "daVespera"
+              ]
+            },
+            "description": "Quem estava escalado: os da véspera primeiro, e depois em ordem alfabética."
+          }
+        },
+        "required": [
+          "status",
+          "profissionais"
+        ],
+        "description": "Quem estava no plantão do setor, no dia e no turno do atendimento, pela escala importada. A avaliação fica ligada à equipe, nunca a um profissional sozinho: a pesquisa não pergunta quem atendeu. No detalhe da avaliação, `equipe` é `null` quando nenhuma escala importada cobre o dia do atendimento; a API sempre manda o campo."
+      },
       "Erro": {
         "type": "object",
         "properties": {
@@ -2348,67 +2411,7 @@
             "description": "O pedido de retorno, se o paciente deixou o telefone; o número vem mascarado."
           },
           "equipe": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "status": {
-                "type": "string",
-                "enum": [
-                  "VINCULADA_EQUIPE",
-                  "NAO_VINCULADA"
-                ],
-                "description": "`VINCULADA_EQUIPE`: a escala tinha alguém no setor, no dia e no turno. `NAO_VINCULADA`: a escala cobre o dia, e o turno estava vazio."
-              },
-              "profissionais": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "nome": {
-                      "type": "string",
-                      "example": "Rodrigo Pires"
-                    },
-                    "funcao": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "description": "A função no plantão.",
-                      "example": "Médico plantonista"
-                    },
-                    "inicio": {
-                      "type": "string",
-                      "description": "O início do plantão, em HH:mm.",
-                      "example": "19:00"
-                    },
-                    "fim": {
-                      "type": "string",
-                      "description": "O fim do plantão, em HH:mm.",
-                      "example": "07:00"
-                    },
-                    "daVespera": {
-                      "type": "boolean",
-                      "description": "O plantão da noite da véspera, que pega a madrugada do dia do atendimento."
-                    }
-                  },
-                  "required": [
-                    "nome",
-                    "funcao",
-                    "inicio",
-                    "fim",
-                    "daVespera"
-                  ]
-                },
-                "description": "Quem estava escalado: os da véspera primeiro, e depois em ordem alfabética."
-              }
-            },
-            "required": [
-              "status",
-              "profissionais"
-            ],
-            "description": "Quem estava no plantão; `null` quando nenhuma escala importada cobre o dia do atendimento."
+            "$ref": "#/components/schemas/EquipeDoPlantao"
           }
         },
         "required": [
@@ -2425,8 +2428,7 @@
           "pediuRetorno",
           "itens",
           "comentario",
-          "contato",
-          "equipe"
+          "contato"
         ],
         "description": "Uma avaliação inteira: o resumo, as perguntas, o comentário, o pedido de retorno e quem estava no plantão."
       },
