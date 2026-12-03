@@ -413,6 +413,7 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `tipo` | `tipo_pergunta` | Não | | Cópia do tipo |
 | `valor_numero` | `smallint` | Sim | `CHECK` 1 a 5 | Nota da escala |
 | `valor_texto` | `text` | Sim | | Sim/não, opção escolhida ou texto livre |
+| `motivo` | `text` | Sim | | O que não foi bom, na nota de 1 a 5 até `escala_motivo_ate_nota` (2), escrito pelo paciente; até `texto_limite_caracteres`, conferido pela API |
 
 ### `comentarios`: elogio, reclamação, sugestão ou outro
 

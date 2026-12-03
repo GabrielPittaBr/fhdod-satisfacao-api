@@ -2,7 +2,7 @@
 
 Oct 29, 2026 · @Gabriel Fernandes Pitta
 
-Revisado em Nov 20, 2026: o banco passou de MySQL para PostgreSQL (o motivo está em “Por que PostgreSQL”), e o “Fluxo Git” passou a usar a branch `develop`. Revisado em Nov 26, 2026: a pesquisa geral (`/avaliar`), em que a pessoa escolhe os setores, substitui o link do Google Forms que o hospital divulgava, e o telefone para retorno passou a ser oferecido a todos no fim da pesquisa pela web.
+Revisado em Nov 20, 2026: o banco passou de MySQL para PostgreSQL (o motivo está em “Por que PostgreSQL”), e o “Fluxo Git” passou a usar a branch `develop`. Revisado em Nov 26, 2026: a pesquisa geral (`/avaliar`), em que a pessoa escolhe os setores, substitui o link do Google Forms que o hospital divulgava, e o telefone para retorno passou a ser oferecido a todos no fim da pesquisa pela web. Revisado em Dec 3, 2026: a nota 1 ou 2 numa pergunta de 1 a 5 abre a pergunta do motivo, que dá para pular (ticket 27).
 
 ## Resumo
 
@@ -35,6 +35,7 @@ As divergências do levantamento foram resolvidas assim. Cada regra já vem com 
 | Ordem | A pesquisa fecha com o NPS | A resposta é gravada ao confirmar o NPS; comentário e telefone chegam depois, como complemento |
 | Demais perguntas | Todas podem ser puladas | A validação exige só o NPS; perguntas puladas não geram registro |
 | Notas baixas | Escala 1 a 5: 3 ou menos é baixa, 1 é baixíssima. NPS: 0 a 6 é baixa, 0 a 2 é baixíssima | Uma única função de classificação, dentro da API; limites guardados no banco e ajustáveis |
+| Motivo da nota ruim | Na escala de 1 a 5, a nota 1 ou 2 pergunta “Quer contar o que não foi bom?”, numa caixa de texto que dá para pular | Coluna `motivo` em `resposta_itens`, opcional; o limite (`escala_motivo_ate_nota`, 2) fica nas configurações, e a pesquisa o recebe da API, em cada pergunta de 1 a 5. O motivo não muda a classificação e é texto do paciente, como o comentário: aparece só para quem vê as respostas, nunca na TV nem no PDF do resumo |
 | Retorno ao paciente | Telefone opcional, oferecido a todos no fim da pesquisa pela web; no totem, só em avaliação negativa | Tela no fim da pesquisa (no totem, condicional); telefone cifrado no banco e visível só para quem tem permissão |
 | Setor | Definido pela URL ou escolhido na pesquisa geral; cada setor terá seu totem | Rotas `/s/:setor` e `/totem/:setor` com o identificador do setor na URL (slug), e `/avaliar`, o link geral, em que a pessoa escolhe um ou mais setores e responde só as perguntas deles |
 | Vários setores | Na pesquisa geral, uma nota de 0 a 10 no fim, que vale para todos os setores escolhidos | Uma avaliação por setor, gravadas juntas, cada uma classificada pelas notas do próprio setor; o NPS geral conta cada setor avaliado, como quando a mesma pessoa lê dois QR Codes. Comentário e telefone vão para a avaliação do setor que a pessoa indicar |
@@ -600,6 +601,7 @@ Neste volume, qualquer um dos dois bancos dá conta com folga. O que pesou foi o
 
 - **NPS como coluna, não como pergunta.** Fica obrigatório no próprio banco, nenhum gestor consegue apagá-lo e o cálculo vira uma consulta simples.
 - **Respostas em linhas, não em JSONB.** Cada pergunta respondida vira uma linha em `resposta_itens`, com a categoria e a nota em colunas próprias. Setores com perguntas diferentes não pedem coluna nova: pergunta nova é só mais uma linha em `perguntas`. Num JSONB, cada relatório teria de abrir o documento de cada resposta, e as notas ficariam sem a chave estrangeira da pergunta e sem o CHECK de 1 a 5, justo o que as médias por setor e categoria usam. O JSONB fica com o que varia de formato e não entra nos cálculos: `configuracoes.valor`, `auditoria.dados` e, na fase 2, `notificacoes.payload`. Se um tipo de pergunta precisar de ajustes próprios no futuro (rótulos da escala, condição para aparecer), eles cabem numa coluna JSONB da pergunta.
+- **Motivo no próprio item.** O motivo de uma nota ruim de 1 a 5 é uma coluna de `resposta_itens` (`motivo`, texto, nula), e não outra tabela: é no máximo um por pergunta respondida e só existe junto da nota que explica.
 - **Cópia do texto da pergunta.** Se um gestor reescrever uma pergunta, as respostas antigas continuam mostrando o que o paciente leu. Mudar o tipo de uma pergunta já respondida é bloqueado: cria-se outra.
 - **Exclusão lógica** (`ativo = false`) em setores, perguntas, categorias e usuários, para o histórico nunca perder referências.
 - **IDs inteiros autoincrementais.** São simples e eficientes; as rotas públicas usam slugs e tokens, então nenhum ID fica exposto ao paciente.
@@ -749,7 +751,7 @@ POST /api/v1/publico/setores/pronto-atendimento/respostas
   "turnoId": 1,
   "itens": [
     { "perguntaId": 12, "valorNumero": 4 },
-    { "perguntaId": 13, "valorNumero": 2 }
+    { "perguntaId": 13, "valorNumero": 2, "motivo": "Ninguém me disse quanto ia demorar." }
   ],
   "nps": 6
 }
@@ -814,7 +816,7 @@ No celular, a pesquisa termina no agradecimento; no totem, ela volta sozinha ao 
 
 1. **Abertura:** o front busca `GET /publico/setores/:slug/pesquisa`, com perguntas, turnos, limites e tempos. Na pesquisa geral (`/avaliar`), busca `GET /publico/pesquisa`, e a abertura é a escolha dos setores, um ou mais.
 2. **Data e turno:** no celular, botões “Hoje”, “Ontem” e “Outra data” e os turnos em botões. No totem não há essa tela: vale a data de hoje e o turno do horário atual.
-3. **Perguntas do setor:** uma por tela, na ordem da jornada. Um toque responde e avança, e o botão “Pular” fica sempre visível. Na pesquisa geral, vêm as perguntas de cada setor escolhido, um setor depois do outro, na ordem em que a pessoa os escolheu, com o nome do setor acima de cada pergunta.
+3. **Perguntas do setor:** uma por tela, na ordem da jornada. Um toque responde e avança, e o botão “Pular” fica sempre visível. Na escala de 1 a 5, a nota até o `motivo.ateNota` da pergunta (no padrão, 1 e 2) abre antes “Quer contar o que não foi bom?”, com uma caixa de texto opcional; o motivo vai no item da resposta. Na pesquisa geral, vêm as perguntas de cada setor escolhido, um setor depois do outro, na ordem em que a pessoa os escolheu, com o nome do setor acima de cada pergunta.
 4. **NPS de 0 a 10:** obrigatório, em botões grandes (duas linhas no celular). Ao tocar, a resposta é enviada. Na pesquisa geral, a nota é dada uma vez e o `POST /publico/respostas` grava uma avaliação por setor escolhido.
 5. **Comentário e telefone:** se a avaliação for baixa, “Quer contar o que aconteceu?”; se não for, “Quer deixar um elogio ou uma sugestão?”. Depois, “Quer que o hospital entre em contato?”, com telefone e consentimento: na web, para todos; no totem, só na avaliação baixa. Na pesquisa geral com mais de um setor, o comentário pergunta “Sobre qual setor?”, e o comentário e o telefone vão para a avaliação desse setor.
 6. **Agradecimento:** mensagem curta; no totem, contagem regressiva e reinício.
@@ -983,7 +985,8 @@ A fila no banco (padrão outbox) garante que nenhum alerta se perca se o servido
 | escala\_limite\_baixissima | 1 | Nota de 1 a 5 até este valor é baixíssima |
 | totem\_reinicio\_segundos | 15 | Espera antes de reiniciar o totem (de 10 a 15) |
 | totem\_inatividade\_segundos | 60 | Tempo sem toque até perguntar se a pessoa ainda está lá |
-| texto\_limite\_caracteres | 500 | Tamanho máximo dos comentários |
+| escala\_motivo\_ate\_nota | 2 | Nota de 1 a 5 até este valor faz a pesquisa perguntar o motivo, que dá para pular |
+| texto\_limite\_caracteres | 500 | Tamanho máximo dos comentários e dos motivos |
 | nps\_texto | “De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?” | Texto exibido na pergunta do NPS |
 
 A classificação de uma resposta é a pior entre o NPS e as notas de 1 a 5. A função fica só na API (`src/shared/rules/classificar-nota.ts`) e recebe esses limites. A API devolve a classificação pronta, inclusive de cada nota, e o front só a exibe; assim a regra existe num lugar só.
