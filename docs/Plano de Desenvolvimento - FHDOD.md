@@ -573,7 +573,7 @@ O MVP tem 14 tabelas e a fase 2 acrescenta 6. Cada resposta guarda o NPS numa co
 | contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, observacoes, resolvido\_em | No MVP todo pedido fica NOVO; o fluxo de status entra na fase 2 | MVP |
 | tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar | MVP |
 | configuracoes | Parâmetros do sistema | chave (chave primária), valor (JSONB), atualizado\_por\_id, atualizado\_em | Limites de nota, tempos do totem e texto do NPS | MVP |
-| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), ip, criado\_em | Logins, mudanças em perguntas e permissões, exportações e acesso a telefones | MVP |
+| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas, usuários, setores, categorias, turnos e telas de TV, exportações e acesso a telefones. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
 | notificacoes | Fila de e-mails (outbox) | id, tipo, destinatario, payload (JSONB), status, tentativas, proxima\_tentativa\_em, enviado\_em, erro | O worker envia e reagenda as falhas | Fase 2 |
 | contato\_historico | Histórico de cada retorno | id, contato\_id, status\_anterior, status\_novo, usuario\_id, observacao, criado\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO | Fase 2 |
 | escalas | Escala mensal importada | id, setor\_id, competencia (AAAA-MM), versao, arquivo\_nome, importado\_por\_id, importado\_em | Reimportar cria nova versão, sem apagar a anterior | Fase 2 |
@@ -727,7 +727,8 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | POST | `/tv-telas` | tvwall:gerenciar | Cria a tela e devolve o link com token, uma única vez | MVP |
 | PATCH | `/tv-telas/:id/status` | tvwall:gerenciar | Desativa a tela; o link para de funcionar | MVP |
 | GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Lê e altera limites e tempos | Fase 2 |
-| GET | `/auditoria` | auditoria:ver | Consulta o log de ações | Fase 2 |
+| GET | `/auditoria` | auditoria:ver + escopo | Registro de ações: quem fez, o quê, sobre o quê e o que mudou, com filtros e paginação | MVP |
+| GET | `/auditoria/pessoas` | auditoria:ver + escopo | Quem aparece no registro, para o filtro "Quem fez" | MVP |
 | POST | `/escalas/importar` | escalas:gerenciar | Recebe o Excel, valida e devolve uma prévia | Fase 2 |
 | POST | `/escalas/:id/confirmar` | escalas:gerenciar | Grava a escala e refaz os vínculos do mês | Fase 2 |
 | GET | `/dashboard/equipes` | dashboard:ver + escopo | Notas por plantão, equipe e profissional | Fase 2 |
@@ -897,7 +898,8 @@ As permissões não ficam dentro do token. A cada requisição, a API lê o perf
 | --- | --- | --- | --- | --- |
 | setores:gerenciar, usuarios:gerenciar | ✓ | — | — | — |
 | categorias:gerenciar, turnos:gerenciar | ✓ | — | — | — |
-| tvwall:gerenciar, configuracoes:gerenciar, auditoria:ver | ✓ | — | — | — |
+| tvwall:gerenciar, configuracoes:gerenciar | ✓ | — | — | — |
+| auditoria:ver | ✓ | ✓ das pessoas dos seus setores | — | — |
 | perguntas:gerenciar | ✓ | ✓ nos seus setores | — | — |
 | dashboard:ver | ✓ | ✓ nos seus setores | ✓ | ✓ nos seus setores |
 | respostas:ver, comentarios:ver | ✓ | ✓ nos seus setores | ✓ | — |
@@ -908,6 +910,8 @@ As permissões não ficam dentro do token. A cada requisição, a API lê o perf
 | escalas:gerenciar (fase 2) | ✓ | ✓ nos seus setores | — | — |
 
 O mapa de permissões por perfil fica só na API (`src/shared/constants/permissoes.ts`). O front recebe a lista de permissões do usuário em `/auth/me` e a usa para esconder menus. Quem pode ver telefones ainda depende do hospital; o padrão proposto restringe à Ouvidoria e ao Super Admin. Na fase 2 entram permissões extras por usuário, para exceções que o perfil não cobre.
+
+**Registro de ações (`GET /auditoria`):** o Super Admin vê todas as ações, com o IP de quem fez. O Gestor vê as ações das pessoas ligadas a pelo menos um dos seus setores, ele incluído, desde que a ação não envolva setor fora dos dele, e sem o IP, que é dado pessoal de quem usa o painel. "Ligada ao setor" é a pessoa que tinha o setor na sua lista no momento da ação: cada linha guarda esse retrato (`setores_do_autor`) e os setores que a ação envolve (`setores_da_acao`). Assim, o que alguém fez enquanto estava no setor continua aparecendo para o gestor dele, e o que fizer depois de sair, não. Ação sem setor, como o login, aparece para o gestor da pessoa. Super Admin e Ouvidoria enxergam todos os setores e não têm setor ligado: as ações deles não aparecem para nenhum gestor. Ouvidoria e Visualizador não veem o registro. Nenhuma rota edita ou apaga uma linha, e ler o registro não grava linha nova.
 
 ### Middlewares de acesso
 
@@ -1161,7 +1165,7 @@ As frentes se sobrepõem porque o time trabalha em paralelo. A última semana fi
 - Gestão da ouvidoria: status Novo, Pendente, Em atendimento e Resolvido, com responsável e histórico.
 - Alertas por e-mail em nota baixíssima (outbox + worker) e recuperação de senha por e-mail.
 - Importação de escalas em Excel com modelo padrão, vínculo com plantão, equipe e profissional, e filtros no dashboard.
-- Tela de configurações, consulta da auditoria e permissões extras por usuário.
+- Tela de configurações e permissões extras por usuário.
 - Mapa de calor setor × categoria e comparação entre períodos.
 - Testes de componentes e de ponta a ponta, e deploy automático.
 

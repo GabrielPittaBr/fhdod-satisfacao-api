@@ -39,7 +39,7 @@ flowchart LR
 | [`src/routes.ts`](../src/routes.ts) | Junta os roteadores dos módulos em `/api/v1` |
 | [`src/config/`](../src/config/) | `env.ts` (variáveis validadas com Zod ao iniciar), `logger.ts` (pino), `openapi.ts` (o documento OpenAPI) |
 | [`src/middlewares/`](../src/middlewares/) | `request-id`, `http-logger`, `rate-limit`, `authenticate`, `tv-token`, `authorize`, `setor-scope`, `validate`, `not-found`, `error-handler` |
-| [`src/modules/`](../src/modules/) | 14 módulos: `auth`, `categorias`, `contatos`, `dashboard`, `docs`, `exportacao`, `health`, `perguntas`, `pesquisa`, `respostas`, `setores`, `turnos`, `tv-wall`, `usuarios` |
+| [`src/modules/`](../src/modules/) | 15 módulos: `auditoria`, `auth`, `categorias`, `contatos`, `dashboard`, `docs`, `exportacao`, `health`, `perguntas`, `pesquisa`, `respostas`, `setores`, `turnos`, `tv-wall`, `usuarios` |
 | [`src/shared/`](../src/shared/) | `constants/` (perfis, permissões, configurações), `errors/` (`AppError`), `http/` (paginação, filtros, download), `rules/` (NPS, classificação, médias, ranking, calendário), `security/` (cifra, senha, tokens, escopo) |
 | [`src/database/`](../src/database/) | O cliente Prisma único e os auxiliares de banco |
 | `src/generated/prisma/` | Cliente gerado pelo Prisma; não se edita |
@@ -88,7 +88,7 @@ No Express 5, um erro lançado numa função `async` chega sozinho ao `error-han
 | Padrão | Onde está | Problema que resolve | Ponto de vista |
 | --- | --- | --- | --- |
 | **Arquitetura em camadas** (Controller → Service → Repository) | Todo módulo | A regra fica testável sem HTTP e sem banco, e o mesmo service atende outro canal (o WhatsApp, na fase 3) | Manutenibilidade, escala |
-| **Repository** | `src/modules/*/*.repository.ts` (13) | Isola o Prisma e o SQL; trocar uma consulta não mexe na regra | Manutenibilidade |
+| **Repository** | `src/modules/*/*.repository.ts` (14) | Isola o Prisma e o SQL; trocar uma consulta não mexe na regra | Manutenibilidade |
 | **Service Layer** | `*.service.ts` | Regras, transações e auditoria num lugar só | Manutenibilidade |
 | **Cadeia de responsabilidade** (middlewares) | `src/middlewares/`, ordem em `createApp()` | Autenticação, autorização, escopo e validação compostos rota a rota, cada um podendo encerrar a requisição | Segurança, legibilidade |
 | **Factory** | `createApp()` em [`src/app.ts`](../src/app.ts); `criarAuthRoutes()`, `criarPesquisaRoutes()`, `criarLimiteDeLogin()` | Cada chamada monta uma aplicação (ou um limite) nova e independente: os testes criam a sua com o Supertest, com o contador de tentativas zerado | Testabilidade |
@@ -159,7 +159,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | --- | --- |
 | Telefone cifrado com AES-256-GCM, mascarado nas telas, revelado só com `contatos:ver` e sempre auditado | [`crypto.ts`](../src/shared/security/crypto.ts), módulo `contatos` |
 | Logs sem dados sensíveis: `authorization`, `cookie`, tokens, senhas e `telefone` são trocados por `[oculto]` em qualquer nível do objeto | [`src/config/logger.ts`](../src/config/logger.ts) |
-| Auditoria de login, troca e redefinição de senha, criação e mudança de usuários e perguntas, exportações e telefones revelados | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria` |
+| Auditoria de login, troca e redefinição de senha, mudanças em usuários, perguntas, setores, categorias, turnos e telas de TV, exportações e telefones revelados, com o registro só para leitura: o Super Admin vê tudo, com o IP, e o Gestor, as ações das pessoas dos seus setores, sem o IP | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria`, módulo `auditoria` |
 | HTTPS no Caddy; `helmet` com os cabeçalhos de segurança; `x-powered-by` desligado; CORS só para a origem configurada | Infra, [`src/app.ts`](../src/app.ts) |
 | TV sem dados pessoais: o endpoint da TV nem devolve comentários | Módulo `tv-wall` |
 | IP do paciente nunca gravado | Modelo de dados |
