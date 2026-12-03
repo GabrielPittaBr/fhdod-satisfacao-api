@@ -9,6 +9,7 @@ const CAMPOS_DA_PERGUNTA = {
   texto: true,
   tipo: true,
   opcoes: true,
+  sugestoes: true,
 } satisfies Prisma.PerguntaSelect
 
 export type PerguntaDaPesquisa = Prisma.PerguntaGetPayload<{ select: typeof CAMPOS_DA_PERGUNTA }>
@@ -63,10 +64,11 @@ export type NovaResposta = Omit<Prisma.RespostaUncheckedCreateInput, 'itens' | '
 }
 
 export const pesquisaRepository = {
+  /** O setor do endereço, com as sugestões do comentário gravadas, que a abertura da pesquisa entrega. */
   buscarSetor(slug: string) {
     return prisma.setor.findUnique({
       where: { slug },
-      select: { id: true, nome: true, slug: true, ativo: true },
+      select: { id: true, nome: true, slug: true, ativo: true, sugestoesDoComentario: true },
     })
   },
 
@@ -86,7 +88,10 @@ export const pesquisaRepository = {
     })
   },
 
-  /** Pesquisa geral: os setores ativos, sem ordem, cada um com as perguntas ativas na ordem da pesquisa. */
+  /**
+   * Pesquisa geral: os setores ativos, sem ordem, cada um com as sugestões do comentário gravadas e as perguntas
+   * ativas na ordem da pesquisa.
+   */
   setoresAtivosComPerguntas() {
     return prisma.setor.findMany({
       where: { ativo: true },
@@ -95,6 +100,7 @@ export const pesquisaRepository = {
         nome: true,
         slug: true,
         descricao: true,
+        sugestoesDoComentario: true,
         perguntas: { where: { ativa: true }, select: CAMPOS_DA_PERGUNTA, orderBy: [...ORDEM_DAS_PERGUNTAS] },
       },
     })

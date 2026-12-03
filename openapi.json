@@ -42,6 +42,7 @@
           "edicao_de_pergunta",
           "reordenacao_de_perguntas",
           "alteracao_de_status_de_pergunta",
+          "edicao_de_sugestoes_do_comentario",
           "exportacao_de_resumo",
           "exportacao_de_resumo_em_pdf",
           "exportacao_de_respostas",
@@ -63,7 +64,7 @@
           "alteracao_de_status_de_tela_de_tv",
           "exclusao_de_tela_de_tv"
         ],
-        "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin."
+        "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin."
       },
       "AcaoRegistrada": {
         "type": "object",
@@ -283,6 +284,11 @@
           "categoria",
           "tipo",
           "opcoes",
+          "sugestoes",
+          "sugestoesDeElogio",
+          "sugestoesDeReclamacao",
+          "sugestoesDeSugestao",
+          "sugestoesDeOutro",
           "ordem",
           "nome",
           "email",
@@ -295,7 +301,7 @@
           "ativa",
           "ativo"
         ],
-        "description": "O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); `perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo."
+        "description": "O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); `perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo. `sugestoes` são as do motivo da nota ruim de uma pergunta, e `sugestoesDeElogio`, `sugestoesDeReclamacao`, `sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor."
       },
       "Canal": {
         "type": "string",
@@ -1170,6 +1176,17 @@
             },
             "description": "As opções da múltipla escolha, na ordem em que aparecem; `null` nos outros tipos."
           },
+          "sugestoes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As frases prontas do motivo da nota ruim, na ordem em que a pesquisa as mostra; só na escala de 1 a 5, e vazia nos outros tipos. Lista vazia: sem sugestões. A API sempre a manda; é opcional no contrato só para não quebrar quem já usava a pergunta.",
+            "example": [
+              "Esperei muito tempo",
+              "Faltou informação"
+            ]
+          },
           "ordem": {
             "type": "integer",
             "description": "Posição na pesquisa do setor: o paciente vê as ativas nesta ordem. A nova entra no fim."
@@ -1228,12 +1245,23 @@
                 "type": "integer",
                 "description": "Até esta nota (incluída), a pesquisa pergunta o motivo, numa caixa de texto que dá para pular. Vem da configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim.",
                 "example": 2
+              },
+              "sugestoes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "As frases prontas que quem cadastrou a pergunta escolheu, na ordem, para a pessoa tocar e pôr na caixa do motivo, onde dá para mudá-las. Vazia: sem sugestões. A API sempre a manda.",
+                "example": [
+                  "Esperei muito tempo",
+                  "Faltou informação"
+                ]
               }
             },
             "required": [
               "ateNota"
             ],
-            "description": "Na escala de 1 a 5, até qual nota perguntar o motivo; `null` nos outros tipos."
+            "description": "Na escala de 1 a 5, até qual nota perguntar o motivo e as sugestões dele; `null` nos outros tipos."
           }
         },
         "required": [
@@ -1335,6 +1363,9 @@
               },
               "slug": {
                 "type": "string"
+              },
+              "sugestoesDoComentario": {
+                "$ref": "#/components/schemas/SugestoesDoComentario"
               }
             },
             "required": [
@@ -1953,6 +1984,9 @@
               "$ref": "#/components/schemas/PerguntaPublica"
             },
             "description": "Só as ativas, na ordem da pesquisa do setor. Pode ser vazia."
+          },
+          "sugestoesDoComentario": {
+            "$ref": "#/components/schemas/SugestoesDoComentario"
           }
         },
         "required": [
@@ -1972,6 +2006,58 @@
           "RESOLVIDO"
         ],
         "description": "Onde está o retorno ao paciente. No MVP, todo pedido fica `NOVO`; os outros status são do fluxo da fase 2."
+      },
+      "SugestoesDoComentario": {
+        "type": "object",
+        "properties": {
+          "ELOGIO": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As frases prontas deste tipo de comentário, na ordem em que a pesquisa as mostra. Vazia: sem sugestões.",
+            "example": [
+              "A equipe foi muito atenciosa",
+              "O atendimento foi rápido"
+            ]
+          },
+          "RECLAMACAO": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As frases prontas deste tipo de comentário, na ordem em que a pesquisa as mostra. Vazia: sem sugestões.",
+            "example": [
+              "Esperei muito tempo",
+              "Faltou informação sobre o atendimento"
+            ]
+          },
+          "SUGESTAO": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As frases prontas deste tipo de comentário, na ordem em que a pesquisa as mostra. Vazia: sem sugestões.",
+            "example": [
+              "Avisar quanto tempo falta para ser chamado"
+            ]
+          },
+          "OUTRO": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "As frases prontas deste tipo de comentário, na ordem em que a pesquisa as mostra. Vazia: sem sugestões.",
+            "example": []
+          }
+        },
+        "required": [
+          "ELOGIO",
+          "RECLAMACAO",
+          "SUGESTAO",
+          "OUTRO"
+        ],
+        "description": "As frases prontas do comentário no fim da pesquisa, uma lista para cada tipo de comentário (elogio, reclamação, sugestão e outro), escolhidas para o setor. A frase escolhida vai para a caixa de texto, onde a pessoa pode mudá-la: o comentário continua texto livre. Nas pesquisas públicas, vêm no setor; o campo é opcional lá só para não quebrar quem já usava a pesquisa, e a API sempre o manda."
       },
       "TelaTv": {
         "type": "object",
@@ -2024,7 +2110,7 @@
           "tela_de_tv",
           "resposta"
         ],
-        "description": "O registro da ação. A nova ordem das perguntas é sobre o `setor`; a revelação do telefone, sobre a `resposta` do pedido de retorno."
+        "description": "O registro da ação. A nova ordem das perguntas e as sugestões do comentário são sobre o `setor`; a revelação do telefone, sobre a `resposta` do pedido de retorno."
       },
       "TipoPergunta": {
         "type": "string",
@@ -2142,7 +2228,7 @@
             "type": "null"
           }
         ],
-        "description": "O valor de um campo antes ou depois da ação: texto, número, sim ou não, uma lista de textos (as opções, os setores ou a ordem das perguntas) ou `null`, quando o campo não tinha valor."
+        "description": "O valor de um campo antes ou depois da ação: texto, número, sim ou não, uma lista de textos (as opções, as sugestões, os setores ou a ordem das perguntas) ou `null`, quando o campo não tinha valor."
       }
     },
     "parameters": {}
@@ -2729,7 +2815,7 @@
           "Pesquisa pública"
         ],
         "summary": "Abre a pesquisa do setor",
-        "description": "Sem login. O nome do setor, as perguntas ativas na ordem, os turnos e os textos e tempos que a tela usa, lidos das configurações.",
+        "description": "Sem login. O nome do setor, as perguntas ativas na ordem, os turnos e os textos e tempos que a tela usa, lidos das configurações. As sugestões de resposta vêm prontas: as do motivo, em cada pergunta de 1 a 5 (`motivo.sugestoes`), e as do comentário, por tipo, no setor (`setor.sugestoesDoComentario`).",
         "parameters": [
           {
             "schema": {
@@ -2751,14 +2837,35 @@
                   "data": {
                     "setor": {
                       "nome": "Pronto Atendimento",
-                      "slug": "pronto-atendimento"
+                      "slug": "pronto-atendimento",
+                      "sugestoesDoComentario": {
+                        "ELOGIO": [
+                          "A equipe foi muito atenciosa",
+                          "O atendimento foi rápido"
+                        ],
+                        "RECLAMACAO": [
+                          "Esperei muito tempo",
+                          "Faltou informação sobre o atendimento"
+                        ],
+                        "SUGESTAO": [
+                          "Avisar quanto tempo falta para ser chamado"
+                        ],
+                        "OUTRO": []
+                      }
                     },
                     "perguntas": [
                       {
                         "id": 12,
                         "texto": "Como foi o atendimento na recepção?",
                         "tipo": "ESCALA_1_5",
-                        "opcoes": null
+                        "opcoes": null,
+                        "motivo": {
+                          "ateNota": 2,
+                          "sugestoes": [
+                            "Esperei muito tempo",
+                            "Faltou informação"
+                          ]
+                        }
                       },
                       {
                         "id": 13,
@@ -2768,13 +2875,15 @@
                           "Sim, e entendi tudo",
                           "Sim, mas fiquei com dúvidas",
                           "Não"
-                        ]
+                        ],
+                        "motivo": null
                       },
                       {
                         "id": 14,
                         "texto": "O tempo de espera foi informado?",
                         "tipo": "SIM_NAO",
-                        "opcoes": null
+                        "opcoes": null,
+                        "motivo": null
                       }
                     ],
                     "turnos": [
@@ -2887,7 +2996,7 @@
           "Pesquisa pública"
         ],
         "summary": "Abre a pesquisa geral",
-        "description": "Sem login. A pesquisa do link geral (`/avaliar`), em que a pessoa escolhe um ou mais setores e responde só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ativas na ordem, os turnos e os textos que a tela usa. Sem setores ativos, a lista vem vazia.",
+        "description": "Sem login. A pesquisa do link geral (`/avaliar`), em que a pessoa escolhe um ou mais setores e responde só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ativas na ordem, os turnos e os textos que a tela usa. Cada setor traz as sugestões do comentário, e cada pergunta de 1 a 5, as do motivo. Sem setores ativos, a lista vem vazia.",
         "responses": {
           "200": {
             "description": "A pesquisa geral.",
@@ -2905,9 +3014,19 @@
                             "id": 21,
                             "texto": "Como foi a coleta do exame?",
                             "tipo": "ESCALA_1_5",
-                            "opcoes": null
+                            "opcoes": null,
+                            "motivo": {
+                              "ateNota": 2,
+                              "sugestoes": []
+                            }
                           }
-                        ]
+                        ],
+                        "sugestoesDoComentario": {
+                          "ELOGIO": [],
+                          "RECLAMACAO": [],
+                          "SUGESTAO": [],
+                          "OUTRO": []
+                        }
                       },
                       {
                         "nome": "Pronto Atendimento",
@@ -2918,7 +3037,14 @@
                             "id": 12,
                             "texto": "Como foi o atendimento na recepção?",
                             "tipo": "ESCALA_1_5",
-                            "opcoes": null
+                            "opcoes": null,
+                            "motivo": {
+                              "ateNota": 2,
+                              "sugestoes": [
+                                "Esperei muito tempo",
+                                "Faltou informação"
+                              ]
+                            }
                           },
                           {
                             "id": 13,
@@ -2928,15 +3054,31 @@
                               "Sim, e entendi tudo",
                               "Sim, mas fiquei com dúvidas",
                               "Não"
-                            ]
+                            ],
+                            "motivo": null
                           },
                           {
                             "id": 14,
                             "texto": "O tempo de espera foi informado?",
                             "tipo": "SIM_NAO",
-                            "opcoes": null
+                            "opcoes": null,
+                            "motivo": null
                           }
-                        ]
+                        ],
+                        "sugestoesDoComentario": {
+                          "ELOGIO": [
+                            "A equipe foi muito atenciosa",
+                            "O atendimento foi rápido"
+                          ],
+                          "RECLAMACAO": [
+                            "Esperei muito tempo",
+                            "Faltou informação sobre o atendimento"
+                          ],
+                          "SUGESTAO": [
+                            "Avisar quanto tempo falta para ser chamado"
+                          ],
+                          "OUTRO": []
+                        }
                       }
                     ],
                     "turnos": [
@@ -4990,6 +5132,10 @@
                       "texto": "Como foi o atendimento na recepção?",
                       "tipo": "ESCALA_1_5",
                       "opcoes": null,
+                      "sugestoes": [
+                        "Esperei muito tempo",
+                        "Faltou informação"
+                      ],
                       "ordem": 1,
                       "ativa": true,
                       "temRespostas": true
@@ -5005,6 +5151,7 @@
                         "Sim, mas fiquei com dúvidas",
                         "Não"
                       ],
+                      "sugestoes": [],
                       "ordem": 2,
                       "ativa": true,
                       "temRespostas": false
@@ -5016,6 +5163,7 @@
                       "texto": "O tempo de espera foi informado?",
                       "tipo": "SIM_NAO",
                       "opcoes": null,
+                      "sugestoes": [],
                       "ordem": 3,
                       "ativa": false,
                       "temRespostas": true
@@ -5198,6 +5346,17 @@
                       "Sim, mas fiquei com dúvidas",
                       "Não"
                     ]
+                  },
+                  "sugestoes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Só na escala de 1 a 5: as frases prontas do motivo da nota ruim, que a pesquisa mostra como botões. Até 5 frases, cada uma com até 80 caracteres, sem repetir (nem com maiúsculas diferentes); os espaços das pontas saem. A lista vazia tira as sugestões. Sem o campo, a criação fica sem sugestões e a edição mantém as que a pergunta já tem; nos outros tipos, a lista vazia ou nada.",
+                    "example": [
+                      "Esperei muito tempo",
+                      "Faltou informação"
+                    ]
                   }
                 },
                 "required": [
@@ -5226,6 +5385,7 @@
                       "Sim, mas fiquei com dúvidas",
                       "Não"
                     ],
+                    "sugestoes": [],
                     "ordem": 4,
                     "ativa": true,
                     "temRespostas": false
@@ -5246,7 +5406,7 @@
             }
           },
           "400": {
-            "description": "`VALIDACAO`: texto fora de 5 a 140 caracteres (em `texto`), categoria inexistente ou desativada (em `categoriaId`), tipo desconhecido (em `tipo`) ou opções erradas para o tipo (em `opcoes`).",
+            "description": "`VALIDACAO`: texto fora de 5 a 140 caracteres (em `texto`), categoria inexistente ou desativada (em `categoriaId`), tipo desconhecido (em `tipo`), opções erradas para o tipo (em `opcoes`) ou sugestões erradas para o tipo (em `sugestoes`).",
             "content": {
               "application/json": {
                 "example": {
@@ -5504,8 +5664,8 @@
         "tags": [
           "Perguntas"
         ],
-        "summary": "Edita o texto, a categoria, o tipo e as opções",
-        "description": "Recebe a pergunta inteira, como na criação; a ordem e a situação não mudam. As respostas antigas guardam o texto que o paciente leu. Uma pergunta que já tem respostas não muda de tipo. A edição vai para a auditoria, com o antes e o depois.",
+        "summary": "Edita o texto, a categoria, o tipo, as opções e as sugestões",
+        "description": "Recebe a pergunta inteira, como na criação; a ordem e a situação não mudam. Sem o campo `sugestoes`, ficam as que a pergunta já tem (e nenhuma, se ela deixar de ser de 1 a 5). As respostas antigas guardam o texto que o paciente leu. Uma pergunta que já tem respostas não muda de tipo. A edição vai para a auditoria, com o antes e o depois.",
         "security": [
           {
             "tokenAcesso": []
@@ -5562,6 +5722,17 @@
                       "Sim, mas fiquei com dúvidas",
                       "Não"
                     ]
+                  },
+                  "sugestoes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Só na escala de 1 a 5: as frases prontas do motivo da nota ruim, que a pesquisa mostra como botões. Até 5 frases, cada uma com até 80 caracteres, sem repetir (nem com maiúsculas diferentes); os espaços das pontas saem. A lista vazia tira as sugestões. Sem o campo, a criação fica sem sugestões e a edição mantém as que a pergunta já tem; nos outros tipos, a lista vazia ou nada.",
+                    "example": [
+                      "Esperei muito tempo",
+                      "Faltou informação"
+                    ]
                   }
                 },
                 "required": [
@@ -5586,6 +5757,10 @@
                     "texto": "Como foi o atendimento na recepção?",
                     "tipo": "ESCALA_1_5",
                     "opcoes": null,
+                    "sugestoes": [
+                      "Esperei muito tempo",
+                      "Faltou informação"
+                    ],
                     "ordem": 1,
                     "ativa": true,
                     "temRespostas": true
@@ -5606,7 +5781,7 @@
             }
           },
           "400": {
-            "description": "`VALIDACAO`: texto fora de 5 a 140 caracteres (em `texto`), categoria inexistente ou desativada (em `categoriaId`), tipo desconhecido (em `tipo`) ou opções erradas para o tipo (em `opcoes`).",
+            "description": "`VALIDACAO`: texto fora de 5 a 140 caracteres (em `texto`), categoria inexistente ou desativada (em `categoriaId`), tipo desconhecido (em `tipo`), opções erradas para o tipo (em `opcoes`) ou sugestões erradas para o tipo (em `sugestoes`).",
             "content": {
               "application/json": {
                 "example": {
@@ -5690,6 +5865,378 @@
                   "erro": {
                     "codigo": "CONFLITO",
                     "mensagem": "Esta pergunta já tem respostas, então o tipo não pode mudar. Crie outra pergunta e desative esta.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/setores/{setorId}/sugestoes-do-comentario": {
+      "get": {
+        "tags": [
+          "Perguntas"
+        ],
+        "summary": "Sugestões do comentário no fim da pesquisa do setor",
+        "description": "As frases prontas que a pesquisa do setor oferece no comentário depois da nota de 0 a 10, uma lista para cada tipo de comentário. O setor que nunca as escolheu vem com as quatro listas vazias. O Gestor só lê as dos seus setores.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "example": 1
+            },
+            "required": true,
+            "name": "setorId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As sugestões do comentário do setor.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "ELOGIO": [
+                      "A equipe foi muito atenciosa",
+                      "O atendimento foi rápido"
+                    ],
+                    "RECLAMACAO": [
+                      "Esperei muito tempo",
+                      "Faltou informação sobre o atendimento"
+                    ],
+                    "SUGESTAO": [
+                      "Avisar quanto tempo falta para ser chamado"
+                    ],
+                    "OUTRO": []
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SugestoesDoComentario"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: dados inválidos, com um item em `detalhes` para cada campo errado.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "contato.telefone",
+                        "mensagem": "Telefone com DDD, só números"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm), num setor que não é da pessoa ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem acesso a este setor.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: não existe setor com este ID.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Setor não encontrado.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Perguntas"
+        ],
+        "summary": "Troca as sugestões do comentário no fim da pesquisa do setor",
+        "description": "Recebe as quatro listas, que substituem as do setor inteiras: a lista vazia tira as sugestões daquele tipo. A frase escolhida na pesquisa vai para a caixa de texto, e o comentário continua texto livre. A troca vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "example": 1
+            },
+            "required": true,
+            "name": "setorId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ELOGIO": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Até 5 frases, cada uma com até 80 caracteres, sem repetir (nem com maiúsculas diferentes); os espaços das pontas saem. Vazia: sem sugestões.",
+                    "example": [
+                      "A equipe foi muito atenciosa",
+                      "O atendimento foi rápido"
+                    ]
+                  },
+                  "RECLAMACAO": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Até 5 frases, cada uma com até 80 caracteres, sem repetir (nem com maiúsculas diferentes); os espaços das pontas saem. Vazia: sem sugestões.",
+                    "example": [
+                      "Esperei muito tempo",
+                      "Faltou informação sobre o atendimento"
+                    ]
+                  },
+                  "SUGESTAO": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Até 5 frases, cada uma com até 80 caracteres, sem repetir (nem com maiúsculas diferentes); os espaços das pontas saem. Vazia: sem sugestões.",
+                    "example": [
+                      "Avisar quanto tempo falta para ser chamado"
+                    ]
+                  },
+                  "OUTRO": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Até 5 frases, cada uma com até 80 caracteres, sem repetir (nem com maiúsculas diferentes); os espaços das pontas saem. Vazia: sem sugestões.",
+                    "example": []
+                  }
+                },
+                "required": [
+                  "ELOGIO",
+                  "RECLAMACAO",
+                  "SUGESTAO",
+                  "OUTRO"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sugestões gravadas, como ficaram.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "ELOGIO": [
+                      "A equipe foi muito atenciosa",
+                      "O atendimento foi rápido"
+                    ],
+                    "RECLAMACAO": [
+                      "Esperei muito tempo",
+                      "Faltou informação sobre o atendimento"
+                    ],
+                    "SUGESTAO": [
+                      "Avisar quanto tempo falta para ser chamado"
+                    ],
+                    "OUTRO": []
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SugestoesDoComentario"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: uma lista faltando, com mais de 5 frases, com uma frase vazia, com mais de 80 caracteres ou repetida (no tipo do comentário: `ELOGIO`, `RECLAMACAO`, `SUGESTAO` ou `OUTRO`).",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "RECLAMACAO",
+                        "mensagem": "As sugestões não podem se repetir"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm), num setor que não é da pessoa ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem acesso a este setor.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: não existe setor com este ID.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Setor não encontrado.",
                     "detalhes": [],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
                   }
@@ -10373,7 +10920,7 @@
               "$ref": "#/components/schemas/AcaoDaAuditoria"
             },
             "required": false,
-            "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin.",
+            "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin.",
             "name": "acao",
             "in": "query"
           },

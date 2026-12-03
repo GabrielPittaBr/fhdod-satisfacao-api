@@ -704,6 +704,74 @@ describe('as ações novas vão para o registro', () => {
     expect((await listar({ acao: 'exclusao_de_tela_de_tv' }, token)).meta.total).toBe(2)
   })
 
+  it('sugestões: a do comentário é sobre o setor e a da pergunta entra na edição, só com as listas que mudaram', async () => {
+    const raioX = await criarSetor({ nome: 'Raio-X' })
+    const laboratorio = await criarSetor({ nome: 'Laboratório' })
+    const categoria = await criarCategoria({ nome: 'Recepção' })
+    const gestor = await entrarComo({ perfil: 'GESTOR', setorIds: [raioX.id] })
+    const doLaboratorio = await entrarComo({ perfil: 'GESTOR', setorIds: [laboratorio.id] })
+    const enviar = (metodo: 'post' | 'patch' | 'put', caminho: string, corpo: object) =>
+      request(app)[metodo](`/api/v1${caminho}`).set('Authorization', bearer(gestor.token)).send(corpo)
+    const vazias = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
+    const doComentario = `/setores/${raioX.id}/sugestoes-do-comentario`
+
+    await enviar('put', doComentario, { ...vazias, ELOGIO: ['A equipe foi atenciosa'] }).expect(200)
+    await enviar('put', doComentario, {
+      ...vazias,
+      ELOGIO: ['A equipe foi atenciosa'],
+      RECLAMACAO: ['Esperei muito tempo'],
+    }).expect(200)
+    const pergunta = { texto: 'Como foi a recepção?', categoriaId: categoria.id, tipo: 'ESCALA_1_5' }
+    const { id } = (
+      await enviar('post', `/setores/${raioX.id}/perguntas`, { ...pergunta, sugestoes: ['Demorou'] }).expect(
+        201,
+      )
+    ).body.data as { id: number }
+    await enviar('patch', `/perguntas/${id}`, {
+      ...pergunta,
+      sugestoes: ['Demorou', 'Faltou informação'],
+    }).expect(200)
+
+    const { data } = await listar({}, gestor.token)
+    const setor = { tipo: 'setor', id: raioX.id, nome: 'Raio-X' }
+    const alvoDaPergunta = { tipo: 'pergunta', id, nome: 'Como foi a recepção?' }
+    expect(data.map(({ acao, alvo, setores, mudancas }) => ({ acao, alvo, setores, mudancas }))).toEqual([
+      {
+        acao: 'edicao_de_pergunta',
+        alvo: alvoDaPergunta,
+        setores: [{ id: raioX.id, nome: 'Raio-X' }],
+        mudancas: [{ campo: 'sugestoes', antes: ['Demorou'], depois: ['Demorou', 'Faltou informação'] }],
+      },
+      {
+        acao: 'criacao_de_pergunta',
+        alvo: alvoDaPergunta,
+        setores: [{ id: raioX.id, nome: 'Raio-X' }],
+        // As opções, `null` na escala, não entram.
+        mudancas: [
+          { campo: 'texto', antes: null, depois: 'Como foi a recepção?' },
+          { campo: 'categoria', antes: null, depois: 'Recepção' },
+          { campo: 'tipo', antes: null, depois: 'ESCALA_1_5' },
+          { campo: 'sugestoes', antes: null, depois: ['Demorou'] },
+        ],
+      },
+      {
+        acao: 'edicao_de_sugestoes_do_comentario',
+        alvo: setor,
+        setores: [{ id: raioX.id, nome: 'Raio-X' }],
+        mudancas: [{ campo: 'sugestoesDeReclamacao', antes: [], depois: ['Esperei muito tempo'] }],
+      },
+      {
+        acao: 'edicao_de_sugestoes_do_comentario',
+        alvo: setor,
+        setores: [{ id: raioX.id, nome: 'Raio-X' }],
+        mudancas: [{ campo: 'sugestoesDeElogio', antes: [], depois: ['A equipe foi atenciosa'] }],
+      },
+    ])
+    expect((await listar({ acao: 'edicao_de_sugestoes_do_comentario' }, gestor.token)).meta.total).toBe(2)
+    // O gestor de outro setor não vê as do Raio-X.
+    expect((await listar({}, doLaboratorio.token)).meta.total).toBe(0)
+  })
+
   it('a mudança recusada não grava linha', async () => {
     const admin = await comoSuperAdmin()
     await criarSetor({ slug: 'raio-x' })

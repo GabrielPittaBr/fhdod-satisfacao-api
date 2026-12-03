@@ -19,8 +19,8 @@ export const MENSAGEM_ACAO_INVALIDA = 'Escolha uma das ações do registro'
 export const acaoDaAuditoriaSchema = z.enum(ACOES_DA_AUDITORIA, { error: MENSAGEM_ACAO_INVALIDA }).meta({
   id: 'AcaoDaAuditoria',
   description:
-    'O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta, do Super Admin e do ' +
-    'Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as ' +
+    'O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do ' +
+    'comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as ' +
     'de usuário, setor, categoria, turno e tela de TV, do Super Admin.',
 })
 
@@ -30,6 +30,11 @@ export const CAMPOS_DAS_MUDANCAS = [
   'categoria',
   'tipo',
   'opcoes',
+  'sugestoes',
+  'sugestoesDeElogio',
+  'sugestoesDeReclamacao',
+  'sugestoesDeSugestao',
+  'sugestoesDeOutro',
   'ordem',
   'nome',
   'email',
@@ -49,7 +54,9 @@ export const campoDaMudancaSchema = z.enum(CAMPOS_DAS_MUDANCAS).meta({
   id: 'CampoDaMudanca',
   description:
     'O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); ' +
-    '`perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo.',
+    '`perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo. ' +
+    '`sugestoes` são as do motivo da nota ruim de uma pergunta, e `sugestoesDeElogio`, `sugestoesDeReclamacao`, ' +
+    '`sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor.',
 })
 
 export const valorDaMudancaSchema = z
@@ -58,7 +65,7 @@ export const valorDaMudancaSchema = z
     id: 'ValorDaMudanca',
     description:
       'O valor de um campo antes ou depois da ação: texto, número, sim ou não, uma lista de textos (as opções, ' +
-      'os setores ou a ordem das perguntas) ou `null`, quando o campo não tinha valor.',
+      'as sugestões, os setores ou a ordem das perguntas) ou `null`, quando o campo não tinha valor.',
   })
 
 export type ValorDaMudanca = z.output<typeof valorDaMudancaSchema>
@@ -94,8 +101,8 @@ export const alvoSchema = z
     tipo: z.enum(TIPOS_DE_ALVO).meta({
       id: 'TipoDoAlvo',
       description:
-        'O registro da ação. A nova ordem das perguntas é sobre o `setor`; a revelação do telefone, sobre a ' +
-        '`resposta` do pedido de retorno.',
+        'O registro da ação. A nova ordem das perguntas e as sugestões do comentário são sobre o `setor`; a ' +
+        'revelação do telefone, sobre a `resposta` do pedido de retorno.',
     }),
     id: z.number().int(),
     nome: z

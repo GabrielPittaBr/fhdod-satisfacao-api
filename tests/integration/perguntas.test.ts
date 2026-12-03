@@ -25,6 +25,13 @@ const MENSAGEM_LISTA_INCOMPLETA = 'A lista precisa ter todas as perguntas do set
 const MENSAGEM_CATEGORIA = 'Escolha uma categoria'
 const MENSAGEM_CATEGORIA_INATIVA = 'Esta categoria está desativada. Escolha outra.'
 const MENSAGEM_QUANTIDADE_DE_OPCOES = 'Escreva de 2 a 5 opções'
+const MENSAGENS_DAS_SUGESTOES = {
+  foraDoTipo: 'Só a pergunta de rostinhos (1 a 5) tem sugestões',
+  quantidade: 'Escolha no máximo 5 sugestões',
+  vazia: 'Escreva o texto de cada sugestão',
+  longa: 'Use no máximo 80 caracteres em cada sugestão',
+  repetida: 'As sugestões não podem se repetir',
+}
 const MENSAGEM_ID = 'O ID precisa ser um número inteiro positivo.'
 
 beforeEach(async () => {
@@ -82,6 +89,7 @@ function noBanco(id: number) {
       texto: true,
       tipo: true,
       opcoes: true,
+      sugestoes: true,
       ordem: true,
       ativa: true,
     },
@@ -167,6 +175,7 @@ describe('GET /setores/:setorId/perguntas', () => {
       setorId: setor.id,
       categoriaId: categoria.id,
       texto: 'Como foi a recepção?',
+      sugestoes: ['Esperei muito tempo', 'Faltou informação'],
       ordem: 1,
     })
     // Na mesma posição, vale a mais antiga.
@@ -192,6 +201,7 @@ describe('GET /setores/:setorId/perguntas', () => {
           texto: 'Como foi a recepção?',
           tipo: 'ESCALA_1_5',
           opcoes: null,
+          sugestoes: ['Esperei muito tempo', 'Faltou informação'],
           ordem: 1,
           temRespostas: true,
         },
@@ -201,6 +211,7 @@ describe('GET /setores/:setorId/perguntas', () => {
           texto: 'Você foi bem orientado?',
           tipo: 'MULTIPLA_ESCOLHA',
           opcoes: ['Sim', 'Em parte', 'Não'],
+          sugestoes: [],
           ordem: 2,
           temRespostas: false,
         },
@@ -210,6 +221,7 @@ describe('GET /setores/:setorId/perguntas', () => {
           texto: 'Quer deixar um recado?',
           tipo: 'TEXTO',
           opcoes: null,
+          sugestoes: [],
           ordem: 2,
           temRespostas: false,
         },
@@ -220,6 +232,7 @@ describe('GET /setores/:setorId/perguntas', () => {
           texto: 'O tempo de espera foi informado?',
           tipo: 'SIM_NAO',
           opcoes: null,
+          sugestoes: [],
           ordem: 7,
           ativa: false,
           temRespostas: true,
@@ -293,8 +306,9 @@ describe('POST /setores/:setorId/perguntas', () => {
       ordem: 1,
       ativa: true,
     }
-    expect(primeira.body).toEqual({ data: { ...gravada, opcoes: null, temRespostas: false } })
-    expect(await noBanco(id)).toEqual({ ...gravada, opcoes: [] })
+    // Sem o campo, a pergunta nasce sem sugestões.
+    expect(primeira.body).toEqual({ data: { ...gravada, opcoes: null, sugestoes: [], temRespostas: false } })
+    expect(await noBanco(id)).toEqual({ ...gravada, opcoes: [], sugestoes: [] })
     expect(await prisma.auditoria.findMany()).toEqual([
       expect.objectContaining({
         usuarioId: gestor.usuarioId,
@@ -311,6 +325,7 @@ describe('POST /setores/:setorId/perguntas', () => {
           categoriaId: categoria.id,
           tipo: 'ESCALA_1_5',
           opcoes: null,
+          sugestoes: [],
         },
       }),
     ])
@@ -422,6 +437,86 @@ describe('POST /setores/:setorId/perguntas', () => {
     expect(opcoesNaAuditoria).toEqual(Array(9).fill(null))
   })
 
+  it('escala de 1 a 5: até 5 sugestões de até 80 caracteres, sem os espaços das pontas e sem repetir, nem com maiúsculas diferentes', async () => {
+    const { setor, categoria, gestor } = await cenario()
+    const caminho = `/setores/${setor.id}/perguntas`
+    const base = { texto: TEXTO, categoriaId: categoria.id, tipo: 'ESCALA_1_5' }
+
+    const duas = await pedir('post', caminho, gestor.token).send({
+      ...base,
+      sugestoes: ['  Esperei muito tempo ', 'Faltou informação'],
+    })
+    expect(duas.status).toBe(201)
+    expect(dadosDe<Pergunta>(duas).sugestoes).toEqual(['Esperei muito tempo', 'Faltou informação'])
+    expect((await noBanco(dadosDe<Pergunta>(duas).id))?.sugestoes).toEqual([
+      'Esperei muito tempo',
+      'Faltou informação',
+    ])
+    expect((await auditoria())[0]?.dados).toMatchObject({
+      sugestoes: ['Esperei muito tempo', 'Faltou informação'],
+    })
+
+    const cinco = ['Demorou', 'Faltou cadeira', 'Ninguém explicou', 'Estava sujo', 'E'.repeat(80)]
+    const noLimite = await pedir('post', caminho, gestor.token).send({ ...base, sugestoes: cinco })
+    expect(noLimite.status).toBe(201)
+    expect(dadosDe<Pergunta>(noLimite).sugestoes).toEqual(cinco)
+
+    // A lista vazia quer dizer sem sugestões.
+    const vazia = await pedir('post', caminho, gestor.token).send({ ...base, sugestoes: [] })
+    expect(vazia.status).toBe(201)
+    expect(dadosDe<Pergunta>(vazia).sugestoes).toEqual([])
+
+    for (const [sugestoes, mensagem] of [
+      [['1', '2', '3', '4', '5', '6'], MENSAGENS_DAS_SUGESTOES.quantidade],
+      [['Demorou', '   '], MENSAGENS_DAS_SUGESTOES.vazia],
+      [['Demorou', 'D'.repeat(81)], MENSAGENS_DAS_SUGESTOES.longa],
+      [['Demorou', ' demorou '], MENSAGENS_DAS_SUGESTOES.repetida],
+      [['Não me ouviram', 'NÃO ME OUVIRAM'], MENSAGENS_DAS_SUGESTOES.repetida],
+    ] as const) {
+      const resposta = await pedir('post', caminho, gestor.token).send({ ...base, sugestoes })
+
+      expect(resposta.status, JSON.stringify(sugestoes)).toBe(400)
+      expect(erroDe(resposta).detalhes, JSON.stringify(sugestoes)).toEqual([{ campo: 'sugestoes', mensagem }])
+    }
+
+    // `null` não é lista: as sugestões vêm como lista ou não vêm.
+    const nula = await pedir('post', caminho, gestor.token).send({ ...base, sugestoes: null })
+    expect(nula.status).toBe(400)
+    expect(erroDe(nula).detalhes.map(({ campo }) => campo)).toEqual(['sugestoes'])
+    expect(await prisma.pergunta.count()).toBe(3)
+  })
+
+  it('nos outros tipos, sugestoes fica vazia: vale a lista vazia ou nada; uma lista com frases dá 400', async () => {
+    const { setor, categoria, gestor } = await cenario()
+    const caminho = `/setores/${setor.id}/perguntas`
+
+    for (const tipo of ['SIM_NAO', 'MULTIPLA_ESCOLHA', 'TEXTO'] as const) {
+      const base = {
+        texto: TEXTO,
+        categoriaId: categoria.id,
+        tipo,
+        ...(tipo === 'MULTIPLA_ESCOLHA' && { opcoes: ['Sim', 'Não'] }),
+      }
+      for (const sugestoes of [[], undefined]) {
+        const resposta = await pedir('post', caminho, gestor.token).send({ ...base, sugestoes })
+
+        expect(resposta.status, `${tipo} ${JSON.stringify(sugestoes)}`).toBe(201)
+        expect(dadosDe<Pergunta>(resposta).sugestoes).toEqual([])
+        expect((await noBanco(dadosDe<Pergunta>(resposta).id))?.sugestoes).toEqual([])
+      }
+
+      const comSugestoes = await pedir('post', caminho, gestor.token).send({
+        ...base,
+        sugestoes: ['Demorou'],
+      })
+      expect(comSugestoes.status, tipo).toBe(400)
+      expect(erroDe(comSugestoes).detalhes, tipo).toEqual([
+        { campo: 'sugestoes', mensagem: MENSAGENS_DAS_SUGESTOES.foraDoTipo },
+      ])
+    }
+    expect(await prisma.pergunta.count()).toBe(6)
+  })
+
   it('texto de 5 a 140 caracteres, categoria existente e ativa e um dos quatro tipos: 400 no campo, sem criar nada', async () => {
     const { setor, categoria, inativa, gestor } = await cenario()
     const caminho = `/setores/${setor.id}/perguntas`
@@ -495,6 +590,7 @@ describe('PATCH /perguntas/:id', () => {
       setorId: setor.id,
       categoriaId: categoria.id,
       texto: 'Como foi a recepção?',
+      sugestoes: ['Esperei muito tempo'],
       ordem: 4,
       ativa: false,
     })
@@ -517,6 +613,8 @@ describe('PATCH /perguntas/:id', () => {
       texto: 'Você recebeu as orientações?',
       tipo: 'MULTIPLA_ESCOLHA',
       opcoes: ['Sim', 'Não'],
+      // A múltipla escolha não tem sugestões: as da escala saem.
+      sugestoes: [],
       ordem: 4,
       ativa: false,
     }
@@ -537,27 +635,121 @@ describe('PATCH /perguntas/:id', () => {
             categoriaId: categoria.id,
             tipo: 'ESCALA_1_5',
             opcoes: null,
+            sugestoes: ['Esperei muito tempo'],
           },
           depois: {
             texto: 'Você recebeu as orientações?',
             categoriaId: orientacao.id,
             tipo: 'MULTIPLA_ESCOLHA',
             opcoes: ['Sim', 'Não'],
+            sugestoes: [],
           },
         },
       },
     ])
 
-    // De volta à escala, as opções saem.
+    // De volta à escala, as opções saem e as sugestões podem voltar.
     const deVolta = await pedir('patch', `/perguntas/${id}`, gestor.token).send({
       texto: 'Como foi a recepção?',
       categoriaId: categoria.id,
       tipo: 'ESCALA_1_5',
       opcoes: null,
+      sugestoes: [' Faltou informação '],
     })
     expect(deVolta.status).toBe(200)
-    expect(dadosDe<Pergunta>(deVolta)).toMatchObject({ tipo: 'ESCALA_1_5', opcoes: null })
-    expect((await noBanco(id))?.opcoes).toEqual([])
+    expect(dadosDe<Pergunta>(deVolta)).toMatchObject({
+      tipo: 'ESCALA_1_5',
+      opcoes: null,
+      sugestoes: ['Faltou informação'],
+    })
+    expect(await noBanco(id)).toMatchObject({ opcoes: [], sugestoes: ['Faltou informação'] })
+  })
+
+  it('sem o campo sugestoes, a edição mantém as que a pergunta já tem; a lista vazia as tira', async () => {
+    const { setor, categoria, gestor } = await cenario()
+    const sugestoes = ['Esperei muito tempo', 'Faltou informação']
+    const pergunta = await criarPergunta({
+      setorId: setor.id,
+      categoriaId: categoria.id,
+      texto: 'Como foi a recepção?',
+      sugestoes,
+    })
+    const caminho = `/perguntas/${pergunta.id}`
+    const corpo = { categoriaId: categoria.id, tipo: 'ESCALA_1_5' }
+
+    // Quem ainda não manda o campo (o formulário de antes do ticket 19 do front) muda o texto sem apagá-las.
+    const semOCampo = await pedir('patch', caminho, gestor.token).send({
+      ...corpo,
+      texto: 'Como foi a chegada?',
+    })
+    expect(semOCampo.status).toBe(200)
+    expect(dadosDe<Pergunta>(semOCampo)).toMatchObject({ texto: 'Como foi a chegada?', sugestoes })
+    expect((await noBanco(pergunta.id))?.sugestoes).toEqual(sugestoes)
+
+    // A mesma lista, com espaços nas pontas: nada muda, nada vai para a auditoria.
+    const mesma = await pedir('patch', caminho, gestor.token).send({
+      ...corpo,
+      texto: 'Como foi a chegada?',
+      sugestoes: sugestoes.map((sugestao) => ` ${sugestao} `),
+    })
+    expect(mesma.status).toBe(200)
+
+    const vazia = await pedir('patch', caminho, gestor.token).send({
+      ...corpo,
+      texto: 'Como foi a chegada?',
+      sugestoes: [],
+    })
+    expect(vazia.status).toBe(200)
+    expect(dadosDe<Pergunta>(vazia).sugestoes).toEqual([])
+    expect((await noBanco(pergunta.id))?.sugestoes).toEqual([])
+
+    const invalida = await pedir('patch', caminho, gestor.token).send({
+      ...corpo,
+      texto: 'Como foi a chegada?',
+      sugestoes: ['Esperei', 'ESPEREI'],
+    })
+    expect(invalida.status).toBe(400)
+    expect(erroDe(invalida).detalhes).toEqual([
+      { campo: 'sugestoes', mensagem: MENSAGENS_DAS_SUGESTOES.repetida },
+    ])
+
+    const linhas = await auditoria()
+    expect(linhas.map(({ dados }) => dados)).toEqual([
+      {
+        setorId: setor.id,
+        antes: {
+          texto: 'Como foi a recepção?',
+          categoriaId: categoria.id,
+          tipo: 'ESCALA_1_5',
+          opcoes: null,
+          sugestoes,
+        },
+        depois: {
+          texto: 'Como foi a chegada?',
+          categoriaId: categoria.id,
+          tipo: 'ESCALA_1_5',
+          opcoes: null,
+          sugestoes,
+        },
+      },
+      {
+        setorId: setor.id,
+        antes: {
+          texto: 'Como foi a chegada?',
+          categoriaId: categoria.id,
+          tipo: 'ESCALA_1_5',
+          opcoes: null,
+          sugestoes,
+        },
+        depois: {
+          texto: 'Como foi a chegada?',
+          categoriaId: categoria.id,
+          tipo: 'ESCALA_1_5',
+          opcoes: null,
+          sugestoes: [],
+        },
+      },
+    ])
   })
 
   it('pergunta com respostas: mudar o tipo dá 409, sem mudar nada; o texto, a categoria e as opções mudam', async () => {
@@ -922,5 +1114,171 @@ describe('PATCH /perguntas/:id/status', () => {
       codigo: 'NAO_ENCONTRADO',
       mensagem: 'Pergunta não encontrada.',
     })
+  })
+})
+
+describe('GET e PUT /setores/:setorId/sugestoes-do-comentario', () => {
+  const VAZIAS = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
+  const SUGESTOES = {
+    ELOGIO: ['A equipe foi muito atenciosa', 'O atendimento foi rápido'],
+    RECLAMACAO: ['Esperei muito tempo'],
+    SUGESTAO: ['Avisar quanto tempo falta'],
+    OUTRO: [],
+  }
+
+  function caminho(setorId: number | string) {
+    return `/setores/${setorId}/sugestoes-do-comentario`
+  }
+
+  function gravadasNoSetor(setorId: number) {
+    return prisma.setor
+      .findUniqueOrThrow({ where: { id: setorId }, select: { sugestoesDoComentario: true } })
+      .then(({ sugestoesDoComentario }) => sugestoesDoComentario)
+  }
+
+  it('sem login: 401; Ouvidoria e Visualizador: 403; o gestor fora dos seus setores: 403, sem mudar nada', async () => {
+    const { setor, outroSetor, gestor } = await cenario()
+
+    for (const metodo of ['get', 'put'] as const) {
+      const semLogin = await pedir(metodo, caminho(setor.id)).send(SUGESTOES)
+      expect(semLogin.status, metodo).toBe(401)
+
+      for (const perfil of SEM_A_PERMISSAO) {
+        const { token } = await logado({ perfil, setorIds: [setor.id] })
+
+        const resposta = await pedir(metodo, caminho(setor.id), token).send(SUGESTOES)
+
+        expect(resposta.status, `${metodo} ${perfil}`).toBe(403)
+        expect(erroDe(resposta), `${metodo} ${perfil}`).toMatchObject({
+          codigo: 'SEM_PERMISSAO',
+          mensagem: MENSAGEM_SEM_PERMISSAO,
+        })
+      }
+
+      // O setor de outra pessoa, existente ou não: o gestor não descobre quais existem.
+      for (const setorId of [outroSetor.id, 999]) {
+        const deOutro = await pedir(metodo, caminho(setorId), gestor.token).send(SUGESTOES)
+
+        expect(deOutro.status, `${metodo} ${setorId}`).toBe(403)
+        expect(erroDe(deOutro)).toMatchObject({ codigo: 'SEM_PERMISSAO', mensagem: MENSAGEM_FORA_DO_SETOR })
+      }
+    }
+    expect(await gravadasNoSetor(setor.id)).toEqual({})
+    expect(await gravadasNoSetor(outroSetor.id)).toEqual({})
+    expect(await prisma.auditoria.count()).toBe(0)
+  })
+
+  it('o setor que nunca escolheu vem com as quatro listas vazias; setor inexistente: 404; ID inválido: 400', async () => {
+    const { setor, gestor, admin } = await cenario()
+
+    const resposta = await pedir('get', caminho(setor.id), gestor.token)
+    expect(resposta.status).toBe(200)
+    expect(resposta.body).toEqual({ data: VAZIAS })
+
+    for (const metodo of ['get', 'put'] as const) {
+      const inexistente = await pedir(metodo, caminho(999), admin.token).send(SUGESTOES)
+      expect(inexistente.status, metodo).toBe(404)
+      expect(erroDe(inexistente)).toMatchObject({
+        codigo: 'NAO_ENCONTRADO',
+        mensagem: 'Setor não encontrado.',
+      })
+
+      const invalido = await pedir(metodo, caminho('abc'), admin.token).send(SUGESTOES)
+      expect(invalido.status, metodo).toBe(400)
+      expect(erroDe(invalido).detalhes).toEqual([{ campo: 'setorId', mensagem: MENSAGEM_ID }])
+    }
+  })
+
+  it('o gestor troca as do seu setor: 200 com as listas sem os espaços das pontas; o antes e o depois vão para a auditoria', async () => {
+    const { setor, outroSetor, gestor } = await cenario()
+
+    const resposta = await pedir('put', caminho(setor.id), gestor.token)
+      .set('X-Forwarded-For', '198.51.100.7')
+      .send({ ...SUGESTOES, ELOGIO: [' A equipe foi muito atenciosa ', 'O atendimento foi rápido'] })
+
+    expect(resposta.status).toBe(200)
+    expect(resposta.body).toEqual({ data: SUGESTOES })
+    expect(await gravadasNoSetor(setor.id)).toEqual(SUGESTOES)
+    expect((await pedir('get', caminho(setor.id), gestor.token)).body).toEqual({ data: SUGESTOES })
+    // As do outro setor não mudam.
+    expect(await gravadasNoSetor(outroSetor.id)).toEqual({})
+
+    // Tirar as do elogio e trocar as da reclamação.
+    const depois = { ...SUGESTOES, ELOGIO: [], RECLAMACAO: ['Esperei muito tempo', 'Faltou informação'] }
+    expect((await pedir('put', caminho(setor.id), gestor.token).send(depois)).status).toBe(200)
+    // O mesmo pedido de novo: nada muda, nada vai para a auditoria.
+    expect((await pedir('put', caminho(setor.id), gestor.token).send(depois)).body).toEqual({ data: depois })
+
+    const linha = {
+      usuarioId: gestor.usuarioId,
+      acao: 'edicao_de_sugestoes_do_comentario',
+      entidade: 'setores',
+      entidadeId: String(setor.id),
+      setoresDaAcao: [setor.id],
+      setoresDoAutor: [setor.id],
+    }
+    expect(await auditoria()).toEqual([
+      { ...linha, dados: { setorId: setor.id, antes: VAZIAS, depois: SUGESTOES } },
+      { ...linha, dados: { setorId: setor.id, antes: SUGESTOES, depois } },
+    ])
+  })
+
+  it('o Super Admin troca as de qualquer setor, mesmo inativo', async () => {
+    const { outroSetor, admin } = await cenario()
+    await prisma.setor.update({ where: { id: outroSetor.id }, data: { ativo: false } })
+
+    const resposta = await pedir('put', caminho(outroSetor.id), admin.token).send(SUGESTOES)
+
+    expect(resposta.status).toBe(200)
+    expect(await gravadasNoSetor(outroSetor.id)).toEqual(SUGESTOES)
+  })
+
+  it('até 5 frases em cada lista, até 80 caracteres, sem vazia e sem repetir; as quatro listas são obrigatórias', async () => {
+    const { setor, gestor } = await cenario()
+    const noLimite = { ...VAZIAS, SUGESTAO: ['1', '2', '3', '4', 'S'.repeat(80)] }
+
+    const cabe = await pedir('put', caminho(setor.id), gestor.token).send(noLimite)
+    expect(cabe.status).toBe(200)
+
+    const resposta = await pedir('put', caminho(setor.id), gestor.token).send({
+      ELOGIO: ['1', '2', '3', '4', '5', '6'],
+      RECLAMACAO: ['Demorou', '  '],
+      SUGESTAO: ['S'.repeat(81)],
+      OUTRO: ['Outra coisa', 'OUTRA COISA '],
+    })
+    expect(resposta.status).toBe(400)
+    expect(erroDe(resposta).detalhes).toEqual([
+      { campo: 'ELOGIO', mensagem: MENSAGENS_DAS_SUGESTOES.quantidade },
+      { campo: 'RECLAMACAO', mensagem: MENSAGENS_DAS_SUGESTOES.vazia },
+      { campo: 'SUGESTAO', mensagem: MENSAGENS_DAS_SUGESTOES.longa },
+      { campo: 'OUTRO', mensagem: MENSAGENS_DAS_SUGESTOES.repetida },
+    ])
+
+    // O pedido substitui as quatro listas: uma que falta não vira a lista vazia, é erro.
+    const faltando = await pedir('put', caminho(setor.id), gestor.token).send({ ELOGIO: ['Gostei'] })
+    expect(faltando.status).toBe(400)
+    expect(erroDe(faltando).detalhes.map(({ campo }) => campo)).toEqual(['RECLAMACAO', 'SUGESTAO', 'OUTRO'])
+
+    expect(await gravadasNoSetor(setor.id)).toEqual(noLimite)
+    expect(await prisma.auditoria.count()).toBe(1)
+  })
+
+  it('o que está gravado no setor é lido sem confiar no formato', async () => {
+    const { setor, gestor } = await cenario()
+    await prisma.setor.update({
+      where: { id: setor.id },
+      data: {
+        sugestoesDoComentario: {
+          ELOGIO: 'Gostei',
+          RECLAMACAO: ['Demorou', 3, null],
+          OUTRO: [],
+          extra: ['x'],
+        },
+      },
+    })
+
+    const resposta = await pedir('get', caminho(setor.id), gestor.token)
+
+    expect(resposta.body).toEqual({ data: { ...VAZIAS, RECLAMACAO: ['Demorou'] } })
   })
 })

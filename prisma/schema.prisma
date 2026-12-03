@@ -135,13 +135,16 @@ model RefreshToken {
 
 /// Unidades com pesquisa própria. O slug forma os endereços /s/:slug e /totem/:slug.
 model Setor {
-  id           Int      @id @default(autoincrement())
-  nome         String
-  slug         String   @unique
-  descricao    String?
-  ativo        Boolean  @default(true)
-  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  id                    Int      @id @default(autoincrement())
+  nome                  String
+  slug                  String   @unique
+  descricao             String?
+  ativo                 Boolean  @default(true)
+  /// As frases prontas do comentário no fim da pesquisa, uma lista por tipo (ELOGIO, RECLAMACAO, SUGESTAO e
+  /// OUTRO), até 5 em cada. Em JSONB porque não entram em conta nenhuma; o tipo que falta vale a lista vazia.
+  sugestoesDoComentario Json     @default("{}") @map("sugestoes_do_comentario") @db.JsonB
+  criadoEm              DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm          DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
   usuarios  UsuarioSetor[]
   perguntas Pergunta[]
@@ -192,6 +195,8 @@ model Pergunta {
   tipo         TipoPergunta
   /// Só a múltipla escolha tem opções; nos outros tipos, a lista fica vazia.
   opcoes       String[]     @default([])
+  /// Só a escala de 1 a 5 tem sugestões: as frases prontas do motivo da nota ruim, até 5. Vazia: sem sugestões.
+  sugestoes    String[]     @default([])
   ordem        Int
   ativa        Boolean      @default(true)
   criadoEm     DateTime     @default(now()) @map("criado_em") @db.Timestamptz(3)

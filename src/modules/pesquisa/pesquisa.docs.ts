@@ -3,6 +3,7 @@ import { CONFIGURACOES_PADRAO } from '../../shared/constants/configuracoes'
 import { documentarRota, respostaJson, type ErroDaRota } from '../../shared/http/documentacao'
 import { envelope } from '../../shared/http/respond'
 import { z } from 'zod'
+import { EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO } from '../perguntas/perguntas.schemas'
 import {
   abrirPesquisa,
   CABECALHO_DO_COMPLEMENTO,
@@ -31,17 +32,32 @@ const TAGS = ['Pesquisa pública']
 /** Nome, no documento, do esquema de segurança do token de complemento. */
 const ESQUEMA_DO_TOKEN_DE_COMPLEMENTO = 'tokenComplemento'
 
+const ATE_NOTA = CONFIGURACOES_PADRAO.escala_motivo_ate_nota
+
+const SEM_SUGESTOES_DO_COMENTARIO = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
+
 const PESQUISA_DE_EXEMPLO: PesquisaPublica = {
-  setor: { nome: 'Pronto Atendimento', slug: 'pronto-atendimento' },
+  setor: {
+    nome: 'Pronto Atendimento',
+    slug: 'pronto-atendimento',
+    sugestoesDoComentario: EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO,
+  },
   perguntas: [
-    { id: 12, texto: 'Como foi o atendimento na recepção?', tipo: 'ESCALA_1_5', opcoes: null },
+    {
+      id: 12,
+      texto: 'Como foi o atendimento na recepção?',
+      tipo: 'ESCALA_1_5',
+      opcoes: null,
+      motivo: { ateNota: ATE_NOTA, sugestoes: ['Esperei muito tempo', 'Faltou informação'] },
+    },
     {
       id: 13,
       texto: 'Você recebeu as orientações sobre o exame?',
       tipo: 'MULTIPLA_ESCOLHA',
       opcoes: ['Sim, e entendi tudo', 'Sim, mas fiquei com dúvidas', 'Não'],
+      motivo: null,
     },
-    { id: 14, texto: 'O tempo de espera foi informado?', tipo: 'SIM_NAO', opcoes: null },
+    { id: 14, texto: 'O tempo de espera foi informado?', tipo: 'SIM_NAO', opcoes: null, motivo: null },
   ],
   turnos: [
     { id: 1, nome: 'Manhã', horaInicio: '07:00', horaFim: '13:00' },
@@ -69,13 +85,23 @@ const PESQUISA_GERAL_DE_EXEMPLO: PesquisaGeral = {
       nome: 'Laboratório',
       slug: 'laboratorio',
       descricao: 'Coleta e exames',
-      perguntas: [{ id: 21, texto: 'Como foi a coleta do exame?', tipo: 'ESCALA_1_5', opcoes: null }],
+      perguntas: [
+        {
+          id: 21,
+          texto: 'Como foi a coleta do exame?',
+          tipo: 'ESCALA_1_5',
+          opcoes: null,
+          motivo: { ateNota: ATE_NOTA, sugestoes: [] },
+        },
+      ],
+      sugestoesDoComentario: SEM_SUGESTOES_DO_COMENTARIO,
     },
     {
       nome: 'Pronto Atendimento',
       slug: 'pronto-atendimento',
       descricao: 'Urgência e emergência, 24 horas',
       perguntas: PESQUISA_DE_EXEMPLO.perguntas,
+      sugestoesDoComentario: EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO,
     },
   ],
   turnos: PESQUISA_DE_EXEMPLO.turnos,
@@ -131,7 +157,8 @@ export function documentarPesquisa(registry: OpenAPIRegistry) {
     summary: 'Abre a pesquisa do setor',
     description:
       'Sem login. O nome do setor, as perguntas ativas na ordem, os turnos e os textos e tempos que a tela ' +
-      'usa, lidos das configurações.',
+      'usa, lidos das configurações. As sugestões de resposta vêm prontas: as do motivo, em cada pergunta de 1 ' +
+      'a 5 (`motivo.sugestoes`), e as do comentário, por tipo, no setor (`setor.sugestoesDoComentario`).',
     requisicao: abrirPesquisa,
     respostas: {
       200: respostaJson('A pesquisa do setor.', envelope(pesquisaPublicaSchema), {
@@ -149,7 +176,8 @@ export function documentarPesquisa(registry: OpenAPIRegistry) {
     description:
       'Sem login. A pesquisa do link geral (`/avaliar`), em que a pessoa escolhe um ou mais setores e responde ' +
       'só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ' +
-      'ativas na ordem, os turnos e os textos que a tela usa. Sem setores ativos, a lista vem vazia.',
+      'ativas na ordem, os turnos e os textos que a tela usa. Cada setor traz as sugestões do comentário, e ' +
+      'cada pergunta de 1 a 5, as do motivo. Sem setores ativos, a lista vem vazia.',
     respostas: {
       200: respostaJson('A pesquisa geral.', envelope(pesquisaGeralSchema), {
         data: PESQUISA_GERAL_DE_EXEMPLO,

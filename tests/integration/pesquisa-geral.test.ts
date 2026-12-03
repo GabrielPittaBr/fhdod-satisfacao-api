@@ -22,6 +22,8 @@ const LIMITE = 'Muitas avaliações enviadas desta rede. Espere alguns minutos e
 const IP_DO_PACIENTE = '198.51.100.7'
 /** Um telefone inventado, com a máscara do front. */
 const TELEFONE = '(51) 99876-5432'
+/** O setor que nunca escolheu as sugestões do comentário. */
+const SEM_SUGESTOES_DO_COMENTARIO = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
 
 beforeEach(async () => {
   await limparBanco()
@@ -104,10 +106,26 @@ describe('GET /publico/pesquisa', () => {
     const categoria = await criarCategoria()
     // A ordem é a do português: "Ética" fica entre "Enfermaria" e "Farmácia".
     const farmacia = await criarSetor({ nome: 'Farmácia', slug: 'farmacia' })
-    const etica = await criarSetor({ nome: 'Ética', slug: 'etica', descricao: 'Comissão de ética' })
+    const sugestoesDaEtica = {
+      ELOGIO: ['A equipe foi muito atenciosa'],
+      RECLAMACAO: ['Faltou informação'],
+      SUGESTAO: [],
+      OUTRO: [],
+    }
+    const etica = await criarSetor({
+      nome: 'Ética',
+      slug: 'etica',
+      descricao: 'Comissão de ética',
+      sugestoesDoComentario: sugestoesDaEtica,
+    })
     const enfermaria = await criarSetor({ nome: 'Enfermaria', slug: 'enfermaria', descricao: 'Quartos' })
     const desativado = await criarSetor({ nome: 'Almoxarifado', slug: 'almoxarifado', ativo: false })
-    const segunda = await criarPergunta({ setorId: enfermaria.id, categoriaId: categoria.id, ordem: 2 })
+    const segunda = await criarPergunta({
+      setorId: enfermaria.id,
+      categoriaId: categoria.id,
+      sugestoes: ['Demorou para trazer o remédio'],
+      ordem: 2,
+    })
     const primeira = await criarPergunta({
       setorId: enfermaria.id,
       categoriaId: categoria.id,
@@ -143,9 +161,13 @@ describe('GET /publico/pesquisa', () => {
                 texto: segunda.texto,
                 tipo: 'ESCALA_1_5',
                 opcoes: null,
-                motivo: { ateNota: CONFIGURACOES_PADRAO.escala_motivo_ate_nota },
+                motivo: {
+                  ateNota: CONFIGURACOES_PADRAO.escala_motivo_ate_nota,
+                  sugestoes: ['Demorou para trazer o remédio'],
+                },
               },
             ],
+            sugestoesDoComentario: SEM_SUGESTOES_DO_COMENTARIO,
           },
           {
             nome: 'Ética',
@@ -160,8 +182,15 @@ describe('GET /publico/pesquisa', () => {
                 motivo: null,
               },
             ],
+            sugestoesDoComentario: sugestoesDaEtica,
           },
-          { nome: 'Farmácia', slug: farmacia.slug, descricao: null, perguntas: [] },
+          {
+            nome: 'Farmácia',
+            slug: farmacia.slug,
+            descricao: null,
+            perguntas: [],
+            sugestoesDoComentario: SEM_SUGESTOES_DO_COMENTARIO,
+          },
         ],
         turnos: [{ id: turno.id, nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' }],
         npsTexto: 'De 0 a 10, você indicaria?',
