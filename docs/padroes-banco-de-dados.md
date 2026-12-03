@@ -81,7 +81,7 @@ O modelo em si está em [`modelo-de-dados-e-requisitos.md`](modelo-de-dados-e-re
 | Referência que o histórico usa | `RESTRICT` (o padrão) | `respostas` → `setores`; `resposta_itens` → `perguntas`; `auditoria` → `usuarios` |
 | Elo opcional numa cadeia | `SET NULL` | `refresh_tokens.substituido_por_id` |
 
-Todas as chaves estrangeiras têm `ON UPDATE CASCADE`, o padrão do Prisma. Como os cadastros são desativados, e não apagados, o `RESTRICT` protege o histórico de um `DELETE` por engano.
+Todas as chaves estrangeiras têm `ON UPDATE CASCADE`, o padrão do Prisma. Como os cadastros são desativados, e não apagados, o `RESTRICT` protege o histórico de um `DELETE` por engano. A única exceção é a tela de TV, que nenhuma tabela referencia: a excluída sai do banco, e a auditoria guarda o que ela era.
 
 ## 7. Migrations
 

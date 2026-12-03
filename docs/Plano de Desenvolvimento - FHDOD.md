@@ -572,7 +572,7 @@ O MVP tem 14 tabelas e a fase 2 acrescenta 6. Cada resposta guarda o NPS numa co
 | resposta\_itens | Cada pergunta respondida | id, resposta\_id, pergunta\_id, categoria\_id, pergunta\_texto, tipo, valor\_numero, valor\_texto | Cópia do texto e da categoria no momento da resposta; um item por pergunta em cada resposta | MVP |
 | comentarios | Elogio, reclamação ou sugestão | id, resposta\_id (único), tipo, texto (até 500 caracteres), categoria\_id | Tipos: ELOGIO, RECLAMACAO, SUGESTAO, OUTRO | MVP |
 | contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, observacoes, resolvido\_em | No MVP todo pedido fica NOVO; o fluxo de status entra na fase 2 | MVP |
-| tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar | MVP |
+| tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar. A tela excluída sai do banco de verdade, e a auditoria guarda o que ela era | MVP |
 | configuracoes | Parâmetros do sistema | chave (chave primária), valor (JSONB), atualizado\_por\_id, atualizado\_em | Limites de nota, tempos do totem e texto do NPS | MVP |
 | auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas, usuários, setores, categorias, turnos e telas de TV, exportações e acesso a telefones. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
 | notificacoes | Fila de e-mails (outbox) | id, tipo, destinatario, payload (JSONB), status, tentativas, proxima\_tentativa\_em, enviado\_em, erro | O worker envia e reagenda as falhas | Fase 2 |
@@ -601,7 +601,7 @@ Neste volume, qualquer um dos dois bancos dá conta com folga. O que pesou foi o
 - **NPS como coluna, não como pergunta.** Fica obrigatório no próprio banco, nenhum gestor consegue apagá-lo e o cálculo vira uma consulta simples.
 - **Respostas em linhas, não em JSONB.** Cada pergunta respondida vira uma linha em `resposta_itens`, com a categoria e a nota em colunas próprias. Setores com perguntas diferentes não pedem coluna nova: pergunta nova é só mais uma linha em `perguntas`. Num JSONB, cada relatório teria de abrir o documento de cada resposta, e as notas ficariam sem a chave estrangeira da pergunta e sem o CHECK de 1 a 5, justo o que as médias por setor e categoria usam. O JSONB fica com o que varia de formato e não entra nos cálculos: `configuracoes.valor`, `auditoria.dados` e, na fase 2, `notificacoes.payload`. Se um tipo de pergunta precisar de ajustes próprios no futuro (rótulos da escala, condição para aparecer), eles cabem numa coluna JSONB da pergunta.
 - **Cópia do texto da pergunta.** Se um gestor reescrever uma pergunta, as respostas antigas continuam mostrando o que o paciente leu. Mudar o tipo de uma pergunta já respondida é bloqueado: cria-se outra.
-- **Exclusão lógica** (`ativo = false`) em setores, perguntas, categorias e usuários, para o histórico nunca perder referências.
+- **Exclusão lógica** (`ativo = false`) em setores, perguntas, categorias e usuários, para o histórico nunca perder referências. A exceção é a tela de TV: nada aponta para ela, e a excluída sai do banco de verdade. A linha da auditoria guarda o nome, a situação, a criação e o último acesso dela.
 - **IDs inteiros autoincrementais.** São simples e eficientes; as rotas públicas usam slugs e tokens, então nenhum ID fica exposto ao paciente.
 - **Datas.** `enviado_em` como `timestamptz` (o instante exato, guardado em UTC) e `data_atendimento` como `date`. Os relatórios convertem para o horário de Brasília na consulta, com `AT TIME ZONE 'America/Sao_Paulo'`. No Prisma, `DateTime` vira `timestamp` sem fuso por padrão; por isso as colunas de instante levam `@db.Timestamptz(3)`.
 - **Restrições CHECK** (`nps` entre 0 e 10, `valor_numero` entre 1 e 5) são escritas em SQL na migration, porque o Prisma não as declara no schema.
@@ -727,6 +727,7 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | GET | `/tv-telas` | tvwall:gerenciar | Telas cadastradas | MVP |
 | POST | `/tv-telas` | tvwall:gerenciar | Cria a tela e devolve o link com token, uma única vez | MVP |
 | PATCH | `/tv-telas/:id/status` | tvwall:gerenciar | Desativa a tela; o link para de funcionar | MVP |
+| DELETE | `/tv-telas/:id` | tvwall:gerenciar | Exclui a tela, ativa ou desativada; o link para de funcionar e a exclusão fica na auditoria | MVP |
 | GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Lê e altera limites e tempos | Fase 2 |
 | GET | `/auditoria` | auditoria:ver + escopo | Registro de ações: quem fez, o quê, sobre o quê e o que mudou, com filtros e paginação | MVP |
 | GET | `/auditoria/pessoas` | auditoria:ver + escopo | Quem aparece no registro, para o filtro "Quem fez" | MVP |
