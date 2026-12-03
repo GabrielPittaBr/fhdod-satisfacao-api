@@ -2,7 +2,7 @@
 
 Oct 29, 2026 · @Gabriel Fernandes Pitta
 
-Revisado em Nov 20, 2026: o banco passou de MySQL para PostgreSQL (o motivo está em “Por que PostgreSQL”), e o “Fluxo Git” passou a usar a branch `develop`. Revisado em Nov 26, 2026: a pesquisa geral (`/avaliar`), em que a pessoa escolhe os setores, substitui o link do Google Forms que o hospital divulgava, e o telefone para retorno passou a ser oferecido a todos no fim da pesquisa pela web.
+Revisado em Nov 20, 2026: o banco passou de MySQL para PostgreSQL (o motivo está em “Por que PostgreSQL”), e o “Fluxo Git” passou a usar a branch `develop`. Revisado em Nov 26, 2026: a pesquisa geral (`/avaliar`), em que a pessoa escolhe os setores, substitui o link do Google Forms que o hospital divulgava, e o telefone para retorno passou a ser oferecido a todos no fim da pesquisa pela web. Revisado em Dec 3, 2026: a troca da senha provisória deixou de pedir a senha provisória de novo, com uma sessão provisória de 30 minutos (ticket 29).
 
 ## Resumo
 
@@ -925,6 +925,7 @@ O mapa de permissões por perfil fica só na API (`src/shared/constants/permisso
 ### Senhas e contas
 
 - O Super Admin cria a conta com senha provisória, e a troca é obrigatória no primeiro acesso.
+- Enquanto a conta está com a senha provisória (no primeiro acesso ou depois de “Redefinir senha”), a troca não pede a senha atual: a pessoa acabou de digitá-la no login. A sessão aberta com a senha provisória dura 30 minutos, e a renovação não estica esse prazo, para um navegador esquecido na tela de troca não deixar outra pessoa criar a senha da conta. A nova senha precisa ser diferente da provisória, e a API confere isso contra a senha gravada. Fora daí, a troca pelo menu “Trocar senha” continua pedindo a senha atual.
 - Senha com no mínimo 10 caracteres, misturando letras e números.
 - Recuperação de senha por e-mail entra na fase 2, junto com o SMTP; no MVP, o Super Admin redefine.
 - O primeiro Super Admin é criado pelo seed, com e-mail e senha vindos de variáveis de ambiente.
