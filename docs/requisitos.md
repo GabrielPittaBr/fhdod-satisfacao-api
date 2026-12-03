@@ -146,6 +146,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-PES-12 | Mostrar o progresso sem dizer quantas perguntas faltam | D | RN-12 | Pesquisa | Inspeção da tela |
 | RF-PES-13 | Recusar robôs. **Aceite:** um campo isca preenchido é recusado (400); mais de 30 envios em 15 min do mesmo IP recebem 429, menos o IP do hospital | E | Segurança | Rotas públicas | `pesquisa.test.ts`, `pesquisa-geral.test.ts` |
 | RF-PES-14 | Contar o motivo da nota ruim. **Aceite:** na escala de 1 a 5, a nota até o limite que a pesquisa recebe da API (2, no padrão) pergunta o motivo, que dá para pular; o motivo vai no item, até 500 caracteres; motivo em nota acima do limite ou noutro tipo de pergunta é recusado (400); o detalhe da resposta e a planilha mostram o motivo | E | RN-20 | `GET /publico/setores/:slug/pesquisa`, os dois envios, `GET /respostas/:id` e a planilha das respostas | `pesquisa.test.ts`, `pesquisa-geral.test.ts`, `respostas.test.ts`, `exportacao.test.ts` |
+| RF-PES-15 | Oferecer sugestões de resposta. **Aceite:** as duas pesquisas entregam as sugestões do motivo em cada pergunta de 1 a 5 e as do comentário em cada setor, por tipo; tocar numa sugestão põe a frase na caixa de texto, onde dá para mudá-la; o motivo e o comentário continuam texto livre, sem validação nova | D | RN-21 | `GET /publico/setores/:slug/pesquisa`, `GET /publico/pesquisa` | `pesquisa.test.ts`, `pesquisa-geral.test.ts` |
 
 #### Acesso ao painel
 
@@ -171,6 +172,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-PER-02 | Ordenar as perguntas, na ordem da jornada | E | B-04 | `PUT /setores/:setorId/perguntas/ordem` | `perguntas.test.ts` |
 | RF-PER-03 | Ativar e desativar perguntas. **Aceite:** desativada, sai da pesquisa e continua no histórico | E | Histórico | `PATCH /perguntas/:id/status` | `perguntas.test.ts` |
 | RF-PER-04 | Avisar, sem bloquear, quando o setor passar de 8 perguntas ativas | D | Risco de abandono | Tela de perguntas | Inspeção da tela |
+| RF-PER-05 | Escolher as sugestões de resposta (Super Admin e Gestor do setor). **Aceite:** a pergunta de 1 a 5 guarda as sugestões do motivo, e o setor, as do comentário, uma lista por tipo (elogio, reclamação, sugestão e outro); até 5 frases por lista, cada uma com até 80 caracteres, sem frase vazia e sem repetir, nem com maiúsculas diferentes; sugestão em outro tipo de pergunta é recusada (400); a troca fica na auditoria | D | RN-21 | `POST /setores/:setorId/perguntas`, `PATCH /perguntas/:id`, `GET` e `PUT /setores/:setorId/sugestoes-do-comentario` · `/painel/setores/:id/perguntas` | `perguntas.test.ts`, `auditoria.test.ts` |
 | RF-USU-01 | Criar usuários com senha provisória e editar nome e perfil (Super Admin). **Aceite:** e-mail único | E | B-07 | `POST /usuarios`, `PATCH /usuarios/:id` · `/painel/usuarios` | `usuarios.test.ts` |
 | RF-USU-02 | Definir os setores de cada usuário | E | B-07 | `PUT /usuarios/:id/setores` | `usuarios.test.ts` |
 | RF-USU-03 | Ativar e desativar usuários. **Aceite:** desativar revoga as sessões na hora | E | Segurança | `PATCH /usuarios/:id/status` | `usuarios.test.ts` |
@@ -210,7 +212,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-EXP-01 | Exportar o resumo dos indicadores em Excel, com os filtros aplicados | E | B-10 | `GET /exportacoes/resumo.xlsx` | `exportacao.test.ts` |
 | RF-EXP-02 | Exportar as avaliações detalhadas em Excel (avaliações, itens e comentários). **Aceite:** telefones só para quem tem `contatos:ver` | E | B-10 | `GET /exportacoes/respostas.xlsx` | `exportacao.test.ts` |
 | RF-EXP-03 | Exportar o resumo em PDF | D | RN-14 | `GET /exportacoes/resumo.pdf` | `exportacao-pdf.test.ts` |
-| RF-AUD-01 | Registrar ações sensíveis: login, troca e redefinição de senha, mudanças em usuários, perguntas, setores, categorias, turnos e telas de TV, exportações e telefones revelados. **Aceite:** a linha entra na mesma transação da mudança, com o antes e o depois nas edições, e guarda os setores da ação e os de quem fez | E | Segurança, LGPD | `src/database/auditoria.ts` | `auth.test.ts`, `usuarios.test.ts`, `perguntas.test.ts`, `contatos.test.ts`, `exportacao.test.ts`, `auditoria.test.ts` |
+| RF-AUD-01 | Registrar ações sensíveis: login, troca e redefinição de senha, mudanças em usuários, perguntas (com as sugestões do motivo), sugestões do comentário, setores, categorias, turnos e telas de TV, exportações e telefones revelados. **Aceite:** a linha entra na mesma transação da mudança, com o antes e o depois nas edições, e guarda os setores da ação e os de quem fez | E | Segurança, LGPD | `src/database/auditoria.ts` | `auth.test.ts`, `usuarios.test.ts`, `perguntas.test.ts`, `contatos.test.ts`, `exportacao.test.ts`, `auditoria.test.ts` |
 | RF-AUD-02 | Consultar o registro de ações: quem fez, o quê, sobre o quê, o que mudou e quando, com filtros por período, pessoa, ação e setor. **Aceite:** o Super Admin vê tudo, com o IP; o Gestor, as ações das pessoas dos seus setores, sem setor de fora e sem o IP; a Ouvidoria e o Visualizador, nada. Nenhuma rota edita ou apaga uma linha | E | Segurança, ticket 23 | `GET /auditoria`, `GET /auditoria/pessoas` | `auditoria.test.ts`, `auditoria.leitura.test.ts` |
 
 #### Acessibilidade e ajuda
@@ -278,6 +280,7 @@ A ISO/IEC 25010 ganhou uma revisão em 2023, que renomeia algumas característic
 | RN-18 | Configurações | `nps_limite_baixa` 6, `nps_limite_baixissima` 2, `escala_limite_baixa` 3, `escala_limite_baixissima` 1, `escala_motivo_ate_nota` 2, `totem_reinicio_segundos` 15, `totem_inatividade_segundos` 60, `texto_limite_caracteres` 500 e o texto do NPS |
 | RN-19 | Classificação | A classificação da avaliação é a pior entre o NPS e as notas de 1 a 5, calculada só pela API |
 | RN-20 | Motivo da nota ruim | Na escala de 1 a 5, a nota até `escala_motivo_ate_nota` (2) pergunta o motivo, que dá para pular; o motivo fica no item, não muda a classificação e só aparece para quem vê as respostas |
+| RN-21 | Sugestões de resposta | O motivo da nota ruim e o comentário podem oferecer frases prontas, que a pessoa toca e pode mudar antes de enviar; até 5 por lista, escolhidas por quem cuida das perguntas do setor. O motivo e o comentário continuam texto livre |
 
 ### 3.5 Requisitos de dados
 

@@ -29,6 +29,7 @@ Cada necessidade vem do pedido do hospital ou de uma regra do plano, e cada uma 
 | Sessões revogáveis | Segurança do login | `refresh_tokens`, só com o hash, e a cadeia de substituição |
 | Rastro de quem fez o quê | Segurança e LGPD | `auditoria`, com os detalhes em `jsonb` |
 | Limites de nota e tempos do totem ajustáveis | Regras "Notas baixas" e "Totem" | `configuracoes`, uma linha por chave, com o valor em `jsonb` |
+| Frases prontas para o paciente não precisar escrever | Regra "Sugestões de resposta" | `perguntas.sugestoes` (`text[]`), as do motivo, e `setores.sugestoes_do_comentario` (`jsonb`), uma lista por tipo de comentário |
 | Nada se perde quando um cadastro sai de uso | Histórico das respostas | Exclusão lógica (`ativo`/`ativa`) em setores, perguntas, categorias e usuários |
 
 **Volume:** o de um hospital regional, com uma linha em `respostas` por avaliação e uma em `resposta_itens` por pergunta respondida. O volume real depende de quantas pessoas o hospital atende e de quantas respondem; ele ainda não foi informado e não muda as decisões abaixo.
@@ -76,6 +77,8 @@ O PostgreSQL também guarda documentos, e o modelo usa isso onde o formato varia
 | `configuracoes.valor` | `jsonb` | Cada configuração tem um tipo (número ou texto) |
 | `auditoria.dados` | `jsonb` | Cada ação registra detalhes diferentes |
 | `perguntas.opcoes` | `text[]` | Lista simples, só na múltipla escolha |
+| `perguntas.sugestoes` | `text[]` | As frases prontas do motivo da nota ruim, só na escala de 1 a 5 |
+| `setores.sugestoes_do_comentario` | `jsonb` | Uma lista de frases prontas por tipo de comentário, lida inteira e fora de qualquer conta |
 | `auditoria.setores_da_acao` e `setores_do_autor` | `integer[]` | Listas gravadas uma vez, comparadas inteiras no escopo do Gestor |
 
 ### 2.4 Por que PostgreSQL entre os relacionais
@@ -169,6 +172,7 @@ erDiagram
         int id PK
         text slug UK
         boolean ativo
+        jsonb sugestoes_do_comentario
     }
     categorias {
         int id PK
@@ -186,6 +190,7 @@ erDiagram
         int categoria_id FK
         tipo_pergunta tipo
         text_array opcoes
+        text_array sugestoes
     }
     respostas {
         int id PK
@@ -349,6 +354,7 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `slug` | `text` | Não | | UK | Forma os endereços `/s/<slug>` e `/totem/<slug>` |
 | `descricao` | `text` | Sim | | | |
 | `ativo` | `boolean` | Não | `true` | | Exclusão lógica |
+| `sugestoes_do_comentario` | `jsonb` | Não | `{}` | | As frases prontas do comentário no fim da pesquisa: uma lista por tipo (`ELOGIO`, `RECLAMACAO`, `SUGESTAO` e `OUTRO`), até 5 frases de até 80 caracteres cada, conferidas pela API. O tipo que falta vale a lista vazia |
 | `criado_em`, `atualizado_em` | `timestamptz(3)` | Não | agora | | |
 
 ### `categorias`: etapas da jornada, comparáveis entre setores
@@ -381,6 +387,7 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `texto` | `text` | Não | | | |
 | `tipo` | `tipo_pergunta` | Não | | | Não muda depois que a pergunta tem respostas |
 | `opcoes` | `text[]` | Sim | `{}` | | Só a múltipla escolha tem opções |
+| `sugestoes` | `text[]` | Não | `{}` | | Só a escala de 1 a 5 tem sugestões: as frases prontas do motivo da nota ruim, até 5, de até 80 caracteres cada, conferidas pela API |
 | `ordem` | `integer` | Não | | | Ordem na pesquisa |
 | `ativa` | `boolean` | Não | `true` | | Exclusão lógica |
 | `criado_em`, `atualizado_em` | `timestamptz(3)` | Não | agora | | |
