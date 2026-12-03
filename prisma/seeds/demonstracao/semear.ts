@@ -168,13 +168,13 @@ export async function semearDemonstracao(
       }
       const limites = await lerConfiguracoes(tx)
 
-      // Setores: achados pelo slug, com o mesmo ID de antes.
+      // Setores: achados pelo slug, com o mesmo ID de antes e as sugestões do comentário de dados.ts.
       const setores = new Map<string, number>()
-      for (const { nome, slug, descricao, ativo } of SETORES_DE_DEMONSTRACAO) {
+      for (const { nome, slug, descricao, ativo, sugestoesDoComentario = {} } of SETORES_DE_DEMONSTRACAO) {
         const { id } = await tx.setor.upsert({
           where: { slug },
-          create: { nome, slug, descricao, ativo },
-          update: { nome, descricao, ativo },
+          create: { nome, slug, descricao, ativo, sugestoesDoComentario },
+          update: { nome, descricao, ativo, sugestoesDoComentario },
           select: { id: true },
         })
         setores.set(slug, id)
@@ -187,12 +187,13 @@ export async function semearDemonstracao(
       await tx.pergunta.deleteMany({ where: { setorId: { in: setorIds } } })
       const perguntas = await tx.pergunta.createManyAndReturn({
         data: SETORES_DE_DEMONSTRACAO.flatMap(({ slug, perguntas: doSetor }) =>
-          doSetor.map(({ categoria, texto, tipo, opcoes = [], ativa = true }, indice) => ({
+          doSetor.map(({ categoria, texto, tipo, opcoes = [], sugestoes = [], ativa = true }, indice) => ({
             setorId: setores.get(slug)!,
             categoriaId: categorias.get(categoria)!,
             texto,
             tipo,
             opcoes,
+            sugestoes,
             ordem: indice + 1,
             ativa,
           })),

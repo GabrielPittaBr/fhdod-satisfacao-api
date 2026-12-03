@@ -18,6 +18,8 @@ export interface PerguntaDeDemonstracao {
   tipo: TipoPergunta
   /** Só na múltipla escolha. */
   opcoes?: string[]
+  /** Só na escala de 1 a 5: as frases prontas do motivo da nota ruim (ticket 28). Padrão: nenhuma. */
+  sugestoes?: string[]
   /** Padrão: ativa. */
   ativa?: boolean
 }
@@ -29,6 +31,8 @@ export interface SetorDeDemonstracao {
   ativo: boolean
   /** Na ordem da jornada do paciente: é a ordem em que a pesquisa as mostra. */
   perguntas: PerguntaDeDemonstracao[]
+  /** As frases prontas do comentário no fim da pesquisa, por tipo (ticket 28). Padrão: nenhuma. */
+  sugestoesDoComentario?: Record<TipoComentario, string[]>
 }
 
 const escala = (categoria: NomeDaCategoria, texto: string): PerguntaDeDemonstracao => ({
@@ -45,7 +49,9 @@ const simOuNao = (categoria: NomeDaCategoria, texto: string): PerguntaDeDemonstr
 /**
  * Os seis setores do mock. A Maternidade está desativada ("em reforma"), com as perguntas, para o painel mostrar
  * um setor inativo. A Internação tem nove perguntas ativas, uma a mais que o limite do aviso de pesquisa longa
- * (8), e uma desativada.
+ * (8), e uma desativada. As sugestões de resposta (ticket 28) ficam em algumas perguntas de 1 a 5 do Pronto
+ * Atendimento e da Internação e no comentário do Pronto Atendimento; as frases são curtas, na voz do paciente e
+ * sem marcar gênero, como as do catálogo do front.
  */
 export const SETORES_DE_DEMONSTRACAO: readonly SetorDeDemonstracao[] = [
   {
@@ -54,13 +60,36 @@ export const SETORES_DE_DEMONSTRACAO: readonly SetorDeDemonstracao[] = [
     descricao: 'Urgência e emergência, 24 horas',
     ativo: true,
     perguntas: [
-      escala('Recepção', 'Como foi o atendimento na recepção?'),
+      {
+        ...escala('Recepção', 'Como foi o atendimento na recepção?'),
+        sugestoes: ['Demorou para me chamar', 'Ninguém explicou o que ia acontecer', 'Faltou cordialidade'],
+      },
       escala('Triagem', 'Como foi a primeira avaliação, quando perguntaram o que você sentia?'),
-      escala('Tempo de Espera', 'O que você achou do tempo de espera?'),
-      escala('Enfermagem', 'Como a equipe de enfermagem cuidou de você?'),
+      {
+        ...escala('Tempo de Espera', 'O que você achou do tempo de espera?'),
+        sugestoes: [
+          'Esperei muito tempo',
+          'Ninguém avisou quanto ia demorar',
+          'Quem chegou depois foi atendido antes',
+        ],
+      },
+      {
+        ...escala('Enfermagem', 'Como a equipe de enfermagem cuidou de você?'),
+        sugestoes: ['Demoraram para vir quando chamei', 'Faltou informação sobre o remédio'],
+      },
       escala('Médico', 'Como foi a consulta com o médico?'),
       simOuNao('Médico', 'O médico explicou o seu caso de um jeito fácil de entender?'),
     ],
+    sugestoesDoComentario: {
+      ELOGIO: ['A equipe foi muito atenciosa', 'O atendimento foi rápido', 'Explicaram tudo com paciência'],
+      RECLAMACAO: [
+        'Esperei muito tempo',
+        'Faltou informação sobre o atendimento',
+        'A sala de espera estava cheia',
+      ],
+      SUGESTAO: ['Avisar quanto tempo falta para ser chamado', 'Mais cadeiras na sala de espera'],
+      OUTRO: [],
+    },
   },
   {
     nome: 'Internação',
@@ -73,7 +102,10 @@ export const SETORES_DE_DEMONSTRACAO: readonly SetorDeDemonstracao[] = [
       simOuNao('Enfermagem', 'Quando você chamou, alguém veio atender logo?'),
       escala('Médico', 'Como foram as visitas do médico?'),
       simOuNao('Médico', 'Explicaram o seu tratamento de um jeito fácil de entender?'),
-      escala('Higiene e Limpeza', 'Como estava a limpeza do quarto e do banheiro?'),
+      {
+        ...escala('Higiene e Limpeza', 'Como estava a limpeza do quarto e do banheiro?'),
+        sugestoes: ['O banheiro estava sujo', 'Faltou papel e sabonete', 'O lixo ficou cheio'],
+      },
       escala('Estrutura', 'Como era o conforto do quarto?'),
       {
         categoria: 'Estrutura',
