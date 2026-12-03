@@ -262,6 +262,8 @@ describe('tabelas, colunas e tipos', () => {
       'perguntas.opcoes': tipo('perguntas.opcoes'),
       'configuracoes.valor': tipo('configuracoes.valor'),
       'auditoria.dados': tipo('auditoria.dados'),
+      'auditoria.setores_da_acao': tipo('auditoria.setores_da_acao'),
+      'auditoria.setores_do_autor': tipo('auditoria.setores_do_autor'),
     }).toEqual({
       'respostas.data_atendimento': 'date',
       'respostas.nps': 'int2',
@@ -270,12 +272,31 @@ describe('tabelas, colunas e tipos', () => {
       'perguntas.opcoes': '_text',
       'configuracoes.valor': 'jsonb',
       'auditoria.dados': 'jsonb',
+      'auditoria.setores_da_acao': '_int4',
+      'auditoria.setores_do_autor': '_int4',
     })
+  })
+
+  it('guarda os setores da auditoria em listas não nulas, vazias por padrão', async () => {
+    const colunas = await prisma.$queryRaw<{ coluna: string; nula: string; padrao: string | null }[]>`
+      SELECT column_name AS coluna, is_nullable AS nula, column_default AS padrao
+      FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'auditoria' AND column_name LIKE 'setores_%'
+      ORDER BY column_name
+    `
+
+    expect(colunas).toEqual([
+      { coluna: 'setores_da_acao', nula: 'NO', padrao: 'ARRAY[]::integer[]' },
+      { coluna: 'setores_do_autor', nula: 'NO', padrao: 'ARRAY[]::integer[]' },
+    ])
+    await expect(
+      prisma.$executeRaw`INSERT INTO auditoria (acao, entidade, setores_da_acao) VALUES ('login', 'usuarios', NULL)`,
+    ).rejects.toThrow()
   })
 })
 
 describe('índices', () => {
-  it('tem os índices dos filtros mais usados no dashboard', async () => {
+  it('tem os índices dos filtros mais usados no dashboard e na consulta da auditoria', async () => {
     const indices = await prisma.$queryRaw<{ definicao: string }[]>`
       SELECT indexdef AS definicao FROM pg_indexes WHERE schemaname = 'public'
     `
@@ -288,6 +309,10 @@ describe('índices', () => {
         'respostas(data_atendimento)',
         'resposta_itens(categoria_id)',
         'contatos_retorno(status)',
+        'auditoria(criado_em, id)',
+        'auditoria(usuario_id, criado_em)',
+        'auditoria(setores_da_acao)',
+        'auditoria(setores_do_autor)',
       ]),
     )
   })
@@ -298,7 +323,6 @@ describe('índices', () => {
    * ganha um `@@index` no schema, ou entra aqui com o motivo.
    */
   const CHAVES_SEM_INDICE: Record<string, string> = {
-    'auditoria.usuario_id': 'a consulta da auditoria é da fase 2, que cria os índices que ela usar',
     'comentarios.categoria_id': 'nenhuma tela busca comentários pela categoria',
     'configuracoes.atualizado_por_id': 'a tabela tem uma linha por configuração',
     'contatos_retorno.responsavel_id': 'o responsável pelo retorno é do fluxo da fase 2',

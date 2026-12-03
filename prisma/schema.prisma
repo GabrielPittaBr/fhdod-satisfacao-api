@@ -321,19 +321,29 @@ model Configuracao {
   @@map("configuracoes")
 }
 
-/// Ações sensíveis: logins, mudanças em perguntas e permissões, exportações e acesso a telefones. O IP é o
-/// de quem usa o painel; o do paciente nunca é gravado.
+/// Ações sensíveis: logins, senhas, mudanças nos cadastros, nas perguntas e nos usuários, exportações e acesso a
+/// telefones. O IP é o de quem usa o painel; o do paciente nunca é gravado. Nenhuma rota edita ou apaga uma linha.
 model Auditoria {
-  id         Int      @id @default(autoincrement())
-  usuarioId  Int?     @map("usuario_id")
-  acao       String
-  entidade   String
-  entidadeId String?  @map("entidade_id")
-  dados      Json?    @db.JsonB
-  ip         String?  @db.Inet
-  criadoEm   DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  id             Int      @id @default(autoincrement())
+  usuarioId      Int?     @map("usuario_id")
+  acao           String
+  entidade       String
+  entidadeId     String?  @map("entidade_id")
+  dados          Json?    @db.JsonB
+  /// Os setores que a ação envolve, como o da pergunta editada; vazio na ação sem setor, como o login.
+  setoresDaAcao  Int[]    @default([]) @map("setores_da_acao")
+  /// Os setores de quem fez, no momento da ação; vazio para quem enxerga todos (Super Admin e Ouvidoria).
+  setoresDoAutor Int[]    @default([]) @map("setores_do_autor")
+  ip             String?  @db.Inet
+  criadoEm       DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
 
   usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
 
+  // A consulta (GET /auditoria) vem da mais recente para a mais antiga e filtra pelo período, por quem fez e
+  // pelos setores; o GIN atende o && e o <@ das listas de setores.
+  @@index([criadoEm, id])
+  @@index([usuarioId, criadoEm])
+  @@index([setoresDaAcao], type: Gin)
+  @@index([setoresDoAutor], type: Gin)
   @@map("auditoria")
 }

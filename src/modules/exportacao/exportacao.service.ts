@@ -1,4 +1,4 @@
-import type { Autor } from '../../database/auditoria'
+import { autorDe } from '../../database/auditoria'
 import type { ArquivoParaBaixar } from '../../shared/http/download'
 import type { FiltrosDoDashboard } from '../../shared/http/filtros-do-painel'
 import { porNome } from '../../shared/rules/ordem-alfabetica'
@@ -32,6 +32,18 @@ function filtrosDaAuditoria({ inicio, fim, base, setorId, turnoId, canal }: Filt
     ...(turnoId !== undefined && { turnoId }),
     ...(canal !== undefined && { canal }),
   }
+}
+
+/**
+ * Os setores que o arquivo cobre: o do filtro ou, sem ele, todos os que a pessoa enxerga (os seus, para o Gestor
+ * e o Visualizador; todos os cadastrados, para quem enxerga todos). Vão para a linha da auditoria.
+ */
+async function setoresDoArquivo(
+  filtros: FiltrosDoDashboard,
+  setorIds: readonly number[] | null,
+): Promise<readonly number[]> {
+  if (filtros.setorId !== undefined) return [filtros.setorId]
+  return setorIds ?? (await exportacaoRepository.idsDosSetores())
 }
 
 /** Os filtros com os nomes do setor e do turno pedidos ou, sem setor, com os setores que a pessoa enxerga. */
@@ -106,12 +118,12 @@ export const exportacaoService = {
     ip: string | null,
   ): Promise<ArquivoParaBaixar> {
     const resumo = await dadosDoResumo(filtros, usuario)
-    const autor: Autor = { usuarioId: usuario.id, ip }
-    await exportacaoRepository.registrarExportacao(autor, ACOES_DA_EXPORTACAO.resumo, {
-      filtros: filtrosDaAuditoria(filtros),
-      respostas: resumo.indicadores.total,
-      comTelefones: false,
-    })
+    await exportacaoRepository.registrarExportacao(
+      autorDe(usuario, ip),
+      ACOES_DA_EXPORTACAO.resumo,
+      await setoresDoArquivo(filtros, usuario.setorIds),
+      { filtros: filtrosDaAuditoria(filtros), respostas: resumo.indicadores.total, comTelefones: false },
+    )
     return {
       nome: nomeDoArquivo('resumo', filtros, 'xlsx'),
       tipo: TIPO_XLSX,
@@ -130,12 +142,12 @@ export const exportacaoService = {
   ): Promise<ArquivoParaBaixar> {
     const resumo = await dadosDoResumo(filtros, usuario)
     const documento = await gerarPdfDoResumo(resumo)
-    const autor: Autor = { usuarioId: usuario.id, ip }
-    await exportacaoRepository.registrarExportacao(autor, ACOES_DA_EXPORTACAO.resumoEmPdf, {
-      filtros: filtrosDaAuditoria(filtros),
-      respostas: resumo.indicadores.total,
-      comTelefones: false,
-    })
+    await exportacaoRepository.registrarExportacao(
+      autorDe(usuario, ip),
+      ACOES_DA_EXPORTACAO.resumoEmPdf,
+      await setoresDoArquivo(filtros, usuario.setorIds),
+      { filtros: filtrosDaAuditoria(filtros), respostas: resumo.indicadores.total, comTelefones: false },
+    )
     return {
       nome: nomeDoArquivo('resumo', filtros, 'pdf'),
       tipo: TIPO_PDF,
@@ -167,13 +179,17 @@ export const exportacaoService = {
     }
     const ids = doArquivo.map(({ id }) => id)
 
-    const autor: Autor = { usuarioId: usuario.id, ip }
-    await exportacaoRepository.registrarExportacao(autor, ACOES_DA_EXPORTACAO.respostas, {
-      filtros: filtrosDaAuditoria(filtros),
-      respostas: ids.length,
-      comTelefones,
-      telefones: telefones.size,
-    })
+    await exportacaoRepository.registrarExportacao(
+      autorDe(usuario, ip),
+      ACOES_DA_EXPORTACAO.respostas,
+      await setoresDoArquivo(filtros, usuario.setorIds),
+      {
+        filtros: filtrosDaAuditoria(filtros),
+        respostas: ids.length,
+        comTelefones,
+        telefones: telefones.size,
+      },
+    )
 
     return {
       nome: nomeDoArquivo('respostas', filtros, 'xlsx'),

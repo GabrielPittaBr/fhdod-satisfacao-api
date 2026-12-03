@@ -82,7 +82,15 @@ function auditoria() {
   return prisma.auditoria.findMany({
     where: { acao: { notIn: ['login', 'troca_de_senha'] } },
     orderBy: { id: 'asc' },
-    select: { usuarioId: true, acao: true, entidade: true, entidadeId: true, dados: true },
+    select: {
+      usuarioId: true,
+      acao: true,
+      entidade: true,
+      entidadeId: true,
+      dados: true,
+      setoresDaAcao: true,
+      setoresDoAutor: true,
+    },
   })
 }
 
@@ -240,6 +248,8 @@ describe('POST /usuarios', () => {
         entidade: 'usuarios',
         entidadeId: String(usuario.id),
         dados: { nome: 'Ana Souza', email: 'ana.souza@hospital.com.br', perfil: 'GESTOR' },
+        setoresDaAcao: [],
+        setoresDoAutor: [],
       },
     ])
     expect(JSON.stringify(await prisma.auditoria.findMany())).not.toContain(senhaProvisoria)
@@ -327,7 +337,7 @@ describe('POST /usuarios', () => {
 })
 
 describe('PATCH /usuarios/:id', () => {
-  it('muda o nome e o perfil, mas não o e-mail; o perfil novo vale na hora e vai para a auditoria', async () => {
+  it('muda o nome e o perfil, mas não o e-mail; o perfil novo vale na hora; cada mudança vai para a auditoria', async () => {
     const admin = await superAdmin()
     const pessoa = await criarUsuario({
       nome: 'Ana Souza',
@@ -362,25 +372,36 @@ describe('PATCH /usuarios/:id', () => {
     expect(sessao.body.data.usuario.perfil).toBe('GESTOR')
     expect(sessao.body.data.permissoes).toContain('perguntas:gerenciar')
 
+    const linha = {
+      usuarioId: admin.usuarioId,
+      entidade: 'usuarios',
+      entidadeId: String(pessoa.id),
+      setoresDaAcao: [],
+      setoresDoAutor: [],
+    }
     expect(await auditoria()).toEqual([
       {
-        usuarioId: admin.usuarioId,
-        acao: 'alteracao_de_perfil',
-        entidade: 'usuarios',
-        entidadeId: String(pessoa.id),
-        dados: { antes: 'VISUALIZADOR', depois: 'GESTOR' },
+        ...linha,
+        acao: 'alteracao_de_nome_do_usuario',
+        dados: { antes: 'Ana Souza', depois: 'Ana Souza Lima' },
       },
+      { ...linha, acao: 'alteracao_de_perfil', dados: { antes: 'VISUALIZADOR', depois: 'GESTOR' } },
     ])
   })
 
-  it('só o nome ou só o perfil: o outro fica; só o nome não vai para a auditoria; sem mudança, nada é gravado', async () => {
+  it('só o nome ou só o perfil: o outro fica, e só a mudança vai para a auditoria; sem mudança, nada é gravado', async () => {
     const admin = await superAdmin()
     const pessoa = await criarUsuario({ nome: 'Ana Souza', perfil: 'GESTOR' })
 
     const soNome = await pedir('patch', `/usuarios/${pessoa.id}`, admin.token).send({ nome: 'Ana S. Souza' })
     expect(soNome.status).toBe(200)
     expect(dadosDe<Usuario>(soNome)).toMatchObject({ nome: 'Ana S. Souza', perfil: 'GESTOR' })
-    expect(await auditoria()).toEqual([])
+    expect(await auditoria()).toEqual([
+      expect.objectContaining({
+        acao: 'alteracao_de_nome_do_usuario',
+        dados: { antes: 'Ana Souza', depois: 'Ana S. Souza' },
+      }),
+    ])
 
     const soPerfil = await pedir('patch', `/usuarios/${pessoa.id}`, admin.token).send({ perfil: 'OUVIDORIA' })
     expect(soPerfil.status).toBe(200)
@@ -395,12 +416,15 @@ describe('PATCH /usuarios/:id', () => {
     expect(dadosDe<Usuario>(igual)).toMatchObject({ nome: 'Ana S. Souza', perfil: 'OUVIDORIA' })
     expect(await noBanco(pessoa.id)).toEqual(depois)
     expect(await auditoria()).toEqual([
+      expect.objectContaining({ acao: 'alteracao_de_nome_do_usuario' }),
       {
         usuarioId: admin.usuarioId,
         acao: 'alteracao_de_perfil',
         entidade: 'usuarios',
         entidadeId: String(pessoa.id),
         dados: { antes: 'GESTOR', depois: 'OUVIDORIA' },
+        setoresDaAcao: [],
+        setoresDoAutor: [],
       },
     ])
   })
@@ -494,6 +518,9 @@ describe('PUT /usuarios/:id/setores', () => {
         entidade: 'usuarios',
         entidadeId: String(gestor.id),
         dados: { antes: [raioX.id], depois: [laboratorio.id, internacao.id] },
+        // Os setores da ação são os de antes e os de depois.
+        setoresDaAcao: [raioX.id, laboratorio.id, internacao.id],
+        setoresDoAutor: [],
       },
     ])
   })
@@ -517,7 +544,10 @@ describe('PUT /usuarios/:id/setores', () => {
     expect(vazia.status).toBe(204)
     expect((await noBanco(gestor.id))?.setores).toEqual([])
     expect(await auditoria()).toEqual([
-      expect.objectContaining({ dados: { antes: [raioX.id, laboratorio.id], depois: [] } }),
+      expect.objectContaining({
+        dados: { antes: [raioX.id, laboratorio.id], depois: [] },
+        setoresDaAcao: [raioX.id, laboratorio.id],
+      }),
     ])
   })
 
@@ -583,6 +613,8 @@ describe('PATCH /usuarios/:id/status', () => {
       acao: 'alteracao_de_status_de_usuario',
       entidade: 'usuarios',
       entidadeId: String(gestor.id),
+      setoresDaAcao: [],
+      setoresDoAutor: [],
     }
     expect(await auditoria()).toEqual([
       { ...linha, dados: { ativo: false } },
@@ -676,6 +708,8 @@ describe('POST /usuarios/:id/redefinir-senha', () => {
         entidade: 'usuarios',
         entidadeId: String(gestor.id),
         dados: null,
+        setoresDaAcao: [],
+        setoresDoAutor: [],
       },
     ])
     expect(JSON.stringify(await prisma.auditoria.findMany())).not.toContain(senhaProvisoria)

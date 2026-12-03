@@ -1,4 +1,4 @@
-import type { Autor } from '../../database/auditoria'
+import { autorDe } from '../../database/auditoria'
 import { AppError } from '../../shared/errors/app-error'
 import type { Meta } from '../../shared/http/pagination'
 import { mascararTelefone } from '../../shared/rules/telefone'
@@ -63,8 +63,7 @@ export const contatosService = {
     if (!podeAcessarSetor(usuario, pedido.setorId)) throw AppError.semPermissao(MENSAGEM_FORA_DO_SETOR)
 
     const telefone = decifrar(pedido.telefoneCifrado)
-    const autor: Autor = { usuarioId: usuario.id, ip }
-    await contatosRepository.registrarRevelacao(pedido, autor)
+    await contatosRepository.registrarRevelacao(pedido, autorDe(usuario, ip))
     return { telefone }
   },
 }
