@@ -493,7 +493,7 @@ Os scripts ficam em [`prisma/`](../prisma/), o equivalente da pasta `database/` 
 | Script | Caminho | O que faz | Como rodar |
 | --- | --- | --- | --- |
 | Criação (DDL) | [`prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql) | Os 6 tipos, as 14 tabelas, os índices, as chaves estrangeiras e, no fim, os `CHECK`s e o índice sobre `lower(nome)` | `pnpm db:deploy` (aplica as migrations pendentes) |
-| Povoamento base | [`prisma/seed.ts`](../prisma/seed.ts) e [`prisma/seeds/base.ts`](../prisma/seeds/base.ts) | As 7 categorias, os 3 turnos provisórios (Manhã, Tarde, Noite), as configurações padrão e o primeiro Super Admin, numa transação. Pode rodar de novo: só grava o que falta | `pnpm db:seed` |
+| Povoamento base | [`prisma/seed.ts`](../prisma/seed.ts) e [`prisma/seeds/base.ts`](../prisma/seeds/base.ts) | As 7 categorias, os 3 turnos da planilha de escala (Manhã, Tarde e Noite), as configurações padrão e o primeiro Super Admin, numa transação. Pode rodar de novo: só grava o que falta | `pnpm db:seed` |
 | Dados de demonstração | [`prisma/demonstracao.ts`](../prisma/demonstracao.ts) e [`prisma/seeds/demonstracao/`](../prisma/seeds/demonstracao/) | 6 setores com perguntas, 5 contas (uma por perfil e uma de primeiro acesso), 2 telas de TV e o histórico de avaliações até hoje, tudo inventado | `$env:DEMO_CONFIRM='satisfacao'; pnpm db:demo; Remove-Item Env:DEMO_CONFIRM` (exige o seed base) |
 
 A criação é SQL, gerado pelo Prisma e revisado no PR. O povoamento é TypeScript porque grava **como a API grava**: a senha com argon2id, o telefone cifrado, o token só em hash e a classificação pelas regras da API. Um `INSERT` em SQL puro teria de repetir essas regras à mão.
@@ -508,7 +508,7 @@ O plano já prevê seis tabelas, que se ligam ao modelo atual sem mudar as que e
 | --- | --- | --- |
 | `notificacoes` | — | Fila de e-mails de nota baixíssima (padrão outbox) |
 | `contato_historico` | `contatos_retorno`, `usuarios` | Histórico do status de cada pedido de retorno |
-| `escalas` | `setores`, `usuarios` | Escala mensal importada, com versão |
+| `escalas` | `usuarios` | Cada importação da planilha de escala, com a data de início; até a confirmação, um rascunho com a prévia ([`escalas.md`](escalas.md)) |
 | `profissionais` | — | Pessoas das escalas |
-| `plantoes` | `escalas`, `profissionais`, `turnos` | Linhas da escala: setor + data + turno |
-| `resposta_vinculos` | `respostas`, `plantoes`, `profissionais` | Ligação da avaliação com a equipe de plantão |
+| `plantoes` | `escalas`, `setores`, `profissionais`, `turnos` | Linhas da escala: setor + dia da semana (ou data) + turno |
+| `resposta_vinculos` | `respostas`, `plantoes` | Ligação da avaliação com a equipe de plantão |

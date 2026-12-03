@@ -482,6 +482,7 @@ fhdod-satisfacao-api/
 | [Plano de Desenvolvimento](docs/Plano%20de%20Desenvolvimento%20-%20FHDOD.md) | As regras de negócio, a arquitetura e as decisões |
 | [`docs/tickets/`](docs/tickets/) | O que fazer, um ticket por arquivo, espelhados nas issues |
 | [`docs/registros/`](docs/registros/) | O registro de cada entrega, com as decisões e o porquê |
+| [`docs/escalas.md`](docs/escalas.md) | A planilha de escala do hospital e as regras da importação (fase 2), com os modelos em [`docs/modelos/`](docs/modelos/) |
 | [`openapi.json`](openapi.json) | O contrato da API; com ela rodando, o mesmo documento no Swagger, em `/api/docs` |
 
 **Documentos da entrega** (Criação de Sites e Banco de Dados):

@@ -31,6 +31,7 @@ O **Sistema de Satisfação Hospitalar** substitui a pesquisa em papel e o formu
 | Setor | Unidade com pesquisa própria (Pronto Atendimento, Raio-X...), com endereço e QR Code |
 | Categoria | Etapa da jornada, comparável entre setores (Recepção, Triagem, Enfermagem, Médico...) |
 | Turno | Período do dia (Manhã, Tarde, Noite) |
+| Escala e plantão | A escala é a planilha do hospital que diz quem trabalha em cada setor, dia e turno; cada linha dela é um plantão ([`escalas.md`](escalas.md)) |
 | Canal | Por onde a avaliação chegou: `WEB` ou `TOTEM` (e `WHATSAPP`, na fase 3) |
 | Totem | Aparelho fixo de um setor, em modo quiosque |
 | TV Wall | Tela com os indicadores gerais, para exibição pública |
@@ -106,7 +107,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | --- | --- | --- |
 | Status, responsável e histórico dos pedidos de retorno | 2 | O MVP registra os pedidos; o fluxo de atendimento depende da rotina da Ouvidoria |
 | E-mail em nota baixíssima e recuperação de senha por e-mail | 2 | Precisa do servidor de e-mail do hospital; a classificação já é gravada desde o MVP |
-| Importação das escalas e vínculo da avaliação com a equipe | 2 | Depende do modelo de planilha do hospital |
+| Importação das escalas e vínculo da avaliação com a equipe | 2 | O formato da planilha e as regras estão em [`escalas.md`](escalas.md) (ticket 24); a importação é o ticket 25 |
 | Tela de configurações | 2 | Os padrões atendem o MVP |
 | Atualização em tempo real (SSE) | 3 | A consulta a cada 60 s (painel) e 30 s (TV) atende indicadores que mudam devagar |
 | Pesquisa pelo WhatsApp | 3 | A API já tem o campo `canal` e as regras nos services |
@@ -298,7 +299,7 @@ As entidades, os atributos, as chaves e as restrições estão em [`modelo-de-da
 | B-03 | Só toques: rostinhos, botões grandes, etapas curtas, no celular e no tablet | RN-11 | RF-PES-04, RNF-USA-01..03 | Escala de rostinhos com texto, uma pergunta por tela | ✅ MVP | |
 | B-04 | Perguntas pela jornada do paciente (Recepção, Triagem, Enfermagem, Médico), exibidas só quando fizerem sentido | RN-03, RN-10 | RF-PER-01..03, RF-CAT-01, RF-DSH-04 | Categorias comuns e perguntas próprias de cada setor, na ordem da jornada | 🟡 MVP | "Quando fizer sentido" foi resolvido **por setor**: cada setor só tem as perguntas que se aplicam a ele. Não há pergunta condicional dentro do mesmo setor; o modelo comporta isso no futuro |
 | B-05 | Espaço para elogio, reclamação ou sugestão, sem identificação ou com telefone para retorno da Ouvidoria | RN-05 | RF-PES-08..10, RF-CON-01..02 | Complemento depois do NPS; pedidos de retorno no painel | ✅ MVP | O elogio é convidado também nas avaliações boas |
-| B-06 | Cruzar a avaliação com a escala mensal (setor + data + turno) para saber a equipe envolvida | — | RF-PES-03, RF-TUR-01 | Setor, dia e turno já gravados em cada avaliação | ⏳ Fase 2 | A importação das escalas e o vínculo com a equipe dependem do modelo de planilha do hospital. O cruzamento não atribui nota a um profissional sem evidência |
+| B-06 | Cruzar a avaliação com a escala mensal (setor + data + turno) para saber a equipe envolvida | — | RF-PES-03, RF-TUR-01 | Setor, dia e turno já gravados em cada avaliação | ⏳ Fase 2 | O formato da planilha e as regras do vínculo estão em [`escalas.md`](escalas.md) (ticket 24); a importação é o ticket 25. O cruzamento não atribui nota a um profissional sem evidência |
 | B-07 | Perfis: Super Admin, Admin de Setor, Gestão, Ouvidoria e Visualizador | RN-10 | RF-AUT-01..05, RF-USU-01..04 | 4 perfis: `SUPER_ADMIN`, `GESTOR`, `OUVIDORIA`, `VISUALIZADOR` | 🟡 MVP | O plano definiu 4 perfis: as funções de "Admin de Setor" e de "Gestão" ficaram no `GESTOR`, que gerencia as perguntas e vê os indicadores e as avaliações dos seus setores. Permissões extras por usuário, para o que o perfil não cobrir, ficam para a fase 2 |
 | B-08 | Dashboard em tempo real, do hospital ao setor, ao turno e à equipe | — | RF-DSH-01..08 | Painel com filtros por setor, turno, canal e período; atualização a cada 60 s | 🟡 MVP | "Tempo real" por consulta a cada 60 s (SSE na fase 3); o nível da equipe vem com as escalas (fase 2) |
 | B-09 | TV Wall com indicadores para exibição em tela | RN-15 | RF-TV-01..04 | `/tv#<token>`, só números agregados | ✅ MVP | |
@@ -325,7 +326,8 @@ O que ainda depende da confirmação do hospital, com o valor que o sistema usa 
 
 | Item | Valor provisório no sistema | Confirmação do hospital |
 | --- | --- | --- |
-| Turnos oficiais e horários | Manhã (07:00–13:00), Tarde (13:00–19:00), Noite (19:00–07:00) | Pendente |
+| Turnos oficiais e horários | Manhã (07:00–13:00), Tarde (13:00–19:00), Noite (19:00–07:00) | Decidido pelo time em 03/12/2026 (ticket 24): os da planilha de escala, que a importação ajusta se a oficial trouxer outros. Falta a planilha oficial |
+| Formato da planilha de escala | O da planilha simulada, em [`escalas.md`](escalas.md) | Decidido pelo time em 03/12/2026 (ticket 24): a importação lê a planilha que o hospital já mantém. Falta a planilha oficial e quem a mantém em cada setor |
 | Texto final da pergunta do NPS | "De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?" | Pendente |
 | NPS de 0 a 10 como a única nota obrigatória (B-02) | NPS | Pendente |
 | Quem pode ver os telefones | Ouvidoria e Super Admin | Pendente |

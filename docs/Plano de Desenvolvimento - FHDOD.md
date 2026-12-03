@@ -46,6 +46,7 @@ As divergências do levantamento foram resolvidas assim. Cada regra já vem com 
 | WhatsApp | Só deixar a API preparada | API REST versionada e documentada, regras nos services e campo `canal` em cada resposta |
 | Exportação | Excel e PDF, com Excel como principal | Gerada no backend com exceljs e pdfmake, respeitando filtros e permissões |
 | TV Wall | Só avaliações gerais, sem comentários nem reclamações | Endpoint próprio que devolve apenas números agregados |
+| Escalas | Lidas da planilha que o hospital já mantém, uma só para o hospital inteiro; os turnos e os setores do sistema acompanham a planilha, sempre com aviso antes | Fase 2: importação em duas etapas, prévia e confirmação. Os turnos seguem os horários da planilha; setor novo é criado desativado ou juntado a um que já existe; setor que falta na planilha é avisado, com a opção de desativá-lo. A avaliação fica ligada à equipe do plantão (B-06). Formato e regras em `docs/escalas.md` |
 | Pulseira | Fora do projeto | Nenhuma leitura de código de barras ou dado de prontuário |
 | Backend | Próprio, documentado e com middlewares | Express com cadeia de middlewares e documentação Swagger gerada a partir do código |
 
@@ -565,7 +566,7 @@ O MVP tem 14 tabelas e a fase 2 acrescenta 6. Cada resposta guarda o NPS numa co
 | refresh\_tokens | Sessões ativas | id, usuario\_id, token\_hash (único), expira\_em, revogado\_em, substituido\_por\_id | Guarda só o hash; um novo token a cada uso | MVP |
 | setores | Unidades com pesquisa própria | id, nome, slug (único), descricao, ativo | O slug forma as URLs `/s/:slug` e `/totem/:slug` | MVP |
 | categorias | Etapas comparáveis entre setores | id, nome (único), ordem, ativa | Seed: Recepção, Triagem, Enfermagem, Médico, Higiene e Limpeza, Estrutura, Tempo de Espera | MVP |
-| turnos | Períodos do dia | id, nome, hora\_inicio, hora\_fim, ordem | Seed provisório: Manhã, Tarde e Noite (horários a confirmar) | MVP |
+| turnos | Períodos do dia | id, nome, hora\_inicio, hora\_fim, ordem | Seed: Manhã (07:00–13:00), Tarde (13:00–19:00) e Noite (19:00–07:00), os da planilha de escala; a importação das escalas propõe o ajuste quando a planilha trouxer outros horários | MVP |
 | perguntas | Perguntas de cada setor | id, setor\_id, categoria\_id, texto, tipo, opcoes (text[]), ordem, ativa | Tipos: ESCALA\_1\_5, SIM\_NAO, MULTIPLA\_ESCOLHA, TEXTO; nunca apagada fisicamente | MVP |
 | respostas | Um envio de pesquisa | id, setor\_id, canal, data\_atendimento, turno\_id, nps, classificacao, enviado\_em, chave\_idempotencia (única), token\_complemento\_hash, token\_complemento\_expira\_em | `nps` obrigatório, de 0 a 10; canal WEB ou TOTEM (WHATSAPP no futuro) | MVP |
 | resposta\_itens | Cada pergunta respondida | id, resposta\_id, pergunta\_id, categoria\_id, pergunta\_texto, tipo, valor\_numero, valor\_texto | Cópia do texto e da categoria no momento da resposta; um item por pergunta em cada resposta | MVP |
@@ -576,10 +577,10 @@ O MVP tem 14 tabelas e a fase 2 acrescenta 6. Cada resposta guarda o NPS numa co
 | auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas, usuários, setores, categorias, turnos e telas de TV, exportações e acesso a telefones. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
 | notificacoes | Fila de e-mails (outbox) | id, tipo, destinatario, payload (JSONB), status, tentativas, proxima\_tentativa\_em, enviado\_em, erro | O worker envia e reagenda as falhas | Fase 2 |
 | contato\_historico | Histórico de cada retorno | id, contato\_id, status\_anterior, status\_novo, usuario\_id, observacao, criado\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO | Fase 2 |
-| escalas | Escala mensal importada | id, setor\_id, competencia (AAAA-MM), versao, arquivo\_nome, importado\_por\_id, importado\_em | Reimportar cria nova versão, sem apagar a anterior | Fase 2 |
-| profissionais | Pessoas das escalas | id, nome, funcao, registro, ativo | Reaproveitado entre meses | Fase 2 |
-| plantoes | Linhas da escala | id, escala\_id, profissional\_id, equipe, funcao, data, turno\_id, inicio, fim | Base do cruzamento setor + data + turno | Fase 2 |
-| resposta\_vinculos | Ligação entre resposta e escala | id, resposta\_id, plantao\_id, equipe, profissional\_id, status | VINCULADA\_PROFISSIONAL, VINCULADA\_EQUIPE ou NAO\_VINCULADA | Fase 2 |
+| escalas | Importação da planilha de escala | id, vigente\_desde, arquivo\_nome, status, previa (JSONB), importado\_por\_id, importado\_em, confirmado\_em | Cobre os setores que estão na planilha, a partir de `vigente_desde`; reimportar cria outra, sem apagar a anterior, e vale a mais nova. Até a confirmação é um RASCUNHO, com a prévia em JSONB, porque ela pode citar setores e turnos que ainda não existem | Fase 2 |
+| profissionais | Pessoas das escalas | id, nome, funcao, registro, ativo | Reaproveitado entre importações: achado pelo registro, quando há, ou pelo nome | Fase 2 |
+| plantoes | Linhas da escala | id, escala\_id, setor\_id, profissional\_id, turno\_id, dia\_da\_semana (1 a 7) ou data, inicio, fim, funcao | Base do cruzamento setor + dia + turno. O plantão de 12 horas vira um plantão em cada turno que cobre | Fase 2 |
+| resposta\_vinculos | Ligação entre resposta e escala | id, resposta\_id, plantao\_id, status | VINCULADA\_EQUIPE, um por plantão do setor, do dia e do turno, ou NAO\_VINCULADA, sem plantão. VINCULADA\_PROFISSIONAL só com uma evidência de quem atendeu, que a pesquisa não tem | Fase 2 |
 
 ### Por que PostgreSQL
 
@@ -729,8 +730,8 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Lê e altera limites e tempos | Fase 2 |
 | GET | `/auditoria` | auditoria:ver + escopo | Registro de ações: quem fez, o quê, sobre o quê e o que mudou, com filtros e paginação | MVP |
 | GET | `/auditoria/pessoas` | auditoria:ver + escopo | Quem aparece no registro, para o filtro "Quem fez" | MVP |
-| POST | `/escalas/importar` | escalas:gerenciar | Recebe o Excel, valida e devolve uma prévia | Fase 2 |
-| POST | `/escalas/:id/confirmar` | escalas:gerenciar | Grava a escala e refaz os vínculos do mês | Fase 2 |
+| POST | `/escalas/importar` | escalas:gerenciar | Recebe a planilha do hospital e devolve a prévia: plantões, profissionais, mudanças propostas nos turnos e nos setores e os problemas das linhas. Nada muda até a confirmação | Fase 2 |
+| POST | `/escalas/:id/confirmar` | escalas:gerenciar | Aplica as mudanças escolhidas, grava a escala e refaz os vínculos a partir da data de início | Fase 2 |
 | GET | `/dashboard/equipes` | dashboard:ver + escopo | Notas por plantão, equipe e profissional | Fase 2 |
 | GET | `/eventos` | Logado | SSE: avisa o painel quando chega resposta | Fase 3 |
 | GET, POST | `/integracoes/whatsapp/webhook` | Assinatura do WhatsApp | Verificação e recebimento de mensagens | Fase 3 |
@@ -1164,7 +1165,7 @@ As frentes se sobrepõem porque o time trabalha em paralelo. A última semana fi
 
 - Gestão da ouvidoria: status Novo, Pendente, Em atendimento e Resolvido, com responsável e histórico.
 - Alertas por e-mail em nota baixíssima (outbox + worker) e recuperação de senha por e-mail.
-- Importação de escalas em Excel com modelo padrão, vínculo com plantão, equipe e profissional, e filtros no dashboard.
+- Importação de escalas em Excel, da planilha que o hospital já mantém (`docs/escalas.md`), com o vínculo da avaliação com a equipe do plantão e filtros no dashboard.
 - Tela de configurações e permissões extras por usuário.
 - Mapa de calor setor × categoria e comparação entre períodos.
 - Testes de componentes e de ponta a ponta, e deploy automático.
@@ -1199,11 +1200,11 @@ O maior risco é o prazo. Se faltar tempo, o plano corta escopo, nunca seguranç
 | Hospedagem indefinida | Atraso na homologação | Decidir até a semana 3; o Docker evita retrabalho |
 | Gestores editando perguntas já respondidas | Histórico confuso | Cópia do texto em cada resposta e bloqueio de mudança de tipo |
 | Telefones de pacientes | Exposição de dados e risco com a LGPD | Cifra, acesso restrito, auditoria e prazo de retenção |
-| Escalas em formatos variados (fase 2) | Importação falha | Modelo padrão de planilha validado com o hospital antes da fase 2 |
+| Escalas em formatos variados (fase 2) | Importação falha | Colunas achadas pelo nome, com sinônimos; prévia com os avisos antes de gravar; e o modelo básico de `docs/modelos/` para quem não tem planilha (`docs/escalas.md`) |
 
 ### Confirmar com o hospital
 
-- [ ] Turnos oficiais e seus horários (o seed usa Manhã, Tarde e Noite como provisório)
+- [x] Turnos oficiais e seus horários: Manhã (07:00–13:00), Tarde (13:00–19:00) e Noite (19:00–07:00), os da planilha de escala de referência. Decidido pelo time no ticket 24: os turnos seguem a planilha do hospital, e a importação propõe o ajuste se a oficial trouxer outros horários
 - [ ] Texto final da pergunta do NPS
 - [ ] Quem pode ver os telefones de retorno
 - [ ] Prazo de retenção das respostas e dos telefones
@@ -1211,4 +1212,4 @@ O maior risco é o prazo. Se faltar tempo, o plano corta escopo, nunca seguranç
 - [ ] Domínio e local de hospedagem
 - [ ] Modelo dos totens (sistema e navegador) e onde ficarão as TVs
 - [ ] Destinatários dos e-mails de nota baixíssima (fase 2)
-- [ ] Formato das planilhas de escala (fase 2)
+- [x] Formato das planilhas de escala (fase 2): a importação lê a planilha que o hospital já mantém, no formato de `docs/escalas.md`. Decidido pelo time no ticket 24, com uma planilha simulada; a oficial é conferida contra o documento quando chegar
