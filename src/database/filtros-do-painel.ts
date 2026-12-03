@@ -15,8 +15,11 @@ export function diaDaResposta(base: BaseData): Prisma.Sql {
     : Prisma.sql`r.data_atendimento`
 }
 
-/** O instante em que começa um dia de Brasília (`AAAA-MM-DD`), mais `dias` dias. */
-function inicioDoDia(data: string, dias = 0): Prisma.Sql {
+/**
+ * O instante em que começa um dia de Brasília (`AAAA-MM-DD`), mais `dias` dias. Também o período da auditoria,
+ * que compara o instante gravado com os dias de Brasília.
+ */
+export function inicioDoDia(data: string, dias = 0): Prisma.Sql {
   return Prisma.sql`((${data}::date + ${dias}::int)::timestamp AT TIME ZONE ${FUSO_DE_BRASILIA})`
 }
 
