@@ -139,7 +139,7 @@ O primeiro Super Admin entra com o `SEED_ADMIN_EMAIL` e o `SEED_ADMIN_PASSWORD` 
 
 ### 🎭 Dados de demonstração
 
-O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV e cerca de quatro meses de avaliações até hoje, com comentários e pedidos de retorno. **Tudo é inventado.** Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
+O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV, cerca de quatro meses de avaliações até hoje, com comentários e pedidos de retorno, e uma escala semanal confirmada da Internação e do Pronto Atendimento, com as avaliações ligadas à equipe do plantão (o detalhe da avaliação mostra quem estava lá). **Tudo é inventado**, os nomes e os registros dos profissionais também. Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
 
 | Conta | Perfil | Senha na sua máquina |
 | --- | --- | --- |
@@ -154,7 +154,7 @@ A TV abre em <http://localhost:5173/tv#demo-recepcao-fhdod> (o endereço do fron
 <details>
 <summary><b>Rodar de novo, homologação e por que nunca em produção</b></summary>
 
-- **Rodar de novo** substitui os dados de demonstração, sem duplicar nada: os setores, as contas e as telas voltam ao que eram, com os mesmos IDs, e as perguntas e as avaliações desses setores são geradas outra vez até hoje. As contas voltam com as senhas de demonstração, e as sessões abertas delas caem. Outros setores, contas e telas, as categorias, os turnos e as configurações ficam como estão.
+- **Rodar de novo** substitui os dados de demonstração, sem duplicar nada: os setores, as contas e as telas voltam ao que eram, com os mesmos IDs, e as perguntas e as avaliações desses setores são geradas outra vez até hoje. As contas voltam com as senhas de demonstração, e as sessões abertas delas caem. A escala de demonstração sai e volta do zero, e os profissionais dela, achados pelo registro, ficam com os mesmos IDs. Outros setores, contas, telas e escalas, as categorias, os turnos e as configurações ficam como estão.
 - **As avaliações** saem com uma semente fixa por dia: no mesmo dia, o comando grava sempre as mesmas. A classificação usa a regra e os limites de nota baixa da API.
 - **Na homologação**, que fica na internet, as senhas do repositório não valem: com `NODE_ENV=production`, o comando exige as cinco variáveis `DEMO_PASSWORD_*`, uma por conta, e não as mostra no fim.
 - **Nunca rode em produção.** Os setores de demonstração são achados pelo endereço (`pronto-atendimento`, `internacao`...): num banco do hospital com setores de mesmo endereço, as avaliações deles seriam apagadas.
@@ -482,7 +482,7 @@ fhdod-satisfacao-api/
 | [Plano de Desenvolvimento](docs/Plano%20de%20Desenvolvimento%20-%20FHDOD.md) | As regras de negócio, a arquitetura e as decisões |
 | [`docs/tickets/`](docs/tickets/) | O que fazer, um ticket por arquivo, espelhados nas issues |
 | [`docs/registros/`](docs/registros/) | O registro de cada entrega, com as decisões e o porquê |
-| [`docs/escalas.md`](docs/escalas.md) | A planilha de escala do hospital e as regras da importação (fase 2), com os modelos em [`docs/modelos/`](docs/modelos/) |
+| [`docs/escalas.md`](docs/escalas.md) | A planilha de escala do hospital, as regras da importação (ticket 25) e o vínculo das avaliações com a equipe do plantão, com os modelos em [`docs/modelos/`](docs/modelos/) |
 | [`openapi.json`](openapi.json) | O contrato da API; com ela rodando, o mesmo documento no Swagger, em `/api/docs` |
 
 **Documentos da entrega** (Criação de Sites e Banco de Dados):

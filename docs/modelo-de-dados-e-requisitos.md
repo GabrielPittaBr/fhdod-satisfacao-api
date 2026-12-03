@@ -1,6 +1,6 @@
 # Modelo de dados e escolha do paradigma
 
-O que o Sistema de Satisfação Hospitalar guarda, por que num banco relacional e como as 14 tabelas do MVP se ligam. O modelo está em [`prisma/schema.prisma`](../prisma/schema.prisma), e o SQL que o cria, na migration [`20261121221631_modelo_de_dados_do_mvp`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql). As decisões vêm do [Plano de Desenvolvimento](Plano%20de%20Desenvolvimento%20-%20FHDOD.md), em "Modelo de dados (PostgreSQL)".
+O que o Sistema de Satisfação Hospitalar guarda, por que num banco relacional e como as tabelas se ligam: as 14 do MVP e as 4 das escalas (ticket 25). O modelo está em [`prisma/schema.prisma`](../prisma/schema.prisma), e o SQL que o cria, nas migrations de [`prisma/migrations/`](../prisma/migrations/): a primeira, [`20261121221631_modelo_de_dados_do_mvp`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql), cria as do MVP, e a [`20261203210000_escalas`](../prisma/migrations/20261203210000_escalas/migration.sql), as das escalas. As decisões vêm do [Plano de Desenvolvimento](Plano%20de%20Desenvolvimento%20-%20FHDOD.md), em "Modelo de dados (PostgreSQL)".
 
 | Documento relacionado | Assunto |
 | --- | --- |
@@ -150,6 +150,13 @@ erDiagram
     usuarios ||--o{ tv_telas : "criado_por_id"
     usuarios |o--o{ configuracoes : "atualizado_por_id"
     usuarios |o--o{ auditoria : "usuario_id"
+    usuarios ||--o{ escalas : "importado_por_id"
+    escalas ||--o{ plantoes : "escala_id"
+    setores ||--o{ plantoes : "setor_id"
+    turnos ||--o{ plantoes : "turno_id"
+    profissionais ||--o{ plantoes : "profissional_id"
+    respostas ||--o{ resposta_vinculos : "resposta_id"
+    plantoes |o--o{ resposta_vinculos : "plantao_id"
 
     usuarios {
         int id PK
@@ -240,6 +247,35 @@ erDiagram
         int_array setores_do_autor
         inet ip
     }
+    escalas {
+        int id PK
+        tipo_escala tipo
+        status_escala status
+        date vigente_desde
+        date vigente_ate
+        jsonb previa
+        int importado_por_id FK
+    }
+    profissionais {
+        int id PK
+        text nome
+        text registro
+    }
+    plantoes {
+        int id PK
+        int escala_id FK
+        int setor_id FK
+        int turno_id FK
+        int profissional_id FK
+        smallint dia_da_semana
+        date data
+    }
+    resposta_vinculos {
+        int id PK
+        int resposta_id FK
+        int plantao_id FK
+        status_vinculo status
+    }
 ```
 
 ### 4.2 Relacionamentos e o que acontece ao apagar
@@ -264,13 +300,19 @@ erDiagram
 | `tv_telas.criado_por_id` | `usuarios` | `RESTRICT` | Histórico |
 | `configuracoes.atualizado_por_id` | `usuarios` | `RESTRICT` | Histórico |
 | `auditoria.usuario_id` | `usuarios` | `RESTRICT` | O rastro não pode sumir |
+| `escalas.importado_por_id` | `usuarios` | `RESTRICT` | Histórico |
+| `plantoes.escala_id` | `escalas` | `RESTRICT` | A escala confirmada não se apaga: as avaliações de antes de outra continuam ligadas a ela |
+| `plantoes.setor_id`, `plantoes.turno_id` | `setores`, `turnos` | `RESTRICT` | Histórico |
+| `plantoes.profissional_id` | `profissionais` | `RESTRICT` | Histórico |
+| `resposta_vinculos.resposta_id` | `respostas` | `CASCADE` | Parte da avaliação |
+| `resposta_vinculos.plantao_id` | `plantoes` | `RESTRICT` | O vínculo diz quem estava no plantão |
 
 Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários são **desativados**, e não apagados, o `RESTRICT` quase nunca é acionado: ele é a garantia de que ninguém apaga o histórico por engano. A exceção é a tela de TV: nenhuma tabela aponta para ela, e a excluída (`DELETE /tv-telas/:id`) sai do banco de verdade, com o nome, a situação, a criação e o último acesso na linha `exclusao_de_tela_de_tv` da auditoria.
 
 ### 4.3 Chaves primárias, únicas e restrições
 
 - **Chave primária** `id` inteira e autoincremental (`SERIAL`), com duas exceções: `usuario_setores`, de chave composta (`usuario_id`, `setor_id`), e `configuracoes`, com a própria `chave`. As rotas públicas usam o slug do setor e tokens, então nenhum ID fica exposto ao paciente.
-- **Únicas:** `usuarios.email`, `setores.slug`, `respostas.chave_idempotencia`, `refresh_tokens.token_hash`, `refresh_tokens.substituido_por_id`, `tv_telas.token_hash`, `comentarios.resposta_id` e `contatos_retorno.resposta_id` (no máximo um de cada por avaliação) e (`resposta_id`, `pergunta_id`) em `resposta_itens` (um item por pergunta em cada avaliação).
+- **Únicas:** `usuarios.email`, `setores.slug`, `respostas.chave_idempotencia`, `refresh_tokens.token_hash`, `refresh_tokens.substituido_por_id`, `tv_telas.token_hash`, `comentarios.resposta_id` e `contatos_retorno.resposta_id` (no máximo um de cada por avaliação) e (`resposta_id`, `pergunta_id`) em `resposta_itens` (um item por pergunta em cada avaliação). Em `resposta_vinculos`, (`resposta_id`, `plantao_id`) com `NULLS NOT DISTINCT`: um vínculo por plantão, e no máximo um `NAO_VINCULADA`, o do plantão nulo.
 - **Escritas à mão no fim da migration**, porque o Prisma não as declara:
 
 | Restrição | Regra |
@@ -279,6 +321,11 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 | `resposta_itens_valor_numero_check` | `valor_numero BETWEEN 1 AND 5` (nulo nos itens que não são nota) |
 | `categorias_nome_lower_key` | Índice único sobre `lower(nome)`: "Recepção" e "RECEPÇÃO" são a mesma categoria |
 | `turnos_hora_inicio_check` e `turnos_hora_fim_check` | Horário no formato `HH:mm`, de 00:00 a 23:59. Não há regra de início antes do fim: o turno da noite passa da meia-noite |
+| `escalas_confirmada_check` | A escala confirmada tem `vigente_desde` e `confirmado_em` |
+| `escalas_vigente_ate_check` | `vigente_ate` só na escala com datas, e não antes de `vigente_desde` |
+| `plantoes_dia_da_semana_check` e `plantoes_dia_check` | O dia da semana de 1 (segunda) a 7 (domingo), o ISODOW do PostgreSQL, ou a data: um dos dois, nunca os dois |
+| `plantoes_inicio_check` e `plantoes_fim_check` | Horário no formato `HH:mm`, como nos turnos |
+| `resposta_vinculos_plantao_check` | `VINCULADA_EQUIPE` aponta um plantão; `NAO_VINCULADA`, nenhum |
 
 ### 4.4 Índices
 
@@ -295,8 +342,13 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 | `auditoria (criado_em, id)` | O registro de ações, da mais recente para a mais antiga, e o filtro por período |
 | `auditoria (usuario_id, criado_em)` | O filtro "Quem fez" |
 | `auditoria (setores_da_acao)` e `auditoria (setores_do_autor)`, GIN | O escopo do Gestor (`&&` e `<@`) e o filtro por setor (`@>`) |
+| `escalas (status, confirmado_em)` | A escala que vale num dia: as confirmadas, da mais recente para a mais antiga |
+| `escalas (importado_por_id)` | Os rascunhos de cada pessoa, na lista das escalas |
+| `plantoes (escala_id, setor_id, turno_id)` | O vínculo: os plantões de uma escala, num setor e num turno |
+| `plantoes (setor_id)` e `plantoes (profissional_id)` | Se o setor tem escala, e os plantões de uma pessoa |
+| `resposta_vinculos (plantao_id)` | As avaliações de um plantão |
 
-No PostgreSQL, chave estrangeira não cria índice sozinha. O teste `tests/integration/modelo-de-dados.test.ts` falha quando aparece uma chave sem índice que não esteja na lista de exceções, cada uma com o motivo. Hoje são 6: `comentarios.categoria_id`, `configuracoes.atualizado_por_id`, `contatos_retorno.responsavel_id`, `perguntas.categoria_id`, `respostas.turno_id` e `tv_telas.criado_por_id`.
+No PostgreSQL, chave estrangeira não cria índice sozinha. O teste `tests/integration/modelo-de-dados.test.ts` falha quando aparece uma chave sem índice que não esteja na lista de exceções, cada uma com o motivo. Hoje são 7: `comentarios.categoria_id`, `configuracoes.atualizado_por_id`, `contatos_retorno.responsavel_id`, `perguntas.categoria_id`, `plantoes.turno_id` (o turno vem sempre com a escala e o setor, no mesmo índice), `respostas.turno_id` e `tv_telas.criado_por_id`.
 
 ### 4.5 Tipos enumerados
 
@@ -308,6 +360,9 @@ No PostgreSQL, chave estrangeira não cria índice sozinha. O teste `tests/integ
 | `classificacao` | `NORMAL`, `BAIXA`, `BAIXISSIMA` | `respostas.classificacao` |
 | `tipo_comentario` | `ELOGIO`, `RECLAMACAO`, `SUGESTAO`, `OUTRO` | `comentarios.tipo` |
 | `status_retorno` | `NOVO`, `PENDENTE`, `EM_ATENDIMENTO`, `RESOLVIDO` (no MVP, todo pedido fica `NOVO`) | `contatos_retorno.status` |
+| `tipo_escala` | `SEMANAL`, `DATAS` | `escalas.tipo` |
+| `status_escala` | `RASCUNHO`, `CONFIRMADA` | `escalas.status` |
+| `status_vinculo` | `VINCULADA_EQUIPE`, `NAO_VINCULADA` | `resposta_vinculos.status` |
 
 ## 5. Dicionário de dados
 
@@ -481,6 +536,54 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `ip` | `inet` | Sim | | IP de quem usa o painel; o do paciente nunca é gravado |
 | `criado_em` | `timestamptz(3)` | Não | | |
 
+### `escalas`: cada importação da planilha de escala
+
+| Coluna | Tipo | Nulo | Chave / restrição | Descrição |
+| --- | --- | --- | --- | --- |
+| `id` | `serial` | Não | PK | |
+| `tipo` | `tipo_escala` | Não | | `SEMANAL` (dia da semana) ou `DATAS` (a data de cada linha) |
+| `status` | `status_escala` | Não | Padrão: `RASCUNHO` | O rascunho é só a prévia e não vale para nada |
+| `vigente_desde` | `date` | Sim | `CHECK` | Na semanal, escolhida na confirmação; na com datas, o primeiro dia. Nulo só no rascunho semanal |
+| `vigente_ate` | `date` | Sim | `CHECK` | Só na com datas: o último dia |
+| `arquivo_nome` | `text` | Não | | O nome do arquivo enviado; o arquivo não fica guardado |
+| `previa` | `jsonb` | Não | | As linhas lidas (só o que a escala precisa), a prévia mostrada e as escolhas da confirmação |
+| `importado_por_id` | `integer` | Não | FK → `usuarios` | Só quem importou confirma |
+| `importado_em`, `confirmado_em` | `timestamptz(3)` | Não / Sim | `CHECK` | A confirmada tem `confirmado_em` |
+
+### `profissionais`: pessoas das escalas
+
+| Coluna | Tipo | Nulo | Chave / restrição | Descrição |
+| --- | --- | --- | --- | --- |
+| `id` | `serial` | Não | PK | |
+| `nome` | `text` | Não | | Achado de novo pelo nome, sem diferença de maiúsculas e acentos, quando não há registro |
+| `funcao` | `text` | Sim | | A da importação mais recente; cada plantão guarda a sua |
+| `registro` | `text` | Sim | | O registro no conselho (CRM, COREN), quando a planilha traz |
+| `ativo` | `boolean` | Não | Padrão: `true` | |
+| `criado_em`, `atualizado_em` | `timestamptz(3)` | Não | | |
+
+### `plantoes`: as linhas da escala
+
+| Coluna | Tipo | Nulo | Chave / restrição | Descrição |
+| --- | --- | --- | --- | --- |
+| `id` | `serial` | Não | PK | |
+| `escala_id` | `integer` | Não | FK → `escalas` | |
+| `setor_id` | `integer` | Não | FK → `setores` | |
+| `profissional_id` | `integer` | Não | FK → `profissionais` | |
+| `turno_id` | `integer` | Não | FK → `turnos` | O plantão de 12 horas vira um plantão em cada turno que cobre |
+| `dia_da_semana` | `smallint` | Sim | `CHECK` 1 a 7 | Na escala semanal; 1 é segunda |
+| `data` | `date` | Sim | `CHECK` | Na escala com datas; um dos dois, nunca os dois |
+| `inicio`, `fim` | `varchar(5)` | Não | `CHECK` `HH:mm` | O horário da linha da planilha |
+| `funcao` | `text` | Sim | | A função no plantão |
+
+### `resposta_vinculos`: a avaliação e a equipe do plantão
+
+| Coluna | Tipo | Nulo | Chave / restrição | Descrição |
+| --- | --- | --- | --- | --- |
+| `id` | `serial` | Não | PK | |
+| `resposta_id` | `integer` | Não | FK → `respostas`, UK com `plantao_id` | |
+| `plantao_id` | `integer` | Sim | FK → `plantoes`, `CHECK` | Nulo no `NAO_VINCULADA` |
+| `status` | `status_vinculo` | Não | | `VINCULADA_EQUIPE`, um por plantão do setor, do dia e do turno; `NAO_VINCULADA`, quando a escala cobre o dia e o turno não tem ninguém. Sem escala, nenhuma linha |
+
 ## 6. Normalização
 
 O modelo está na terceira forma normal: cada coluna depende só da chave da própria tabela, e o que se repete (setores, categorias, turnos, perguntas, perfis) está em tabela própria ou em tipo enumerado. Estas colunas guardam de propósito um dado que poderia ser derivado:
@@ -500,9 +603,9 @@ Os scripts ficam em [`prisma/`](../prisma/), o equivalente da pasta `database/` 
 
 | Script | Caminho | O que faz | Como rodar |
 | --- | --- | --- | --- |
-| Criação (DDL) | [`prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql) | Os 6 tipos, as 14 tabelas, os índices, as chaves estrangeiras e, no fim, os `CHECK`s e o índice sobre `lower(nome)` | `pnpm db:deploy` (aplica as migrations pendentes) |
+| Criação (DDL) | [`prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql) | A primeira migration, com os 6 tipos, as 14 tabelas, os índices, as chaves estrangeiras e, no fim, os `CHECK`s e o índice sobre `lower(nome)`. As seguintes mudam o modelo aos poucos, como a [`20261203210000_escalas`](../prisma/migrations/20261203210000_escalas/migration.sql), com as 4 tabelas e os 3 tipos das escalas | `pnpm db:deploy` (aplica as migrations pendentes) |
 | Povoamento base | [`prisma/seed.ts`](../prisma/seed.ts) e [`prisma/seeds/base.ts`](../prisma/seeds/base.ts) | As 7 categorias, os 3 turnos da planilha de escala (Manhã, Tarde e Noite), as configurações padrão e o primeiro Super Admin, numa transação. Pode rodar de novo: só grava o que falta | `pnpm db:seed` |
-| Dados de demonstração | [`prisma/demonstracao.ts`](../prisma/demonstracao.ts) e [`prisma/seeds/demonstracao/`](../prisma/seeds/demonstracao/) | 6 setores com perguntas, 5 contas (uma por perfil e uma de primeiro acesso), 2 telas de TV e o histórico de avaliações até hoje, tudo inventado | `$env:DEMO_CONFIRM='satisfacao'; pnpm db:demo; Remove-Item Env:DEMO_CONFIRM` (exige o seed base) |
+| Dados de demonstração | [`prisma/demonstracao.ts`](../prisma/demonstracao.ts) e [`prisma/seeds/demonstracao/`](../prisma/seeds/demonstracao/) | 6 setores com perguntas, 5 contas (uma por perfil e uma de primeiro acesso), 2 telas de TV, o histórico de avaliações até hoje e uma escala confirmada na Internação e no Pronto Atendimento, com as avaliações ligadas à equipe do plantão, tudo inventado | `$env:DEMO_CONFIRM='satisfacao'; pnpm db:demo; Remove-Item Env:DEMO_CONFIRM` (exige o seed base) |
 
 A criação é SQL, gerado pelo Prisma e revisado no PR. O povoamento é TypeScript porque grava **como a API grava**: a senha com argon2id, o telefone cifrado, o token só em hash e a classificação pelas regras da API. Um `INSERT` em SQL puro teria de repetir essas regras à mão.
 
@@ -510,13 +613,9 @@ Para recriar um banco do zero na máquina: `docker compose up -d --wait`, depois
 
 ## 8. O que vem na fase 2
 
-O plano já prevê seis tabelas, que se ligam ao modelo atual sem mudar as que existem:
+O plano prevê mais duas tabelas, que se ligam ao modelo atual sem mudar as que existem. As quatro das escalas, também da fase 2, vieram antes, no ticket 25 (seção 5).
 
 | Tabela | Liga-se a | Para quê |
 | --- | --- | --- |
 | `notificacoes` | — | Fila de e-mails de nota baixíssima (padrão outbox) |
 | `contato_historico` | `contatos_retorno`, `usuarios` | Histórico do status de cada pedido de retorno |
-| `escalas` | `usuarios` | Cada importação da planilha de escala, com a data de início; até a confirmação, um rascunho com a prévia ([`escalas.md`](escalas.md)) |
-| `profissionais` | — | Pessoas das escalas |
-| `plantoes` | `escalas`, `setores`, `profissionais`, `turnos` | Linhas da escala: setor + dia da semana (ou data) + turno |
-| `resposta_vinculos` | `respostas`, `plantoes` | Ligação da avaliação com a equipe de plantão |
