@@ -8,14 +8,17 @@ import {
   alterarStatusDaPergunta,
   criarPergunta,
   editarPergunta,
+  lerSugestoesDoComentario,
   listarPerguntas,
   ordenarPerguntas,
+  trocarSugestoesDoComentario,
 } from './perguntas.schemas'
 
 /**
- * Rotas das perguntas de cada setor. Todas exigem `perguntas:gerenciar` (Super Admin e Gestor) e o escopo do
- * setor: nas rotas com `:setorId`, o `setorScope` barra o setor que não é da pessoa; nas rotas pelo ID da
- * pergunta, quem confere o setor dela é o service, com o `podeAcessarSetor`.
+ * Rotas das perguntas de cada setor e das sugestões do comentário no fim da pesquisa do setor. Todas exigem
+ * `perguntas:gerenciar` (Super Admin e Gestor) e o escopo do setor: nas rotas com `:setorId`, o `setorScope` barra
+ * o setor que não é da pessoa; nas rotas pelo ID da pergunta, quem confere o setor dela é o service, com o
+ * `podeAcessarSetor`.
  */
 const router = Router()
 
@@ -42,6 +45,22 @@ router.put(
   setorScope('setorId'),
   validate(ordenarPerguntas),
   perguntasController.ordenar,
+)
+router.get(
+  '/setores/:setorId/sugestoes-do-comentario',
+  authenticate,
+  authorize('perguntas:gerenciar'),
+  setorScope('setorId'),
+  validate(lerSugestoesDoComentario),
+  perguntasController.lerSugestoesDoComentario,
+)
+router.put(
+  '/setores/:setorId/sugestoes-do-comentario',
+  authenticate,
+  authorize('perguntas:gerenciar'),
+  setorScope('setorId'),
+  validate(trocarSugestoesDoComentario),
+  perguntasController.trocarSugestoesDoComentario,
 )
 router.patch(
   '/perguntas/:id',

@@ -87,6 +87,14 @@ const DA_PERGUNTA = [
   campo('categoria', { chave: 'categoriaId', cadastro: 'categorias' }),
   campo('tipo'),
   campo('opcoes'),
+  campo('sugestoes'),
+]
+/** As quatro listas das sugestões do comentário, gravadas pelo tipo do comentário. */
+const DAS_SUGESTOES_DO_COMENTARIO = [
+  campo('sugestoesDeElogio', { chave: 'ELOGIO' }),
+  campo('sugestoesDeReclamacao', { chave: 'RECLAMACAO' }),
+  campo('sugestoesDeSugestao', { chave: 'SUGESTAO' }),
+  campo('sugestoesDeOutro', { chave: 'OUTRO' }),
 ]
 const DO_USUARIO_CRIADO = [campo('nome'), campo('email'), campo('perfil')]
 const DO_SETOR = [campo('nome'), campo('slug'), campo('descricao')]
@@ -101,7 +109,7 @@ type Leitura =
    * o que a tela era fica em `dados`, e o nome dela, no alvo.
    */
   | { tipo: 'nada' }
-  /** `dados` traz o que foi criado, campo a campo. */
+  /** `dados` traz o que foi criado, campo a campo; o que ficou vazio (`null` ou a lista vazia) não entra. */
   | { tipo: 'criacao'; campos: Campo[] }
   /** `dados.antes` e `dados.depois` trazem os campos editáveis; só os que mudaram entram. */
   | { tipo: 'edicao'; campos: Campo[] }
@@ -122,6 +130,7 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   edicao_de_pergunta: { tipo: 'edicao', campos: DA_PERGUNTA },
   reordenacao_de_perguntas: { tipo: 'troca', campo: campo('ordem', { cadastro: 'perguntas' }) },
   alteracao_de_status_de_pergunta: { tipo: 'situacao', campo: 'ativa' },
+  edicao_de_sugestoes_do_comentario: { tipo: 'edicao', campos: DAS_SUGESTOES_DO_COMENTARIO },
   exportacao_de_resumo: EXPORTACAO,
   exportacao_de_resumo_em_pdf: EXPORTACAO,
   exportacao_de_respostas: EXPORTACAO,
@@ -270,7 +279,8 @@ function mudancasDa(leitura: Leitura, dados: Objeto, nomes: Nomes): Mudanca[] {
     case 'criacao':
       return leitura.campos.flatMap((campoLido) => {
         const depois = valorDoCampo(campoLido, dados[campoLido.chave], nomes)
-        return depois === null ? [] : [{ campo: campoLido.campo, antes: null, depois }]
+        const vazio = depois === null || (Array.isArray(depois) && depois.length === 0)
+        return vazio ? [] : [{ campo: campoLido.campo, antes: null, depois }]
       })
     case 'edicao': {
       const antes = objeto(dados.antes)

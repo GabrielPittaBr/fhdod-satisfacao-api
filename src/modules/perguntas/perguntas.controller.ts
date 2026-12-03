@@ -7,8 +7,10 @@ import {
   alterarStatusDaPergunta,
   criarPergunta,
   editarPergunta,
+  lerSugestoesDoComentario,
   listarPerguntas,
   ordenarPerguntas,
+  trocarSugestoesDoComentario,
 } from './perguntas.schemas'
 import { perguntasService } from './perguntas.service'
 
@@ -38,6 +40,22 @@ export const perguntasController = {
     const { params, body } = validados(req, ordenarPerguntas)
     await perguntasService.ordenar(usuarioLogado(req), params.setorId, body.ids, ipDaRequisicao(req))
     responderSemConteudo(res)
+  },
+
+  async lerSugestoesDoComentario(req: Request, res: Response) {
+    const { params } = validados(req, lerSugestoesDoComentario)
+    responder(res, await perguntasService.lerSugestoesDoComentario(params.setorId))
+  },
+
+  async trocarSugestoesDoComentario(req: Request, res: Response) {
+    const { params, body } = validados(req, trocarSugestoesDoComentario)
+    const sugestoes = await perguntasService.trocarSugestoesDoComentario(
+      usuarioLogado(req),
+      params.setorId,
+      body,
+      ipDaRequisicao(req),
+    )
+    responder(res, sugestoes)
   },
 
   async alterarStatus(req: Request, res: Response) {

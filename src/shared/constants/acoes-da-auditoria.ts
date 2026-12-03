@@ -12,6 +12,7 @@ export const ACOES_DA_AUDITORIA = [
   'edicao_de_pergunta',
   'reordenacao_de_perguntas',
   'alteracao_de_status_de_pergunta',
+  'edicao_de_sugestoes_do_comentario',
   // Exportações.
   'exportacao_de_resumo',
   'exportacao_de_resumo_em_pdf',

@@ -7,9 +7,15 @@ import path from 'node:path'
 import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ErroDoSeed, semearBase } from '../../prisma/seeds/base'
+import { SETORES_DE_DEMONSTRACAO } from '../../prisma/seeds/demonstracao/dados'
 import { semearDemonstracao, type OpcoesDaDemonstracao } from '../../prisma/seeds/demonstracao/semear'
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
+import {
+  criarPergunta as criacaoDaPergunta,
+  sugestoesDoComentarioGravadas,
+  trocarSugestoesDoComentario,
+} from '../../src/modules/perguntas/perguntas.schemas'
 import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../src/shared/rules/calendario'
 import { classificarNota, type LimitesDeNota } from '../../src/shared/rules/classificar-nota'
@@ -199,6 +205,26 @@ describe('dados de demonstração: o que é gravado', () => {
     for (const { tipo, opcoes } of setores.flatMap(({ perguntas }) => perguntas)) {
       if (tipo !== 'MULTIPLA_ESCOLHA') expect(opcoes).toEqual([])
     }
+  })
+
+  it('sugestões em algumas perguntas de 1 a 5 e no comentário do Pronto Atendimento, dentro das regras da API', async () => {
+    const setores = await prisma.setor.findMany({ orderBy: { id: 'asc' }, include: { perguntas: true } })
+    const perguntas = setores.flatMap(({ perguntas: doSetor }) => doSetor)
+
+    const comSugestoes = perguntas.filter(({ sugestoes }) => sugestoes.length > 0)
+    expect(comSugestoes.length).toBeGreaterThan(2)
+    // Cada pergunta passaria pela criação do painel: as sugestões só na escala, até 5, curtas e sem repetir.
+    for (const { texto, categoriaId, tipo, opcoes, sugestoes } of perguntas) {
+      const corpo = { texto, categoriaId, tipo, opcoes, sugestoes }
+      expect(criacaoDaPergunta.body.safeParse(corpo).error?.issues, texto).toBeUndefined()
+    }
+
+    const [pronto, ...outros] = setores
+    expect(sugestoesDoComentarioGravadas(pronto!.sugestoesDoComentario)).toEqual(
+      SETORES_DE_DEMONSTRACAO[0]!.sugestoesDoComentario,
+    )
+    expect(trocarSugestoesDoComentario.body.safeParse(pronto!.sugestoesDoComentario).success).toBe(true)
+    for (const { sugestoesDoComentario } of outros) expect(sugestoesDoComentario).toEqual({})
   })
 
   it('as cinco contas, uma por perfil, com a senha só em hash, e todas entram pelo login da API', async () => {
@@ -414,7 +440,10 @@ describe('dados de demonstração: rodar de novo', () => {
       perguntaIds: [nova.id],
       dataAtendimento: HOJE,
     })
-    await prisma.setor.update({ where: { id: pronto.id }, data: { nome: 'PA', ativo: false } })
+    await prisma.setor.update({
+      where: { id: pronto.id },
+      data: { nome: 'PA', ativo: false, sugestoesDoComentario: { ELOGIO: ['Mudei pelo painel'] } },
+    })
     await prisma.usuario.update({
       where: { email: 'luana@fhdod.example' },
       data: { trocarSenha: false, senhaHash: 'trocada', ativo: false, setores: { deleteMany: {} } },

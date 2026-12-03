@@ -1,6 +1,8 @@
 import { z } from 'zod'
+import { TIPOS_DE_COMENTARIO, type TipoComentario } from '../../shared/constants/tipos-de-comentario'
 import {
   TIPO_COM_OPCOES,
+  TIPO_ESCALA,
   TIPOS_DE_PERGUNTA,
   type TipoPergunta,
 } from '../../shared/constants/tipos-de-pergunta'
@@ -29,6 +31,23 @@ export const MENSAGENS_DAS_OPCOES = {
   repetida: 'As opções não podem se repetir',
 } as const
 
+/** Quantas frases prontas cabem numa lista: as do motivo de uma pergunta ou as de um tipo de comentário. */
+export const MAXIMO_DE_SUGESTOES = 5
+/** O mesmo limite das opções: a frase vira um botão na pesquisa. */
+export const SUGESTAO_MAXIMO = 80
+
+/**
+ * Os problemas de uma lista de sugestões, no campo da lista: `sugestoes` na pergunta e o tipo do comentário
+ * (`ELOGIO`, `RECLAMACAO`...) nas sugestões do comentário.
+ */
+export const MENSAGENS_DAS_SUGESTOES = {
+  foraDoTipo: 'Só a pergunta de rostinhos (1 a 5) tem sugestões',
+  quantidade: `Escolha no máximo ${MAXIMO_DE_SUGESTOES} sugestões`,
+  vazia: 'Escreva o texto de cada sugestão',
+  longa: `Use no máximo ${SUGESTAO_MAXIMO} caracteres em cada sugestão`,
+  repetida: 'As sugestões não podem se repetir',
+} as const
+
 export const tipoPerguntaSchema = z.enum(TIPOS_DE_PERGUNTA, { error: 'Escolha o tipo da pergunta' }).meta({
   id: 'TipoPergunta',
   description:
@@ -46,6 +65,16 @@ export const perguntaSchema = z
     opcoes: z.array(z.string()).nullable().meta({
       description: 'As opções da múltipla escolha, na ordem em que aparecem; `null` nos outros tipos.',
     }),
+    sugestoes: z
+      .array(z.string())
+      .optional()
+      .meta({
+        description:
+          'As frases prontas do motivo da nota ruim, na ordem em que a pesquisa as mostra; só na escala de 1 a 5, ' +
+          'e vazia nos outros tipos. Lista vazia: sem sugestões. A API sempre a manda; é opcional no contrato só ' +
+          'para não quebrar quem já usava a pergunta.',
+        example: ['Esperei muito tempo', 'Faltou informação'],
+      }),
     ordem: z.number().int().meta({
       description: 'Posição na pesquisa do setor: o paciente vê as ativas nesta ordem. A nova entra no fim.',
     }),
@@ -58,10 +87,14 @@ export const perguntaSchema = z
   })
   .meta({ id: 'Pergunta', description: 'Pergunta da pesquisa de um setor.' })
 
-export type Pergunta = z.output<typeof perguntaSchema>
+/** A pergunta como a API a devolve: as sugestões vão sempre, embora sejam opcionais no contrato. */
+export type Pergunta = z.output<typeof perguntaSchema> & { sugestoes: string[] }
 
-/** O que muda numa pergunta, no formato do contrato: `opcoes` é `null` fora da múltipla escolha. */
-export type ConteudoDaPergunta = Pick<Pergunta, 'texto' | 'categoriaId' | 'tipo' | 'opcoes'>
+/**
+ * O que muda numa pergunta, no formato do contrato: `opcoes` é `null` fora da múltipla escolha, e `sugestoes`, a
+ * lista vazia fora da escala de 1 a 5.
+ */
+export type ConteudoDaPergunta = Pick<Pergunta, 'texto' | 'categoriaId' | 'tipo' | 'opcoes' | 'sugestoes'>
 
 const textoSchema = z
   .string()
@@ -85,6 +118,38 @@ const opcoesSchema = z
     example: ['Sim, e entendi tudo', 'Sim, mas fiquei com dúvidas', 'Não'],
   })
 
+const sugestoesSchema = z
+  .array(z.string().trim())
+  .optional()
+  .meta({
+    description:
+      'Só na escala de 1 a 5: as frases prontas do motivo da nota ruim, que a pesquisa mostra como botões. Até ' +
+      `${MAXIMO_DE_SUGESTOES} frases, cada uma com até ${SUGESTAO_MAXIMO} caracteres, sem repetir (nem com ` +
+      'maiúsculas diferentes); os espaços das pontas saem. A lista vazia tira as sugestões. Sem o campo, a ' +
+      'criação fica sem sugestões e a edição mantém as que a pergunta já tem; nos outros tipos, a lista vazia ou ' +
+      'nada.',
+    example: ['Esperei muito tempo', 'Faltou informação'],
+  })
+
+/** O primeiro problema de uma lista de sugestões, ou `undefined` se estiver certa. Vazia vale: sem sugestões. */
+function problemaNasSugestoes(sugestoes: readonly string[]): string | undefined {
+  if (sugestoes.length > MAXIMO_DE_SUGESTOES) return MENSAGENS_DAS_SUGESTOES.quantidade
+  if (sugestoes.some((sugestao) => sugestao === '')) return MENSAGENS_DAS_SUGESTOES.vazia
+  if (sugestoes.some((sugestao) => sugestao.length > SUGESTAO_MAXIMO)) return MENSAGENS_DAS_SUGESTOES.longa
+  const semMaiusculas = new Set(sugestoes.map((sugestao) => sugestao.toLocaleLowerCase('pt-BR')))
+  if (semMaiusculas.size < sugestoes.length) return MENSAGENS_DAS_SUGESTOES.repetida
+  return undefined
+}
+
+/** O primeiro problema das sugestões para o tipo escolhido: fora da escala de 1 a 5, a lista fica vazia. */
+function problemaNasSugestoesDaPergunta(
+  tipo: TipoPergunta,
+  sugestoes: readonly string[] | undefined,
+): string | undefined {
+  if (tipo !== TIPO_ESCALA) return sugestoes?.length ? MENSAGENS_DAS_SUGESTOES.foraDoTipo : undefined
+  return sugestoes && problemaNasSugestoes(sugestoes)
+}
+
 /** O primeiro problema das opções para o tipo escolhido, ou `undefined` se estiverem certas. */
 function problemaNasOpcoes(tipo: TipoPergunta, opcoes: string[] | null | undefined): string | undefined {
   if (tipo !== TIPO_COM_OPCOES) return opcoes?.length ? MENSAGENS_DAS_OPCOES.foraDoTipo : undefined
@@ -101,8 +166,9 @@ function problemaNasOpcoes(tipo: TipoPergunta, opcoes: string[] | null | undefin
 // ---------- POST /setores/:setorId/perguntas e PATCH /perguntas/:id ----------
 
 /**
- * A pergunta inteira, na criação e na edição: as opções dependem do tipo, então os quatro campos vão sempre
- * juntos. A categoria precisa existir e estar ativa, o que o service confere no banco.
+ * A pergunta inteira, na criação e na edição: as opções e as sugestões dependem do tipo, então os campos vão
+ * sempre juntos. As sugestões podem faltar, porque chegaram depois: na edição, sem elas, ficam as que a pergunta
+ * já tem. A categoria precisa existir e estar ativa, o que o service confere no banco.
  */
 const dadosDaPerguntaBody = z
   .object({
@@ -114,10 +180,15 @@ const dadosDaPerguntaBody = z
     }),
     tipo: tipoPerguntaSchema,
     opcoes: opcoesSchema,
+    sugestoes: sugestoesSchema,
   })
-  .superRefine(({ tipo, opcoes }, contexto) => {
+  .superRefine(({ tipo, opcoes, sugestoes }, contexto) => {
     const problema = problemaNasOpcoes(tipo, opcoes)
     if (problema) contexto.addIssue({ code: 'custom', path: ['opcoes'], message: problema })
+    const problemaDasSugestoes = problemaNasSugestoesDaPergunta(tipo, sugestoes)
+    if (problemaDasSugestoes) {
+      contexto.addIssue({ code: 'custom', path: ['sugestoes'], message: problemaDasSugestoes })
+    }
   })
 
 export type DadosDaPergunta = z.output<typeof dadosDaPerguntaBody>
@@ -152,3 +223,92 @@ const statusBody = z.object({
 })
 
 export const alterarStatusDaPergunta = { params: idParams, body: statusBody }
+
+// ---------- GET e PUT /setores/:setorId/sugestoes-do-comentario ----------
+
+/** Um exemplo de cada lista, para a documentação. */
+export const EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO: Record<TipoComentario, string[]> = {
+  ELOGIO: ['A equipe foi muito atenciosa', 'O atendimento foi rápido'],
+  RECLAMACAO: ['Esperei muito tempo', 'Faltou informação sobre o atendimento'],
+  SUGESTAO: ['Avisar quanto tempo falta para ser chamado'],
+  OUTRO: [],
+}
+
+/** Uma lista das sugestões do comentário, como a API a devolve. */
+function listaDoComentario(tipo: TipoComentario) {
+  return z.array(z.string()).meta({
+    description:
+      'As frases prontas deste tipo de comentário, na ordem em que a pesquisa as mostra. Vazia: sem sugestões.',
+    example: EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO[tipo],
+  })
+}
+
+export const sugestoesDoComentarioSchema = z
+  .object({
+    ELOGIO: listaDoComentario('ELOGIO'),
+    RECLAMACAO: listaDoComentario('RECLAMACAO'),
+    SUGESTAO: listaDoComentario('SUGESTAO'),
+    OUTRO: listaDoComentario('OUTRO'),
+  } satisfies Record<TipoComentario, z.ZodType>)
+  .meta({
+    id: 'SugestoesDoComentario',
+    description:
+      'As frases prontas do comentário no fim da pesquisa, uma lista para cada tipo de comentário (elogio, ' +
+      'reclamação, sugestão e outro), escolhidas para o setor. A frase escolhida vai para a caixa de texto, onde a ' +
+      'pessoa pode mudá-la: o comentário continua texto livre. Nas pesquisas públicas, vêm no setor; o campo é ' +
+      'opcional lá só para não quebrar quem já usava a pesquisa, e a API sempre o manda.',
+  })
+
+export type SugestoesDoComentario = z.output<typeof sugestoesDoComentarioSchema>
+
+/** Sem nenhuma sugestão: o que vale para o setor que nunca as escolheu. */
+export function semSugestoesDoComentario(): SugestoesDoComentario {
+  return { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
+}
+
+/**
+ * As sugestões gravadas no JSONB do setor, sem confiar no formato: o tipo que falta, ou que não é uma lista,
+ * vale a lista vazia, e o que não é texto fica de fora. Uma gravação antiga ou feita à mão não quebra a pesquisa.
+ */
+export function sugestoesDoComentarioGravadas(gravadas: unknown): SugestoesDoComentario {
+  const objeto =
+    gravadas !== null && typeof gravadas === 'object' && !Array.isArray(gravadas)
+      ? (gravadas as Record<string, unknown>)
+      : {}
+  const sugestoes = semSugestoesDoComentario()
+  for (const tipo of TIPOS_DE_COMENTARIO) {
+    const lista = objeto[tipo]
+    if (Array.isArray(lista)) {
+      sugestoes[tipo] = lista.filter((sugestao): sugestao is string => typeof sugestao === 'string')
+    }
+  }
+  return sugestoes
+}
+
+/** Uma lista do pedido, com as mesmas regras das sugestões da pergunta; o erro vai no tipo (`ELOGIO`). */
+function listaDoComentarioBody(tipo: TipoComentario) {
+  return z
+    .array(z.string().trim())
+    .superRefine((sugestoes, contexto) => {
+      const problema = problemaNasSugestoes(sugestoes)
+      if (problema) contexto.addIssue({ code: 'custom', message: problema })
+    })
+    .meta({
+      description:
+        `Até ${MAXIMO_DE_SUGESTOES} frases, cada uma com até ${SUGESTAO_MAXIMO} caracteres, sem repetir (nem ` +
+        'com maiúsculas diferentes); os espaços das pontas saem. Vazia: sem sugestões.',
+      example: EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO[tipo],
+    })
+}
+
+/** As quatro listas, sempre juntas: o pedido substitui as sugestões do setor inteiras. */
+const sugestoesDoComentarioBody = z.object({
+  ELOGIO: listaDoComentarioBody('ELOGIO'),
+  RECLAMACAO: listaDoComentarioBody('RECLAMACAO'),
+  SUGESTAO: listaDoComentarioBody('SUGESTAO'),
+  OUTRO: listaDoComentarioBody('OUTRO'),
+} satisfies Record<TipoComentario, z.ZodType>)
+
+export const lerSugestoesDoComentario = { params: setorParams }
+
+export const trocarSugestoesDoComentario = { params: setorParams, body: sugestoesDoComentarioBody }

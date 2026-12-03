@@ -10,6 +10,8 @@ export interface DadosDaPergunta {
   tipo?: TipoPergunta
   /** Padrão: três opções na múltipla escolha e a lista vazia nos outros tipos, como o banco guarda. */
   opcoes?: string[]
+  /** As frases prontas do motivo; padrão: nenhuma. */
+  sugestoes?: string[]
   ordem?: number
   ativa?: boolean
 }
@@ -24,6 +26,7 @@ export async function criarPergunta({
   texto,
   tipo = 'ESCALA_1_5',
   opcoes,
+  sugestoes = [],
   ordem,
   ativa = true,
 }: DadosDaPergunta) {
@@ -35,6 +38,7 @@ export async function criarPergunta({
       texto: texto ?? `Pergunta de teste ${criadas}?`,
       tipo,
       opcoes: opcoes ?? (tipo === 'MULTIPLA_ESCOLHA' ? ['Sim', 'Não', 'Em parte'] : []),
+      sugestoes,
       ordem: ordem ?? criadas,
       ativa,
     },

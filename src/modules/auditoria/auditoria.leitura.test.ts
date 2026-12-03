@@ -111,6 +111,58 @@ describe('montarAcao', () => {
     })
   })
 
+  it('as sugestões do comentário são sobre o setor, só com as listas que mudaram', () => {
+    const vazias = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
+    const acao = montarAcao(
+      linha({
+        acao: 'edicao_de_sugestoes_do_comentario',
+        entidade: 'setores',
+        entidadeId: '1',
+        setoresDaAcao: [1],
+        dados: {
+          setorId: 1,
+          antes: { ...vazias, OUTRO: ['Quero falar com a ouvidoria'] },
+          depois: { ...vazias, ELOGIO: ['A equipe foi atenciosa'], OUTRO: ['Quero falar com a ouvidoria'] },
+        },
+      }),
+      NOMES,
+      { comIp: false },
+    )
+
+    expect(acao).toMatchObject({
+      alvo: { tipo: 'setor', id: 1, nome: 'Raio-X' },
+      setores: [{ id: 1, nome: 'Raio-X' }],
+      mudancas: [{ campo: 'sugestoesDeElogio', antes: [], depois: ['A equipe foi atenciosa'] }],
+    })
+  })
+
+  it('a criação deixa de fora o que ficou vazio: as opções nulas e a lista de sugestões vazia', () => {
+    const acao = montarAcao(
+      linha({
+        acao: 'criacao_de_pergunta',
+        entidade: 'perguntas',
+        entidadeId: '11',
+        setoresDaAcao: [1],
+        dados: {
+          setorId: 1,
+          texto: 'A sala estava limpa?',
+          categoriaId: 4,
+          tipo: 'SIM_NAO',
+          opcoes: null,
+          sugestoes: [],
+        },
+      }),
+      NOMES,
+      { comIp: false },
+    )
+
+    expect(acao.mudancas).toEqual([
+      { campo: 'texto', antes: null, depois: 'A sala estava limpa?' },
+      { campo: 'categoria', antes: null, depois: 'Estrutura' },
+      { campo: 'tipo', antes: null, depois: 'SIM_NAO' },
+    ])
+  })
+
   it('a nova ordem das perguntas é sobre o setor, com os textos na ordem gravada', () => {
     const acao = montarAcao(
       linha({

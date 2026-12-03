@@ -5,7 +5,7 @@ import { CLASSIFICACOES } from '../../shared/rules/classificar-nota'
 import { telefoneValido } from '../../shared/rules/telefone'
 import { canalSchema } from '../../shared/http/canal'
 import { idNoCorpo, idParams } from '../../shared/http/parametros'
-import { tipoPerguntaSchema } from '../perguntas/perguntas.schemas'
+import { sugestoesDoComentarioSchema, tipoPerguntaSchema } from '../perguntas/perguntas.schemas'
 
 export const MENSAGEM_PESQUISA_INDISPONIVEL = 'Esta pesquisa não está disponível.'
 export const MENSAGEM_JA_ENVIADA = 'Esta avaliação já foi enviada. Obrigado por responder!'
@@ -62,8 +62,20 @@ export const motivoDaPerguntaSchema = z
           'configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim.',
         example: 2,
       }),
+    sugestoes: z
+      .array(z.string())
+      .optional()
+      .meta({
+        description:
+          'As frases prontas que quem cadastrou a pergunta escolheu, na ordem, para a pessoa tocar e pôr na caixa ' +
+          'do motivo, onde dá para mudá-las. Vazia: sem sugestões. A API sempre a manda.',
+        example: ['Esperei muito tempo', 'Faltou informação'],
+      }),
   })
-  .meta({ id: 'MotivoDaPergunta', description: 'Quando a pesquisa pergunta o motivo da nota.' })
+  .meta({
+    id: 'MotivoDaPergunta',
+    description: 'Quando a pesquisa pergunta o motivo da nota, e as frases prontas para responder.',
+  })
 
 export const perguntaPublicaSchema = z
   .object({
@@ -74,7 +86,8 @@ export const perguntaPublicaSchema = z
       description: 'As opções da múltipla escolha, na ordem em que aparecem; `null` nos outros tipos.',
     }),
     motivo: motivoDaPerguntaSchema.nullable().optional().meta({
-      description: 'Na escala de 1 a 5, até qual nota perguntar o motivo; `null` nos outros tipos.',
+      description:
+        'Na escala de 1 a 5, até qual nota perguntar o motivo e as sugestões dele; `null` nos outros tipos.',
     }),
   })
   .meta({ id: 'PerguntaPublica', description: 'Pergunta ativa da pesquisa, como o paciente a vê.' })
@@ -94,6 +107,10 @@ const turnoDaPesquisaSchema = z.object({
 
 const npsTextoSchema = z.string().meta({ description: 'O texto da pergunta de 0 a 10.' })
 
+// Sem descrição própria: com o `.meta()`, o documento repetiria o objeto inteiro no lugar da referência ao
+// `SugestoesDoComentario`, e o front perderia o tipo com nome. A descrição do componente explica o campo.
+const sugestoesDoComentarioDoSetorSchema = sugestoesDoComentarioSchema.optional()
+
 const textoLimiteCaracteresSchema = z
   .number()
   .int()
@@ -101,7 +118,11 @@ const textoLimiteCaracteresSchema = z
 
 export const pesquisaPublicaSchema = z
   .object({
-    setor: z.object({ nome: z.string(), slug: z.string() }),
+    setor: z.object({
+      nome: z.string(),
+      slug: z.string(),
+      sugestoesDoComentario: sugestoesDoComentarioDoSetorSchema,
+    }),
     perguntas: z.array(perguntaPublicaSchema).meta({ description: 'Só as ativas, na ordem da pesquisa.' }),
     turnos: z
       .array(turnoDaPesquisaSchema)
@@ -140,6 +161,7 @@ export const setorDaPesquisaSchema = z
     perguntas: z
       .array(perguntaPublicaSchema)
       .meta({ description: 'Só as ativas, na ordem da pesquisa do setor. Pode ser vazia.' }),
+    sugestoesDoComentario: sugestoesDoComentarioDoSetorSchema,
   })
   .meta({
     id: 'SetorDaPesquisa',

@@ -8,13 +8,18 @@ import {
   alterarStatusDaPergunta,
   criarPergunta,
   editarPergunta,
+  EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO,
+  lerSugestoesDoComentario,
   listarPerguntas,
   MENSAGEM_LISTA_INCOMPLETA,
   MENSAGEM_PERGUNTA_NAO_ENCONTRADA,
   MENSAGEM_TIPO_TRAVADO,
   MENSAGENS_DAS_OPCOES,
+  MENSAGENS_DAS_SUGESTOES,
   ordenarPerguntas,
   perguntaSchema,
+  sugestoesDoComentarioSchema,
+  trocarSugestoesDoComentario,
   type Pergunta,
 } from './perguntas.schemas'
 
@@ -27,6 +32,7 @@ const RECEPCAO: Pergunta = {
   texto: 'Como foi o atendimento na recepção?',
   tipo: 'ESCALA_1_5',
   opcoes: null,
+  sugestoes: ['Esperei muito tempo', 'Faltou informação'],
   ordem: 1,
   ativa: true,
   temRespostas: true,
@@ -39,6 +45,7 @@ const ORIENTACOES: Pergunta = {
   texto: 'Você recebeu as orientações sobre o exame?',
   tipo: 'MULTIPLA_ESCOLHA',
   opcoes: ['Sim, e entendi tudo', 'Sim, mas fiquei com dúvidas', 'Não'],
+  sugestoes: [],
   ordem: 2,
   ativa: true,
   temRespostas: false,
@@ -54,6 +61,7 @@ const PERGUNTAS_DE_EXEMPLO: Pergunta[] = [
     texto: 'O tempo de espera foi informado?',
     tipo: 'SIM_NAO',
     opcoes: null,
+    sugestoes: [],
     ordem: 3,
     ativa: false,
     temRespostas: true,
@@ -85,7 +93,8 @@ const PERGUNTA_INVALIDA: ErroDaRota = {
   codigo: 'VALIDACAO',
   quando:
     'texto fora de 5 a 140 caracteres (em `texto`), categoria inexistente ou desativada (em `categoriaId`), ' +
-    'tipo desconhecido (em `tipo`) ou opções erradas para o tipo (em `opcoes`).',
+    'tipo desconhecido (em `tipo`), opções erradas para o tipo (em `opcoes`) ou sugestões erradas para o tipo ' +
+    '(em `sugestoes`).',
   detalhes: [{ campo: 'opcoes', mensagem: MENSAGENS_DAS_OPCOES.repetida }],
 }
 
@@ -151,9 +160,10 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
     method: 'patch',
     path: '/api/v1/perguntas/{id}',
     tags: TAGS,
-    summary: 'Edita o texto, a categoria, o tipo e as opções',
+    summary: 'Edita o texto, a categoria, o tipo, as opções e as sugestões',
     description:
-      'Recebe a pergunta inteira, como na criação; a ordem e a situação não mudam. As respostas antigas ' +
+      'Recebe a pergunta inteira, como na criação; a ordem e a situação não mudam. Sem o campo `sugestoes`, ' +
+      'ficam as que a pergunta já tem (e nenhuma, se ela deixar de ser de 1 a 5). As respostas antigas ' +
       'guardam o texto que o paciente leu. Uma pergunta que já tem respostas não muda de tipo. A edição vai ' +
       'para a auditoria, com o antes e o depois.',
     security: EXIGE_LOGIN,
@@ -171,6 +181,55 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
         quando: 'a pergunta já tem respostas e o tipo mudou.',
         mensagem: MENSAGEM_TIPO_TRAVADO,
       },
+    ],
+  })
+
+  documentarRota(registry, {
+    method: 'get',
+    path: '/api/v1/setores/{setorId}/sugestoes-do-comentario',
+    tags: TAGS,
+    summary: 'Sugestões do comentário no fim da pesquisa do setor',
+    description:
+      'As frases prontas que a pesquisa do setor oferece no comentário depois da nota de 0 a 10, uma lista para ' +
+      'cada tipo de comentário. O setor que nunca as escolheu vem com as quatro listas vazias. O Gestor só lê as ' +
+      'dos seus setores.',
+    security: EXIGE_LOGIN,
+    requisicao: lerSugestoesDoComentario,
+    respostas: {
+      200: respostaJson('As sugestões do comentário do setor.', envelope(sugestoesDoComentarioSchema), {
+        data: EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO,
+      }),
+    },
+    erros: ['NAO_AUTENTICADO', SEM_PERMISSAO, SETOR_INEXISTENTE],
+  })
+
+  documentarRota(registry, {
+    method: 'put',
+    path: '/api/v1/setores/{setorId}/sugestoes-do-comentario',
+    tags: TAGS,
+    summary: 'Troca as sugestões do comentário no fim da pesquisa do setor',
+    description:
+      'Recebe as quatro listas, que substituem as do setor inteiras: a lista vazia tira as sugestões daquele ' +
+      'tipo. A frase escolhida na pesquisa vai para a caixa de texto, e o comentário continua texto livre. A ' +
+      'troca vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.',
+    security: EXIGE_LOGIN,
+    requisicao: trocarSugestoesDoComentario,
+    respostas: {
+      200: respostaJson('Sugestões gravadas, como ficaram.', envelope(sugestoesDoComentarioSchema), {
+        data: EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO,
+      }),
+    },
+    erros: [
+      {
+        codigo: 'VALIDACAO',
+        quando:
+          'uma lista faltando, com mais de 5 frases, com uma frase vazia, com mais de 80 caracteres ou repetida ' +
+          '(no tipo do comentário: `ELOGIO`, `RECLAMACAO`, `SUGESTAO` ou `OUTRO`).',
+        detalhes: [{ campo: 'RECLAMACAO', mensagem: MENSAGENS_DAS_SUGESTOES.repetida }],
+      },
+      'NAO_AUTENTICADO',
+      SEM_PERMISSAO,
+      SETOR_INEXISTENTE,
     ],
   })
 

@@ -5,6 +5,7 @@ import { AppError, type DetalheErro } from '../../shared/errors/app-error'
 import { classificarNota } from '../../shared/rules/classificar-nota'
 import { porNome } from '../../shared/rules/ordem-alfabetica'
 import { digitosDoTelefone, finalDoTelefone } from '../../shared/rules/telefone'
+import { sugestoesDoComentarioGravadas } from '../perguntas/perguntas.schemas'
 import { cifrar } from '../../shared/security/crypto'
 import { gerarTokenOpaco, hashDoToken } from '../../shared/security/tokens'
 import {
@@ -56,11 +57,11 @@ function criada(
 }
 
 /**
- * A pergunta como o paciente a vê: as opções só na múltipla escolha, e até qual nota perguntar o motivo só na
- * escala de 1 a 5.
+ * A pergunta como o paciente a vê: as opções só na múltipla escolha, e até qual nota perguntar o motivo, com as
+ * sugestões dele, só na escala de 1 a 5.
  */
 function perguntaPublica(
-  { id, texto, tipo, opcoes }: PerguntaDaPesquisa,
+  { id, texto, tipo, opcoes, sugestoes }: PerguntaDaPesquisa,
   { escala_motivo_ate_nota: ateNota }: Configuracoes,
 ): PerguntaPublica {
   return {
@@ -68,7 +69,7 @@ function perguntaPublica(
     texto,
     tipo,
     opcoes: tipo === TIPO_COM_OPCOES ? opcoes : null,
-    motivo: tipo === TIPO_ESCALA ? { ateNota } : null,
+    motivo: tipo === TIPO_ESCALA ? { ateNota, sugestoes } : null,
   }
 }
 
@@ -239,7 +240,10 @@ async function reenviadasGerais(
 }
 
 export const pesquisaService = {
-  /** A pesquisa do setor: perguntas ativas na ordem, turnos, texto do NPS e tempos do totem. */
+  /**
+   * A pesquisa do setor: perguntas ativas na ordem, com as sugestões do motivo, as sugestões do comentário,
+   * turnos, texto do NPS e tempos do totem.
+   */
   async abrir(slug: string): Promise<PesquisaPublica> {
     const setor = await setorAtivo(slug)
     const [perguntas, turnos, configuracoes] = await Promise.all([
@@ -248,7 +252,11 @@ export const pesquisaService = {
       pesquisaRepository.lerConfiguracoes(),
     ])
     return {
-      setor: { nome: setor.nome, slug: setor.slug },
+      setor: {
+        nome: setor.nome,
+        slug: setor.slug,
+        sugestoesDoComentario: sugestoesDoComentarioGravadas(setor.sugestoesDoComentario),
+      },
       perguntas: perguntas.map((pergunta) => perguntaPublica(pergunta, configuracoes)),
       turnos,
       npsTexto: configuracoes.nps_texto,
@@ -262,7 +270,8 @@ export const pesquisaService = {
 
   /**
    * A pesquisa geral (`/avaliar`): os setores ativos em ordem alfabética, cada um com as perguntas ativas na
-   * ordem, e os turnos e o texto do NPS, para a pessoa escolher os setores por onde passou.
+   * ordem e as sugestões do comentário, e os turnos e o texto do NPS, para a pessoa escolher os setores por onde
+   * passou.
    */
   async abrirGeral(): Promise<PesquisaGeral> {
     const [setores, turnos, configuracoes] = await Promise.all([
@@ -271,11 +280,12 @@ export const pesquisaService = {
       pesquisaRepository.lerConfiguracoes(),
     ])
     return {
-      setores: setores.sort(porNome).map(({ nome, slug, descricao, perguntas }) => ({
+      setores: setores.sort(porNome).map(({ nome, slug, descricao, perguntas, sugestoesDoComentario }) => ({
         nome,
         slug,
         descricao,
         perguntas: perguntas.map((pergunta) => perguntaPublica(pergunta, configuracoes)),
+        sugestoesDoComentario: sugestoesDoComentarioGravadas(sugestoesDoComentario),
       })),
       turnos,
       npsTexto: configuracoes.nps_texto,
