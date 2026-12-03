@@ -24,6 +24,7 @@ export const authRepository = {
         senhaHash: true,
         ativo: true,
         perfil: true,
+        trocarSenha: true,
         setores: { select: { setorId: true }, orderBy: { setorId: 'asc' } },
       },
     })
@@ -87,7 +88,7 @@ export const authRepository = {
         usuarioId: true,
         expiraEm: true,
         revogadoEm: true,
-        usuario: { select: { ativo: true } },
+        usuario: { select: { ativo: true, trocarSenha: true } },
       },
     })
   },
@@ -121,9 +122,14 @@ export const authRepository = {
 
   /**
    * Troca de senha, tudo ou nada: grava o hash novo, desliga a obrigação de trocar, revoga todas as sessões,
-   * abre a sessão nova de quem trocou e registra na auditoria.
+   * abre a sessão nova de quem trocou e registra na auditoria, dizendo se a troca veio sem a senha atual.
    */
-  async trocarSenha(senhaHash: string, refresh: NovoRefresh, autor: Autor): Promise<void> {
+  async trocarSenha(
+    senhaHash: string,
+    refresh: NovoRefresh,
+    autor: Autor,
+    dados: { semSenhaAtual: boolean },
+  ): Promise<void> {
     const { usuarioId } = refresh
     await prisma.$transaction([
       prisma.usuario.update({ where: { id: usuarioId }, data: { senhaHash, trocarSenha: false } }),
@@ -137,6 +143,7 @@ export const authRepository = {
           acao: 'troca_de_senha',
           entidade: ENTIDADE_USUARIO,
           entidadeId: usuarioId,
+          dados,
           setores: [],
         }),
       }),

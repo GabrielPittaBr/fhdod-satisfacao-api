@@ -17,7 +17,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "refresh_token",
-        "description": "Refresh token de 7 dias, gravado pelo login num cookie HttpOnly, Secure e SameSite=Strict, que o navegador envia só às rotas de `/api/v1/auth`. Cada uso troca o token por um novo."
+        "description": "Refresh token de 7 dias, gravado pelo login num cookie HttpOnly, Secure e SameSite=Strict, que o navegador envia só às rotas de `/api/v1/auth`. Cada uso troca o token por um novo. Com a senha provisória, vale 30 minutos, e a troca não estica o prazo."
       },
       "tokenComplemento": {
         "type": "apiKey",
@@ -2193,7 +2193,7 @@
           "Autenticação"
         ],
         "summary": "Entra com e-mail e senha",
-        "description": "Devolve o token de acesso no corpo e grava o refresh no cookie. Cada login com sucesso vai para a auditoria. Depois de 5 tentativas erradas em 15 minutos para o mesmo IP e e-mail, a próxima recebe 429, mesmo com a senha certa, até a janela acabar; o `Retry-After` diz quantos segundos faltam.",
+        "description": "Devolve o token de acesso no corpo e grava o refresh no cookie; com a senha provisória, a sessão dura 30 minutos, só para criar a senha. Cada login com sucesso vai para a auditoria. Depois de 5 tentativas erradas em 15 minutos para o mesmo IP e e-mail, a próxima recebe 429, mesmo com a senha certa, até a janela acabar; o `Retry-After` diz quantos segundos faltam.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2579,7 +2579,7 @@
           "Autenticação"
         ],
         "summary": "Troca a própria senha",
-        "description": "Obrigatória no primeiro acesso, com a senha provisória. Encerra as outras sessões e grava um refresh novo no cookie, para quem trocou continuar logado. Senha atual errada volta em `senhaAtual`, e senha nova fora da regra, em `novaSenha`.",
+        "description": "Obrigatória no primeiro acesso, com a senha provisória. Enquanto a conta está com a senha provisória (`trocarSenha: true`), o `senhaAtual` pode faltar: a pessoa acabou de digitá-la no login, e a sessão aberta com ela dura 30 minutos, sem a renovação esticar o prazo. Nas outras contas, o `senhaAtual` é obrigatório. Encerra as outras sessões e grava um refresh novo, de duração normal, no cookie, para quem trocou continuar logado. Senha atual errada ou faltando volta em `senhaAtual`, e senha nova fora da regra ou igual à gravada, em `novaSenha`.",
         "security": [
           {
             "tokenAcesso": []
@@ -2595,16 +2595,15 @@
                   "senhaAtual": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "A senha de agora; no primeiro acesso, a provisória."
+                    "description": "A senha de agora. Pode faltar só enquanto a conta está com a senha provisória (`trocarSenha: true` no `/auth/me`), no primeiro acesso ou depois de \"Redefinir senha\": a pessoa acabou de digitá-la no login. Se vier, é conferida. Nas outras contas é obrigatória."
                   },
                   "novaSenha": {
                     "type": "string",
                     "minLength": 10,
-                    "description": "Pelo menos 10 caracteres, com letras e números, e diferente da atual."
+                    "description": "Pelo menos 10 caracteres, com letras e números, e diferente da atual. A API a confere contra a senha gravada, também quando a senha atual não vem."
                   }
                 },
                 "required": [
-                  "senhaAtual",
                   "novaSenha"
                 ]
               }
@@ -2625,7 +2624,7 @@
             }
           },
           "400": {
-            "description": "`VALIDACAO`: senha atual errada (em `senhaAtual`) ou senha nova fora da regra ou igual à atual (em `novaSenha`).",
+            "description": "`VALIDACAO`: senha atual errada, ou faltando numa conta sem a senha provisória (em `senhaAtual`), ou senha nova fora da regra ou igual à atual ou à provisória (em `novaSenha`).",
             "content": {
               "application/json": {
                 "example": {

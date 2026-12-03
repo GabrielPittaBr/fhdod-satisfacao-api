@@ -12,6 +12,15 @@ export const CAMINHO_DO_COOKIE = '/api/v1/auth'
 
 export const MENSAGEM_LOGIN_INVALIDO = 'E-mail ou senha incorretos.'
 export const MENSAGEM_SENHA_ATUAL_ERRADA = 'A senha atual não confere.'
+export const MENSAGEM_SENHA_ATUAL_FALTANDO = 'Digite a senha atual'
+export const MENSAGEM_SENHA_IGUAL_A_ATUAL = 'A nova senha precisa ser diferente da atual.'
+export const MENSAGEM_SENHA_IGUAL_A_PROVISORIA = 'A nova senha precisa ser diferente da provisória.'
+
+/**
+ * A sessão aberta com a senha provisória dura 30 minutos, e a renovação não estica o prazo: ela só serve para
+ * criar a senha logo depois do login, que não pede a senha atual de novo.
+ */
+export const VALIDADE_DA_SESSAO_PROVISORIA_MS = 30 * 60 * 1000
 
 export const perfilSchema = z
   .enum(PERFIS, { error: 'Escolha um perfil' })
@@ -74,19 +83,27 @@ const trocarSenhaBody = z
   .object({
     senhaAtual: z
       .string()
-      .min(1, 'Digite a senha atual')
-      .meta({ description: 'A senha de agora; no primeiro acesso, a provisória.' }),
+      .min(1, MENSAGEM_SENHA_ATUAL_FALTANDO)
+      .optional()
+      .meta({
+        description:
+          'A senha de agora. Pode faltar só enquanto a conta está com a senha provisória (`trocarSenha: true` ' +
+          'no `/auth/me`), no primeiro acesso ou depois de "Redefinir senha": a pessoa acabou de digitá-la no ' +
+          'login. Se vier, é conferida. Nas outras contas é obrigatória.',
+      }),
     novaSenha: z
       .string()
       .min(SENHA_MINIMO, MENSAGEM_SENHA_FRACA)
       .refine(temLetrasENumeros, MENSAGEM_SENHA_FRACA)
       .meta({
-        description: `Pelo menos ${SENHA_MINIMO} caracteres, com letras e números, e diferente da atual.`,
+        description:
+          `Pelo menos ${SENHA_MINIMO} caracteres, com letras e números, e diferente da atual. A API a confere ` +
+          'contra a senha gravada, também quando a senha atual não vem.',
       }),
   })
   .refine(({ senhaAtual, novaSenha }) => novaSenha !== senhaAtual, {
     path: ['novaSenha'],
-    message: 'A nova senha precisa ser diferente da atual.',
+    message: MENSAGEM_SENHA_IGUAL_A_ATUAL,
   })
 
 export const trocarSenha = { body: trocarSenhaBody }
