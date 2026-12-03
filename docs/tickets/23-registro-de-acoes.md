@@ -37,26 +37,26 @@ Na prática, o gestor do Raio-X vê, da equipe do Raio-X, os logins, as trocas d
 
 **Bloqueado por:** Nenhum — pode começar já.
 
-**Status:** in-progress
+**Status:** done
 
 **Critérios de aceite:**
 
-- [ ] `auditoria:ver` passa a valer para o Super Admin e o Gestor (`src/shared/constants/permissoes.ts` e o teste do mapa). Na tabela "Perfis e permissões" do plano, a coluna do Gestor diz "✓ das pessoas dos seus setores".
-- [ ] Migration: `auditoria` ganha `setores_da_acao` e `setores_do_autor` (`int[]`, não nulos, vazios por padrão), com índices para a consulta por data e pelos setores. As linhas que já existem ganham os setores da ação pelo que já guardam em `dados` (o `setorId` das perguntas, dos pedidos de retorno e das exportações com setor) e os setores atuais do autor. A aproximação fica explicada no registro da entrega.
-- [ ] `linhaDeAuditoria` (`src/database/auditoria.ts`) recebe os setores do autor (os `setorIds` de `req.usuario`, vazios para quem enxerga todos os setores) e os setores da ação, e todas as chamadas de hoje passam a mandá-los, pela tabela acima.
-- [ ] As ações novas da tabela vão para a auditoria na mesma transação da mudança, como as de hoje. As edições guardam o antes e o depois. A edição de usuário passa a gravar também a troca de nome (hoje só a de perfil vai para o registro).
-- [ ] `GET /auditoria` (`auditoria:ver`), da ação mais recente para a mais antiga (`criado_em` e `id`), com `pagina` e `porPagina` (`paginacaoSchema`) e os filtros:
+- [x] `auditoria:ver` passa a valer para o Super Admin e o Gestor (`src/shared/constants/permissoes.ts` e o teste do mapa). Na tabela "Perfis e permissões" do plano, a coluna do Gestor diz "✓ das pessoas dos seus setores".
+- [x] Migration: `auditoria` ganha `setores_da_acao` e `setores_do_autor` (`int[]`, não nulos, vazios por padrão), com índices para a consulta por data e pelos setores. As linhas que já existem ganham os setores da ação pelo que já guardam em `dados` (o `setorId` das perguntas, dos pedidos de retorno e das exportações com setor) e os setores atuais do autor. A aproximação fica explicada no registro da entrega.
+- [x] `linhaDeAuditoria` (`src/database/auditoria.ts`) recebe os setores do autor (os `setorIds` de `req.usuario`, vazios para quem enxerga todos os setores) e os setores da ação, e todas as chamadas de hoje passam a mandá-los, pela tabela acima.
+- [x] As ações novas da tabela vão para a auditoria na mesma transação da mudança, como as de hoje. As edições guardam o antes e o depois. A edição de usuário passa a gravar também a troca de nome (hoje só a de perfil vai para o registro).
+- [x] `GET /auditoria` (`auditoria:ver`), da ação mais recente para a mais antiga (`criado_em` e `id`), com `pagina` e `porPagina` (`paginacaoSchema`) e os filtros:
   - `inicio` e `fim`, dias no horário de Brasília, como no dashboard;
   - `usuarioId`, quem fez;
   - `acao`, uma das ações da tabela (enum no contrato);
   - `setorId`, as ações que envolvem o setor, com o `setorScope('setorId', 'query')`: fora dos setores do gestor, 403.
-- [ ] Cada linha traz `id`, `criadoEm`, `acao`, `autor` (`id`, `nome` e `perfil`), o alvo (o tipo, o ID e um nome para ler: o texto da pergunta, o nome do setor, da pessoa ou da tela), os `setores` (ID e nome) e as `mudancas`, só dos campos que mudaram (`campo`, `antes` e `depois`). Nada de ID cru: a API resolve os nomes de setores, categorias, perguntas e pessoas. Os códigos do contrato (perfil, tipo de pergunta, canal) continuam códigos, que o front traduz pelo `rotulos.ts` dele. As exportações trazem os filtros usados e se o arquivo levou telefones.
-- [ ] O `ip` vem só para o Super Admin. Para o Gestor, o campo não vem.
-- [ ] `GET /auditoria/pessoas` (`auditoria:ver`): quem aparece nas ações que a pessoa pode ver (ID e nome), em ordem alfabética, para o filtro "Quem fez". O Gestor não tem acesso a `/usuarios`, por isso a lista sai daqui.
-- [ ] Gestor sem setor recebe a lista vazia, não 403.
-- [ ] Nenhuma rota edita ou apaga uma linha da auditoria, e ler o registro não grava linha nova. O `dados` continua sem senha, token, telefone ou texto escrito pelo paciente.
-- [ ] O plano registra a consulta da auditoria: as duas rotas na tabela de endpoints (fora da fase 2), a regra de quem vê o quê e as duas colunas no modelo de dados.
-- [ ] Testes de integração:
+- [x] Cada linha traz `id`, `criadoEm`, `acao`, `autor` (`id`, `nome` e `perfil`), o alvo (o tipo, o ID e um nome para ler: o texto da pergunta, o nome do setor, da pessoa ou da tela), os `setores` (ID e nome) e as `mudancas`, só dos campos que mudaram (`campo`, `antes` e `depois`). Nada de ID cru: a API resolve os nomes de setores, categorias, perguntas e pessoas. Os códigos do contrato (perfil, tipo de pergunta, canal) continuam códigos, que o front traduz pelo `rotulos.ts` dele. As exportações trazem os filtros usados e se o arquivo levou telefones.
+- [x] O `ip` vem só para o Super Admin. Para o Gestor, o campo não vem.
+- [x] `GET /auditoria/pessoas` (`auditoria:ver`): quem aparece nas ações que a pessoa pode ver (ID e nome), em ordem alfabética, para o filtro "Quem fez". O Gestor não tem acesso a `/usuarios`, por isso a lista sai daqui.
+- [x] Gestor sem setor recebe a lista vazia, não 403.
+- [x] Nenhuma rota edita ou apaga uma linha da auditoria, e ler o registro não grava linha nova. O `dados` continua sem senha, token, telefone ou texto escrito pelo paciente.
+- [x] O plano registra a consulta da auditoria: as duas rotas na tabela de endpoints (fora da fase 2), a regra de quem vê o quê e as duas colunas no modelo de dados.
+- [x] Testes de integração:
   - o Super Admin vê tudo, com o IP;
   - o gestor vê as ações da equipe nos seus setores e as sem setor, mas não vê a mesma pessoa agindo noutro setor, nem as ações do Super Admin e da Ouvidoria;
   - o gestor nunca recebe o IP;
@@ -64,7 +64,7 @@ Na prática, o gestor do Raio-X vê, da equipe do Raio-X, os logins, as trocas d
   - `setorId` fora dos setores do gestor dá 403, e a Ouvidoria e o Visualizador recebem 403;
   - os filtros, a paginação e a ordem;
   - cada ação nova grava a sua linha, e a linha não fica quando a mudança falha.
-- [ ] `openapi.json` regenerado e registro da entrega.
+- [x] `openapi.json` regenerado e registro da entrega.
 
 **Fora deste ticket:**
 
