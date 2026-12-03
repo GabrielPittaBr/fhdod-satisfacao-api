@@ -23,6 +23,7 @@ export interface RespostaDoBanco {
   classificacao: Classificacao
   enviadoEm: Date
   temComentario: boolean
+  temMotivo: boolean
   pediuRetorno: boolean
 }
 
@@ -63,7 +64,9 @@ const COLUNAS_DO_RESUMO = Prisma.sql`
   r.id, r.setor_id AS "setorId", s.nome AS setor, r.canal::text AS canal,
   to_char(r.data_atendimento, 'YYYY-MM-DD') AS "dataAtendimento", t.nome AS turno, r.nps::int AS nps,
   r.classificacao::text AS classificacao, r.enviado_em AS "enviadoEm",
-  (co.id IS NOT NULL) AS "temComentario", (cr.id IS NOT NULL) AS "pediuRetorno"`
+  (co.id IS NOT NULL) AS "temComentario",
+  EXISTS (SELECT 1 FROM resposta_itens ri WHERE ri.resposta_id = r.id AND ri.motivo IS NOT NULL) AS "temMotivo",
+  (cr.id IS NOT NULL) AS "pediuRetorno"`
 
 /** `IS NOT NULL` para `true` e `IS NULL` para `false`: a resposta tem a parte, ou não tem. */
 function temAParte(coluna: Prisma.Sql, tem: boolean): Prisma.Sql {
@@ -92,6 +95,7 @@ const PARTES_DO_DETALHE = {
       tipo: true,
       valorNumero: true,
       valorTexto: true,
+      motivo: true,
       categoria: { select: { nome: true } },
     },
     // A pesquisa grava os itens na ordem em que o front os mostrou: o ID guarda a ordem que o paciente viu,

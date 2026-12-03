@@ -3,6 +3,7 @@ import request from 'supertest'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
+import { MENSAGENS_DOS_ITENS } from '../../src/modules/pesquisa/pesquisa.schemas'
 import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
 import { decifrar } from '../../src/shared/security/crypto'
 import { hashDoToken } from '../../src/shared/security/tokens'
@@ -136,8 +137,14 @@ describe('GET /publico/pesquisa', () => {
             slug: 'enfermaria',
             descricao: 'Quartos',
             perguntas: [
-              { id: primeira.id, texto: primeira.texto, tipo: 'SIM_NAO', opcoes: null },
-              { id: segunda.id, texto: segunda.texto, tipo: 'ESCALA_1_5', opcoes: null },
+              { id: primeira.id, texto: primeira.texto, tipo: 'SIM_NAO', opcoes: null, motivo: null },
+              {
+                id: segunda.id,
+                texto: segunda.texto,
+                tipo: 'ESCALA_1_5',
+                opcoes: null,
+                motivo: { ateNota: CONFIGURACOES_PADRAO.escala_motivo_ate_nota },
+              },
             ],
           },
           {
@@ -145,7 +152,13 @@ describe('GET /publico/pesquisa', () => {
             slug: 'etica',
             descricao: 'Comissão de ética',
             perguntas: [
-              { id: multipla.id, texto: multipla.texto, tipo: 'MULTIPLA_ESCOLHA', opcoes: ['Sim', 'Não'] },
+              {
+                id: multipla.id,
+                texto: multipla.texto,
+                tipo: 'MULTIPLA_ESCOLHA',
+                opcoes: ['Sim', 'Não'],
+                motivo: null,
+              },
             ],
           },
           { nome: 'Farmácia', slug: farmacia.slug, descricao: null, perguntas: [] },
@@ -311,6 +324,45 @@ describe('POST /publico/respostas', () => {
       { campo: 'setores.1.itens.1', mensagem: 'Esta pergunta não faz parte da pesquisa' },
     ])
     expect(await prisma.resposta.count()).toBe(0)
+  })
+
+  it('o motivo da nota ruim vai no item de cada setor, e o motivo errado dá 400 no caminho do setor', async () => {
+    const { pronto, raioX, turno, categoria } = await cenario()
+    const doPronto = await criarPergunta({ setorId: pronto.id, categoriaId: categoria.id })
+    const doRaioX = await criarPergunta({ setorId: raioX.id, categoriaId: categoria.id })
+    const setores = (motivoDoRaioX: string) => [
+      {
+        slug: 'pronto-atendimento',
+        itens: [{ perguntaId: doPronto.id, valorNumero: 1, motivo: 'Fui mal atendido.' }],
+      },
+      { slug: 'raio-x', itens: [{ perguntaId: doRaioX.id, valorNumero: 4, motivo: motivoDoRaioX }] },
+    ]
+
+    const recusada = await enviarGeral(envioGeral(turno.id, setores('Demorou.')))
+    expect(recusada.status).toBe(400)
+    expect(erroDe(recusada).detalhes).toEqual([
+      {
+        campo: 'setores.1.itens.0.motivo',
+        mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(CONFIGURACOES_PADRAO.escala_motivo_ate_nota),
+      },
+    ])
+    expect(await prisma.resposta.count()).toBe(0)
+
+    const gravada = await enviarGeral(
+      envioGeral(turno.id, [
+        setores('')[0]!,
+        { slug: 'raio-x', itens: [{ perguntaId: doRaioX.id, valorNumero: 4 }] },
+      ]),
+    )
+    expect(gravada.status).toBe(201)
+    const motivos = await prisma.respostaItem.findMany({
+      orderBy: { perguntaId: 'asc' },
+      select: { perguntaId: true, motivo: true },
+    })
+    expect(motivos).toEqual([
+      { perguntaId: doPronto.id, motivo: 'Fui mal atendido.' },
+      { perguntaId: doRaioX.id, motivo: null },
+    ])
   })
 
   it('setor inexistente ou desativado: 400 no setor da posição, sem gravar os outros', async () => {

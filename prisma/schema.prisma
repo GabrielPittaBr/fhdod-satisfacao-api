@@ -242,6 +242,8 @@ model RespostaItem {
   tipo          TipoPergunta
   valorNumero   Int?         @map("valor_numero") @db.SmallInt
   valorTexto    String?      @map("valor_texto")
+  /// O que não foi bom, na nota de 1 a 5 até o `escala_motivo_ate_nota`: texto do paciente, opcional.
+  motivo        String?
 
   resposta  Resposta  @relation(fields: [respostaId], references: [id], onDelete: Cascade)
   pergunta  Pergunta  @relation(fields: [perguntaId], references: [id])

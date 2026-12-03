@@ -49,6 +49,8 @@ export interface ItemExportado {
   tipo: TipoPergunta
   valorNumero: number | null
   valorTexto: string | null
+  /** O motivo da nota ruim de 1 a 5, quando o paciente contou. */
+  motivo: string | null
 }
 
 /** Um comentário na aba Comentários. */
@@ -113,7 +115,7 @@ export const exportacaoRepository = {
       SELECT i.resposta_id AS "respostaId", s.nome AS setor,
              to_char(r.data_atendimento, 'YYYY-MM-DD') AS "dataAtendimento", i.pergunta_texto AS pergunta,
              c.nome AS categoria, i.tipo::text AS tipo, i.valor_numero::int AS "valorNumero",
-             i.valor_texto AS "valorTexto"
+             i.valor_texto AS "valorTexto", i.motivo
       FROM resposta_itens i
       JOIN respostas r ON r.id = i.resposta_id
       JOIN setores s ON s.id = r.setor_id

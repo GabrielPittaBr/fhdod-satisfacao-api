@@ -846,6 +846,11 @@
           "valorTexto": {
             "type": "string",
             "description": "No sim ou não, `SIM` ou `NAO`; na múltipla escolha, uma das opções, como veio na pesquisa; no texto livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem)."
+          },
+          "motivo": {
+            "type": "string",
+            "description": "Só na escala de 1 a 5, com a nota até o `motivo.ateNota` da pergunta: o que não foi bom, não vazio e dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular.",
+            "example": "Esperei muito para ser chamado."
           }
         },
         "required": [
@@ -937,6 +942,13 @@
               null
             ],
             "description": "A da nota de 1 a 5, com os limites da escala das configurações (no padrão, 1 é baixíssima e 2 e 3 são baixas); `null` nos outros tipos."
+          },
+          "motivo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "O que não foi bom, na nota de 1 a 5 até o limite do motivo, escrito pelo paciente; `null` quando ele pulou ou nos outros tipos. A API sempre o manda."
           }
         },
         "required": [
@@ -1204,6 +1216,23 @@
               "type": "string"
             },
             "description": "As opções da múltipla escolha, na ordem em que aparecem; `null` nos outros tipos."
+          },
+          "motivo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "ateNota": {
+                "type": "integer",
+                "description": "Até esta nota (incluída), a pesquisa pergunta o motivo, numa caixa de texto que dá para pular. Vem da configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim.",
+                "example": 2
+              }
+            },
+            "required": [
+              "ateNota"
+            ],
+            "description": "Na escala de 1 a 5, até qual nota perguntar o motivo; `null` nos outros tipos."
           }
         },
         "required": [
@@ -1555,6 +1584,10 @@
             "type": "boolean",
             "description": "O paciente deixou um comentário."
           },
+          "temMotivo": {
+            "type": "boolean",
+            "description": "O paciente contou o motivo de pelo menos uma nota ruim de 1 a 5. A API sempre o manda; é opcional no contrato só para não quebrar quem já usava a lista."
+          },
           "pediuRetorno": {
             "type": "boolean",
             "description": "O paciente deixou o telefone para o hospital ligar."
@@ -1671,6 +1704,10 @@
           "temComentario": {
             "type": "boolean",
             "description": "O paciente deixou um comentário."
+          },
+          "temMotivo": {
+            "type": "boolean",
+            "description": "O paciente contou o motivo de pelo menos uma nota ruim de 1 a 5. A API sempre o manda; é opcional no contrato só para não quebrar quem já usava a lista."
           },
           "pediuRetorno": {
             "type": "boolean",
@@ -7005,6 +7042,7 @@
                       "classificacao": "BAIXA",
                       "enviadoEm": "2026-11-10T14:22:00.000Z",
                       "temComentario": true,
+                      "temMotivo": true,
                       "pediuRetorno": true
                     },
                     {
@@ -7018,6 +7056,7 @@
                       "classificacao": "NORMAL",
                       "enviadoEm": "2026-11-10T12:05:00.000Z",
                       "temComentario": false,
+                      "temMotivo": false,
                       "pediuRetorno": false
                     }
                   ],
@@ -7170,6 +7209,7 @@
                     "classificacao": "BAIXA",
                     "enviadoEm": "2026-11-10T14:22:00.000Z",
                     "temComentario": true,
+                    "temMotivo": true,
                     "pediuRetorno": true,
                     "itens": [
                       {
@@ -7179,7 +7219,8 @@
                         "tipo": "ESCALA_1_5",
                         "valorNumero": 2,
                         "valorTexto": null,
-                        "classificacao": "BAIXA"
+                        "classificacao": "BAIXA",
+                        "motivo": "Ninguém me disse quanto tempo ia demorar."
                       },
                       {
                         "perguntaId": 13,
@@ -7188,7 +7229,8 @@
                         "tipo": "SIM_NAO",
                         "valorNumero": null,
                         "valorTexto": "NAO",
-                        "classificacao": null
+                        "classificacao": null,
+                        "motivo": null
                       }
                     ],
                     "comentario": {
