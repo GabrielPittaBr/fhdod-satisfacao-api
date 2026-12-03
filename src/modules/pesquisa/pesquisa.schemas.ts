@@ -22,6 +22,9 @@ export const MENSAGENS_DOS_ITENS = {
   simNao: 'Responda sim ou não',
   opcao: 'Escolha uma das opções',
   texto: (limite: number) => `Escreva a resposta, com até ${limite} caracteres`,
+  motivoForaDaNota: (ateNota: number) => `O motivo só vale para as notas de 1 a ${ateNota} dos rostinhos`,
+  motivoVazio: 'Escreva o motivo, ou deixe-o de fora',
+  motivoLongo: (limite: number) => `O motivo pode ter até ${limite} caracteres`,
 } as const
 
 /** As respostas aceitas numa pergunta de sim ou não. */
@@ -48,6 +51,20 @@ const slugParams = z.object({
 
 export const abrirPesquisa = { params: slugParams }
 
+export const motivoDaPerguntaSchema = z
+  .object({
+    ateNota: z
+      .number()
+      .int()
+      .meta({
+        description:
+          'Até esta nota (incluída), a pesquisa pergunta o motivo, numa caixa de texto que dá para pular. Vem da ' +
+          'configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim.',
+        example: 2,
+      }),
+  })
+  .meta({ id: 'MotivoDaPergunta', description: 'Quando a pesquisa pergunta o motivo da nota.' })
+
 export const perguntaPublicaSchema = z
   .object({
     id: z.number().int(),
@@ -55,6 +72,9 @@ export const perguntaPublicaSchema = z
     tipo: tipoPerguntaSchema,
     opcoes: z.array(z.string()).nullable().meta({
       description: 'As opções da múltipla escolha, na ordem em que aparecem; `null` nos outros tipos.',
+    }),
+    motivo: motivoDaPerguntaSchema.nullable().optional().meta({
+      description: 'Na escala de 1 a 5, até qual nota perguntar o motivo; `null` nos outros tipos.',
     }),
   })
   .meta({ id: 'PerguntaPublica', description: 'Pergunta ativa da pesquisa, como o paciente a vê.' })
@@ -160,6 +180,15 @@ const itemEnvioSchema = z
         description:
           'No sim ou não, `SIM` ou `NAO`; na múltipla escolha, uma das opções, como veio na pesquisa; no texto ' +
           'livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem).',
+      }),
+    motivo: z
+      .string()
+      .optional()
+      .meta({
+        description:
+          'Só na escala de 1 a 5, com a nota até o `motivo.ateNota` da pergunta: o que não foi bom, não vazio e ' +
+          'dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular.',
+        example: 'Esperei muito para ser chamado.',
       }),
   })
   .meta({ id: 'ItemEnvio', description: 'A resposta de uma pergunta. A pergunta pulada não vem.' })

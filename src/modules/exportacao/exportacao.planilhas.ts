@@ -256,6 +256,7 @@ const TABELA_DOS_ITENS: Tabela<ItemExportado> = {
     { titulo: 'Tipo da pergunta', largura: 18, valor: (item) => ROTULO_TIPO_PERGUNTA[item.tipo] },
     { titulo: 'Nota (1 a 5)', largura: 11, formato: FORMATOS.inteiro, valor: (item) => item.valorNumero },
     { titulo: 'Resposta', largura: 50, quebrarTexto: true, valor: textoDaResposta },
+    { titulo: 'Motivo', largura: 50, quebrarTexto: true, valor: (item) => item.motivo },
   ],
 }
 

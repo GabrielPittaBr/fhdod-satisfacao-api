@@ -38,6 +38,7 @@ function item(respostaId: number): ItemExportado {
     tipo: 'ESCALA_1_5',
     valorNumero: 4,
     valorTexto: null,
+    motivo: null,
   }
 }
 

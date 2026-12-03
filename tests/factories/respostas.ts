@@ -14,6 +14,8 @@ export interface DadosDaResposta {
   perguntaIds?: number[]
   /** A nota dos itens de escala de 1 a 5. Padrão: 4. */
   nota?: number
+  /** O motivo da nota, nos itens de escala de 1 a 5, sem conferir a nota. Padrão: nenhum. */
+  motivo?: string
   /** Padrão: `WEB`. */
   canal?: Canal
   /** O dia do atendimento, em `AAAA-MM-DD`. Padrão: 2026-11-20. */
@@ -55,6 +57,7 @@ export async function criarResposta({
   nps = 9,
   perguntaIds = [],
   nota = 4,
+  motivo,
   canal = 'WEB',
   dataAtendimento = '2026-11-20',
   enviadoEm,
@@ -83,6 +86,7 @@ export async function criarResposta({
           tipo,
           valorNumero: tipo === 'ESCALA_1_5' ? nota : null,
           valorTexto: tipo === 'ESCALA_1_5' ? null : tipo === 'SIM_NAO' ? 'SIM' : (opcoes[0] ?? 'Sim'),
+          motivo: tipo === 'ESCALA_1_5' ? (motivo ?? null) : null,
         })),
       },
     },

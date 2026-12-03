@@ -28,6 +28,7 @@ const RESPOSTAS: RespostaResumo[] = [
     classificacao: 'BAIXA',
     enviadoEm: '2026-11-10T14:22:00.000Z',
     temComentario: true,
+    temMotivo: true,
     pediuRetorno: true,
   },
   {
@@ -41,6 +42,7 @@ const RESPOSTAS: RespostaResumo[] = [
     classificacao: 'NORMAL',
     enviadoEm: '2026-11-10T12:05:00.000Z',
     temComentario: false,
+    temMotivo: false,
     pediuRetorno: false,
   },
 ]
@@ -56,6 +58,7 @@ const DETALHE: RespostaDetalhe = {
       valorNumero: 2,
       valorTexto: null,
       classificacao: 'BAIXA',
+      motivo: 'Ninguém me disse quanto tempo ia demorar.',
     },
     {
       perguntaId: 13,
@@ -65,6 +68,7 @@ const DETALHE: RespostaDetalhe = {
       valorNumero: null,
       valorTexto: 'NAO',
       classificacao: null,
+      motivo: null,
     },
   ],
   comentario: { tipo: 'RECLAMACAO', texto: 'Esperei mais de duas horas sem nenhuma informação.' },

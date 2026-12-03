@@ -16,3 +16,6 @@ export type TipoPergunta = (typeof TIPOS_DE_PERGUNTA)[number]
 
 /** O único tipo com opções. Nos outros, a API devolve `opcoes: null`, e o banco guarda a lista vazia. */
 export const TIPO_COM_OPCOES = 'MULTIPLA_ESCOLHA' satisfies TipoPergunta
+
+/** A escala de 1 a 5, a dos rostinhos: o único tipo com nota, classificação e motivo da nota ruim. */
+export const TIPO_ESCALA = 'ESCALA_1_5' satisfies TipoPergunta
