@@ -10,13 +10,13 @@ Setores, perguntas, categorias e usuários nunca são apagados, porque o histór
 
 **Bloqueado por:** Nenhum — pode começar já.
 
-**Status:** in-progress
+**Status:** done
 
 **Critérios de aceite:**
 
-- [ ] `DELETE /tv-telas/:id` (`tvwall:gerenciar`) apaga a tela, ativa ou desativada, e devolve 204. Tela inexistente dá 404, com a mensagem de hoje.
-- [ ] O link da tela excluída para na consulta seguinte da TV, com o mesmo 401 da tela desativada ("Esta tela não está ativa.").
-- [ ] A exclusão vai para a auditoria na mesma transação (`exclusao_de_tela_de_tv`). Como a linha da tela deixa de existir, `dados` guarda o nome, se ela estava ativa, quando foi criada e o último acesso. Se o ticket 23 já estiver na `develop`, a ação entra no enum da consulta, sem setor.
-- [ ] Testes de integração: exclusão de tela ativa e de tela desativada, 404, 403 sem `tvwall:gerenciar`, 401 para o token da tela excluída e a linha da auditoria.
-- [ ] O plano ganha a `DELETE /tv-telas/:id` na tabela de endpoints, e o modelo de dados (no plano e no comentário do `schema.prisma`) diz que a tela de TV é a exceção ao "nada é apagado de verdade".
-- [ ] `openapi.json` regenerado e registro da entrega.
+- [x] `DELETE /tv-telas/:id` (`tvwall:gerenciar`) apaga a tela, ativa ou desativada, e devolve 204. Tela inexistente dá 404, com a mensagem de hoje.
+- [x] O link da tela excluída para na consulta seguinte da TV, com o mesmo 401 da tela desativada ("Esta tela não está ativa.").
+- [x] A exclusão vai para a auditoria na mesma transação (`exclusao_de_tela_de_tv`). Como a linha da tela deixa de existir, `dados` guarda o nome, se ela estava ativa, quando foi criada e o último acesso. Se o ticket 23 já estiver na `develop`, a ação entra no enum da consulta, sem setor. *O ticket 23 já estava: a ação entrou no enum e no registro de ações, que mostra o nome da tela excluída.*
+- [x] Testes de integração: exclusão de tela ativa e de tela desativada, 404, 403 sem `tvwall:gerenciar`, 401 para o token da tela excluída e a linha da auditoria.
+- [x] O plano ganha a `DELETE /tv-telas/:id` na tabela de endpoints, e o modelo de dados (no plano e no comentário do `schema.prisma`) diz que a tela de TV é a exceção ao "nada é apagado de verdade".
+- [x] `openapi.json` regenerado e registro da entrega.
