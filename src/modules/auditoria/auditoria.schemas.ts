@@ -104,7 +104,8 @@ export const alvoSchema = z
       .meta({
         description:
           'Um nome para ler, como está hoje: o texto da pergunta, o nome do setor, da pessoa, da categoria, do ' +
-          'turno ou da tela. `null` na resposta, que não tem nome.',
+          'turno ou da tela. A tela de TV excluída fica com o nome que tinha ao ser excluída. `null` na resposta, ' +
+          'que não tem nome.',
       }),
   })
   .meta({ id: 'AlvoDaAcao', description: 'Sobre o que a ação foi.' })

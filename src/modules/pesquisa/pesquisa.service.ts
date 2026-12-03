@@ -1,5 +1,6 @@
 import { ehErroDoPrisma } from '../../database/erros'
-import { TIPO_COM_OPCOES } from '../../shared/constants/tipos-de-pergunta'
+import type { Configuracoes } from '../../shared/constants/configuracoes'
+import { TIPO_COM_OPCOES, TIPO_ESCALA } from '../../shared/constants/tipos-de-pergunta'
 import { AppError, type DetalheErro } from '../../shared/errors/app-error'
 import { classificarNota } from '../../shared/rules/classificar-nota'
 import { porNome } from '../../shared/rules/ordem-alfabetica'
@@ -54,9 +55,21 @@ function criada(
   return { id, classificacao, tokenComplemento: token, expiraEm: expiraEm.toISOString() }
 }
 
-/** A pergunta como o paciente a vê: as opções só na múltipla escolha. */
-function perguntaPublica({ id, texto, tipo, opcoes }: PerguntaDaPesquisa): PerguntaPublica {
-  return { id, texto, tipo, opcoes: tipo === TIPO_COM_OPCOES ? opcoes : null }
+/**
+ * A pergunta como o paciente a vê: as opções só na múltipla escolha, e até qual nota perguntar o motivo só na
+ * escala de 1 a 5.
+ */
+function perguntaPublica(
+  { id, texto, tipo, opcoes }: PerguntaDaPesquisa,
+  { escala_motivo_ate_nota: ateNota }: Configuracoes,
+): PerguntaPublica {
+  return {
+    id,
+    texto,
+    tipo,
+    opcoes: tipo === TIPO_COM_OPCOES ? opcoes : null,
+    motivo: tipo === TIPO_ESCALA ? { ateNota } : null,
+  }
 }
 
 type ItemEnviado = EnvioResposta['itens'][number]
@@ -98,10 +111,31 @@ function valorDoItem(
 }
 
 /**
- * Os itens a gravar, cada um com o texto, a categoria e o tipo da pergunta de agora, ou todos os problemas,
- * um por item, no caminho do corpo (`itens.0`, `itens.1.valorNumero`).
+ * O motivo do item, sem os espaços das pontas, ou o problema dele. Só a nota de 1 a 5 até o
+ * `escala_motivo_ate_nota` aceita motivo; o motivo que não veio fica nulo. O motivo não entra na classificação.
  */
-function conferirItens(itens: ItemEnviado[], perguntas: PerguntaDaPesquisa[], limiteDeTexto: number) {
+function motivoDoItem(
+  { tipo }: PerguntaDaPesquisa,
+  { valorNumero }: Pick<ItemGravado, 'valorNumero'>,
+  motivo: string | undefined,
+  { escala_motivo_ate_nota: ateNota, texto_limite_caracteres: limite }: Configuracoes,
+): { motivo: string | null } | { mensagem: string } {
+  if (motivo === undefined) return { motivo: null }
+  if (tipo !== TIPO_ESCALA || typeof valorNumero !== 'number' || valorNumero > ateNota) {
+    return { mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(ateNota) }
+  }
+  const texto = motivo.trim()
+  if (texto === '') return { mensagem: MENSAGENS_DOS_ITENS.motivoVazio }
+  if (texto.length > limite) return { mensagem: MENSAGENS_DOS_ITENS.motivoLongo(limite) }
+  return { motivo: texto }
+}
+
+/**
+ * Os itens a gravar, cada um com o texto, a categoria e o tipo da pergunta de agora, ou todos os problemas,
+ * um por item, no caminho do corpo (`itens.0`, `itens.1.valorNumero`, `itens.1.motivo`).
+ */
+function conferirItens(itens: ItemEnviado[], perguntas: PerguntaDaPesquisa[], configuracoes: Configuracoes) {
+  const limiteDeTexto = configuracoes.texto_limite_caracteres
   const ativas = new Map(perguntas.map((pergunta) => [pergunta.id, pergunta]))
   const vistas = new Set<number>()
   const gravaveis: ItemGravado[] = []
@@ -122,12 +156,18 @@ function conferirItens(itens: ItemEnviado[], perguntas: PerguntaDaPesquisa[], li
       detalhes.push({ campo: `itens.${indice}.${valor.campo}`, mensagem: valor.mensagem })
       continue
     }
+    const motivo = motivoDoItem(pergunta, valor, item.motivo, configuracoes)
+    if ('mensagem' in motivo) {
+      detalhes.push({ campo: `itens.${indice}.motivo`, mensagem: motivo.mensagem })
+      continue
+    }
     gravaveis.push({
       perguntaId: pergunta.id,
       categoriaId: pergunta.categoriaId,
       perguntaTexto: pergunta.texto,
       tipo: pergunta.tipo,
       ...valor,
+      ...motivo,
     })
   }
   return { gravaveis, detalhes }
@@ -209,7 +249,7 @@ export const pesquisaService = {
     ])
     return {
       setor: { nome: setor.nome, slug: setor.slug },
-      perguntas: perguntas.map(perguntaPublica),
+      perguntas: perguntas.map((pergunta) => perguntaPublica(pergunta, configuracoes)),
       turnos,
       npsTexto: configuracoes.nps_texto,
       textoLimiteCaracteres: configuracoes.texto_limite_caracteres,
@@ -235,7 +275,7 @@ export const pesquisaService = {
         nome,
         slug,
         descricao,
-        perguntas: perguntas.map(perguntaPublica),
+        perguntas: perguntas.map((pergunta) => perguntaPublica(pergunta, configuracoes)),
       })),
       turnos,
       npsTexto: configuracoes.nps_texto,
@@ -259,11 +299,7 @@ export const pesquisaService = {
       pesquisaRepository.turnoExiste(envio.turnoId),
       pesquisaRepository.lerConfiguracoes(),
     ])
-    const { gravaveis, detalhes } = conferirItens(
-      envio.itens,
-      perguntas,
-      configuracoes.texto_limite_caracteres,
-    )
+    const { gravaveis, detalhes } = conferirItens(envio.itens, perguntas, configuracoes)
     if (!turnoExiste) detalhes.unshift({ campo: 'turnoId', mensagem: MENSAGEM_TURNO })
     if (detalhes.length > 0) throw AppError.validacao(detalhes)
 
@@ -310,11 +346,7 @@ export const pesquisaService = {
     ])
     const detalhes: DetalheErro[] = turnoExiste ? [] : [{ campo: 'turnoId', mensagem: MENSAGEM_TURNO }]
     const avaliacoes = setores.map(({ slug, setorId, chaveIdempotencia, itens }, indice) => {
-      const conferidos = conferirItens(
-        itens,
-        perguntasPorSetor.get(setorId) ?? [],
-        configuracoes.texto_limite_caracteres,
-      )
+      const conferidos = conferirItens(itens, perguntasPorSetor.get(setorId) ?? [], configuracoes)
       for (const { campo, mensagem } of conferidos.detalhes) {
         detalhes.push({ campo: `setores.${indice}.${campo}`, mensagem })
       }

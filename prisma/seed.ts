@@ -13,7 +13,7 @@ const NOMES: Record<keyof ResultadoDoSeedBase, [singular: string, plural: string
   superAdmin: ['Super Admin', 'Super Admins'],
 }
 
-/** "Seed base concluído. Novos registros: 7 categorias, 3 turnos, 8 configurações e 1 Super Admin." */
+/** "Seed base concluído. Novos registros: 7 categorias, 3 turnos, 9 configurações e 1 Super Admin." */
 function descrever(criados: ResultadoDoSeedBase): string {
   const partes = (Object.keys(NOMES) as (keyof ResultadoDoSeedBase)[])
     .filter((tabela) => criados[tabela] > 0)

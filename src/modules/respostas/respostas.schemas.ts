@@ -60,6 +60,14 @@ const CAMPOS_DO_RESUMO = {
   classificacao: classificacaoSchema,
   enviadoEm: z.iso.datetime().meta({ description: 'O instante do envio da avaliação, em UTC.' }),
   temComentario: z.boolean().meta({ description: 'O paciente deixou um comentário.' }),
+  temMotivo: z
+    .boolean()
+    .optional()
+    .meta({
+      description:
+        'O paciente contou o motivo de pelo menos uma nota ruim de 1 a 5. A API sempre o manda; é opcional no ' +
+        'contrato só para não quebrar quem já usava a lista.',
+    }),
   pediuRetorno: z.boolean().meta({ description: 'O paciente deixou o telefone para o hospital ligar.' }),
 }
 
@@ -95,6 +103,15 @@ export const itemRespostaSchema = z
         'A da nota de 1 a 5, com os limites da escala das configurações (no padrão, 1 é baixíssima e 2 e 3 ' +
         'são baixas); `null` nos outros tipos.',
     }),
+    motivo: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          'O que não foi bom, na nota de 1 a 5 até o limite do motivo, escrito pelo paciente; `null` quando ' +
+          'ele pulou ou nos outros tipos. A API sempre o manda.',
+      }),
   })
   .meta({ id: 'ItemResposta', description: 'Uma pergunta respondida, como o paciente a viu.' })
 

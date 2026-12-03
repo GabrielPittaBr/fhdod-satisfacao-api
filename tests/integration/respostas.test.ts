@@ -48,6 +48,7 @@ interface RespostaResumo {
   classificacao: string
   enviadoEm: string
   temComentario: boolean
+  temMotivo: boolean
   pediuRetorno: boolean
 }
 interface Lista {
@@ -228,6 +229,7 @@ describe('GET /respostas', () => {
           classificacao: 'BAIXA',
           enviadoEm: '2026-11-10T01:30:00.000Z',
           temComentario: true,
+          temMotivo: false,
           pediuRetorno: true,
         },
       ],
@@ -362,6 +364,20 @@ describe('GET /respostas', () => {
     ])
   })
 
+  it('temMotivo marca as avaliações em que o paciente contou o motivo de uma nota ruim', async () => {
+    const { pronto, responder } = await cenario()
+    const comMotivo = await responder(pronto.id, { nota: 1, motivo: 'A recepção demorou a me atender.' })
+    const semMotivo = await responder(pronto.id, { nota: 1 })
+    const token = await tokenDe({ perfil: 'OUVIDORIA' })
+
+    const marcas = (await listar({}, token)).data.map(({ id, temMotivo }) => ({ id, temMotivo }))
+
+    expect(marcas).toEqual([
+      { id: semMotivo.id, temMotivo: false },
+      { id: comMotivo.id, temMotivo: true },
+    ])
+  })
+
   it('400 com o campo e a mensagem de cada filtro errado', async () => {
     const token = await tokenDe({ perfil: 'SUPER_ADMIN' })
 
@@ -427,6 +443,7 @@ describe('GET /respostas/:id', () => {
       turnoId: turno.id,
       perguntaIds: perguntas.map(({ id }) => id),
       nota: 2,
+      motivo: 'Ninguém me disse quanto ia demorar.',
       nps: 4,
       classificacao: 'BAIXA',
       dataAtendimento: '2026-11-10',
@@ -458,6 +475,7 @@ describe('GET /respostas/:id', () => {
         classificacao: 'BAIXA',
         enviadoEm: '2026-11-10T14:22:00.000Z',
         temComentario: true,
+        temMotivo: true,
         pediuRetorno: true,
         itens: [
           {
@@ -468,6 +486,7 @@ describe('GET /respostas/:id', () => {
             valorNumero: 2,
             valorTexto: null,
             classificacao: 'BAIXA',
+            motivo: 'Ninguém me disse quanto ia demorar.',
           },
           {
             perguntaId: perguntas[1]!.id,
@@ -477,6 +496,7 @@ describe('GET /respostas/:id', () => {
             valorNumero: null,
             valorTexto: 'SIM',
             classificacao: null,
+            motivo: null,
           },
           {
             perguntaId: perguntas[2]!.id,
@@ -486,6 +506,7 @@ describe('GET /respostas/:id', () => {
             valorNumero: null,
             valorTexto: 'Pouco',
             classificacao: null,
+            motivo: null,
           },
           {
             perguntaId: perguntas[3]!.id,
@@ -495,6 +516,7 @@ describe('GET /respostas/:id', () => {
             valorNumero: null,
             valorTexto: 'Sim',
             classificacao: null,
+            motivo: null,
           },
         ],
         comentario: { tipo: 'RECLAMACAO', texto: 'Esperei mais de duas horas.' },
@@ -513,7 +535,7 @@ describe('GET /respostas/:id', () => {
     const { body } = await pedirDetalhe(resposta.id, token).expect(200)
 
     expect(body).toMatchObject({
-      data: { temComentario: false, pediuRetorno: false, comentario: null, contato: null },
+      data: { temComentario: false, temMotivo: false, pediuRetorno: false, comentario: null, contato: null },
     })
   })
 

@@ -118,6 +118,9 @@ function linhasDa(planilha: ExcelJS.Worksheet): Celula[][] {
 /** As linhas de dados de uma tabela, sem o cabeçalho. */
 const dadosDa = (planilha: ExcelJS.Worksheet) => linhasDa(planilha).slice(1)
 
+/** O motivo da nota ruim da avaliação recente do cenário. */
+const MOTIVO = 'A recepção não me deu nenhuma informação.'
+
 const vazia = (linha: Celula[]) => linha.every((celula) => celula === null)
 
 /** A linha do Resumo que começa com o rótulo, e a célula do valor. */
@@ -236,6 +239,7 @@ async function cenario() {
     enviadoEm: '2026-11-11T02:30:00.000Z',
     nps: 3,
     nota: 2,
+    motivo: MOTIVO,
     classificacao: 'BAIXA',
     perguntaIds: [escala.id, simNao.id],
     comentario: { tipo: 'RECLAMACAO', texto: 'Esperei duas horas.' },
@@ -545,6 +549,7 @@ describe('GET /exportacoes/respostas.xlsx', () => {
         'Tipo da pergunta',
         'Nota (1 a 5)',
         'Resposta',
+        'Motivo',
       ],
     ])
     expect(linhasDa(aba(livro, 'Comentários'))).toEqual([
@@ -635,70 +640,73 @@ describe('GET /exportacoes/respostas.xlsx', () => {
     const { livro } = await abrir(RESPOSTAS, NOVEMBRO, token)
 
     const pronto = (data: string, ...resto: Celula[]) => ['Pronto Atendimento', dia(data), ...resto]
-    expect(dadosDa(aba(livro, 'Itens'))).toEqual([
+    // Só a nota 2 da recepção, na avaliação recente, tem o motivo; a coluna fica vazia nas outras linhas.
+    expect(dadosDa(aba(livro, 'Itens'))).toEqual(
       [
-        recente.id,
-        ...pronto('2026-11-10', 'Como você avalia a recepção?', 'Recepção', 'Rostinhos (1 a 5)', 2, null),
-      ],
-      [
-        recente.id,
-        ...pronto(
-          '2026-11-10',
-          'Você foi atendido no horário?',
-          'Tempo de espera',
-          'Sim ou não',
-          null,
-          'Não',
-        ),
-      ],
-      [
-        daPediatria.id,
-        'Pediatria',
-        dia('2026-11-08'),
-        'Como você avalia o atendimento?',
-        'Recepção',
-        'Rostinhos (1 a 5)',
-        4,
-        null,
-      ],
-      [
-        antiga.id,
-        ...pronto('2026-11-05', 'Como você avalia a recepção?', 'Recepção', 'Rostinhos (1 a 5)', 5, null),
-      ],
-      [
-        antiga.id,
-        ...pronto(
-          '2026-11-05',
-          'Você foi atendido no horário?',
-          'Tempo de espera',
-          'Sim ou não',
-          null,
-          'Sim',
-        ),
-      ],
-      [
-        antiga.id,
-        ...pronto(
-          '2026-11-05',
-          'Quanto tempo você esperou?',
-          'Tempo de espera',
-          'Múltipla escolha',
-          null,
-          'Menos de 30 minutos',
-        ),
-      ],
-      [
-        antiga.id,
-        ...pronto(
-          '2026-11-05',
-          'O que podemos melhorar?',
+        [
+          recente.id,
+          ...pronto('2026-11-10', 'Como você avalia a recepção?', 'Recepção', 'Rostinhos (1 a 5)', 2, null),
+        ],
+        [
+          recente.id,
+          ...pronto(
+            '2026-11-10',
+            'Você foi atendido no horário?',
+            'Tempo de espera',
+            'Sim ou não',
+            null,
+            'Não',
+          ),
+        ],
+        [
+          daPediatria.id,
+          'Pediatria',
+          dia('2026-11-08'),
+          'Como você avalia o atendimento?',
           'Recepção',
-          'Texto livre',
+          'Rostinhos (1 a 5)',
+          4,
           null,
-          'Mais cadeiras na sala de espera.',
-        ),
-      ],
-    ])
+        ],
+        [
+          antiga.id,
+          ...pronto('2026-11-05', 'Como você avalia a recepção?', 'Recepção', 'Rostinhos (1 a 5)', 5, null),
+        ],
+        [
+          antiga.id,
+          ...pronto(
+            '2026-11-05',
+            'Você foi atendido no horário?',
+            'Tempo de espera',
+            'Sim ou não',
+            null,
+            'Sim',
+          ),
+        ],
+        [
+          antiga.id,
+          ...pronto(
+            '2026-11-05',
+            'Quanto tempo você esperou?',
+            'Tempo de espera',
+            'Múltipla escolha',
+            null,
+            'Menos de 30 minutos',
+          ),
+        ],
+        [
+          antiga.id,
+          ...pronto(
+            '2026-11-05',
+            'O que podemos melhorar?',
+            'Recepção',
+            'Texto livre',
+            null,
+            'Mais cadeiras na sala de espera.',
+          ),
+        ],
+      ].map((linha, indice) => [...linha, indice === 0 ? MOTIVO : null]),
+    )
   })
 
   it('Itens: o texto, o tipo e a categoria são os do momento da resposta', async () => {
