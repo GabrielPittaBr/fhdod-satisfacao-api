@@ -317,7 +317,17 @@ describe('dados de demonstração: o que é gravado', () => {
     )
 
     expect(itens.length).toBeGreaterThan(avaliacoes.length * 3)
-    for (const { setorId, perguntaTexto, tipo, categoriaId, valorNumero, valorTexto, pergunta } of itens) {
+    expect(itens.some(({ motivo }) => motivo !== null)).toBe(true)
+    for (const {
+      setorId,
+      perguntaTexto,
+      tipo,
+      categoriaId,
+      valorNumero,
+      valorTexto,
+      motivo,
+      pergunta,
+    } of itens) {
       expect({ perguntaTexto, tipo, categoriaId, setorId }).toEqual({
         perguntaTexto: pergunta.texto,
         tipo: pergunta.tipo,
@@ -329,8 +339,14 @@ describe('dados de demonstração: o que é gravado', () => {
         expect(valorNumero).toBeGreaterThanOrEqual(1)
         expect(valorNumero).toBeLessThanOrEqual(5)
         expect(valorTexto).toBeNull()
+        // O motivo só aparece na nota ruim, até o limite da configuração.
+        if (motivo !== null) {
+          expect(valorNumero).toBeLessThanOrEqual(CONFIGURACOES_PADRAO.escala_motivo_ate_nota)
+          expect(motivo.length).toBeGreaterThan(0)
+        }
       } else {
         expect(valorNumero).toBeNull()
+        expect(motivo).toBeNull()
         if (tipo === 'SIM_NAO') expect(['SIM', 'NAO']).toContain(valorTexto)
         if (tipo === 'MULTIPLA_ESCOLHA') expect(pergunta.opcoes).toContain(valorTexto)
         if (tipo === 'TEXTO') expect(valorTexto?.length).toBeGreaterThan(0)

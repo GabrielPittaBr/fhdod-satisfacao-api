@@ -281,6 +281,33 @@ export const COMENTARIOS_DE_DEMONSTRACAO: Readonly<Record<TipoComentario, readon
   ],
 }
 
+/**
+ * Os motivos das notas ruins de 1 a 5 (ticket 27), inventados e escritos como o paciente escreveria, pela
+ * categoria da pergunta.
+ */
+export const MOTIVOS_DE_DEMONSTRACAO: Readonly<Record<NomeDaCategoria, readonly string[]>> = {
+  Recepção: [
+    'Ninguém me explicou o que ia acontecer.',
+    'A atendente estava no celular e demorou a me chamar.',
+    'Pediram os mesmos documentos duas vezes.',
+  ],
+  Triagem: ['Não perguntaram o que eu estava sentindo direito.', 'A sala da triagem estava sem cadeira.'],
+  Enfermagem: [
+    'Demoraram para trazer o remédio da dor.',
+    'Tive que chamar várias vezes até alguém aparecer.',
+  ],
+  Médico: ['O médico mal olhou para mim.', 'Saí sem entender o que eu tinha.'],
+  'Higiene e Limpeza': [
+    'O banheiro estava sem papel e sem sabonete.',
+    'O lixo do quarto ficou cheio o dia todo.',
+  ],
+  Estrutura: ['O ar-condicionado não funcionava.', 'Faltou lugar para sentar na sala de espera.'],
+  'Tempo de Espera': [
+    'Esperei mais de três horas.',
+    'Fui chamado muito depois de quem chegou depois de mim.',
+  ],
+}
+
 /** As respostas da pergunta de texto livre da Internação ("Algum profissional merece um elogio?"). */
 export const ELOGIOS_A_PROFISSIONAIS: readonly string[] = [
   'A técnica do turno da noite, sempre sorrindo.',
