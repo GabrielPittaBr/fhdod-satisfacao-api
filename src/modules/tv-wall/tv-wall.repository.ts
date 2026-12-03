@@ -4,7 +4,8 @@ import type { Prisma } from '../../generated/prisma/client'
 import { porNome } from '../../shared/rules/ordem-alfabetica'
 import type { TelaTv } from './tv-wall.schemas'
 
-// Linhas da auditoria: a criação e a mudança de situação de uma tela, que não é de um setor. O token nunca vai.
+// Linhas da auditoria: a criação, a mudança de situação e a exclusão de uma tela, que não é de um setor. O token
+// nunca vai.
 const ENTIDADE = 'tv_telas'
 
 /** Os campos da `TelaTv` do contrato. O hash do token nunca sai daqui, nem na criação. */
@@ -62,6 +63,38 @@ export const tvWallRepository = {
           entidadeId: id,
           setores: [],
           dados: { ativa },
+        }),
+      })
+      return true
+    })
+  },
+
+  /**
+   * Apaga a tela de verdade e registra na auditoria, que guarda o que a tela era: a linha dela deixa de existir.
+   * Devolve `false` se a tela não existir. Duas exclusões da mesma tela ao mesmo tempo: a segunda espera a
+   * primeira no `DELETE`, não acha mais a tela e não grava nada.
+   */
+  excluir(id: number, autor: Autor): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      const tela = await tx.tvTela.findUnique({
+        where: { id },
+        select: { nome: true, ativa: true, criadoEm: true, ultimoAcessoEm: true },
+      })
+      if (!tela) return false
+      const { count } = await tx.tvTela.deleteMany({ where: { id } })
+      if (count === 0) return false
+      await tx.auditoria.create({
+        data: linhaDeAuditoria(autor, {
+          acao: 'exclusao_de_tela_de_tv',
+          entidade: ENTIDADE,
+          entidadeId: id,
+          setores: [],
+          dados: {
+            nome: tela.nome,
+            ativa: tela.ativa,
+            criadoEm: tela.criadoEm.toISOString(),
+            ultimoAcessoEm: tela.ultimoAcessoEm?.toISOString() ?? null,
+          },
         }),
       })
       return true

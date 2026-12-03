@@ -201,6 +201,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-TV-02 | Desativar uma tela. **Aceite:** o link para de funcionar na hora | E | B-09 | `PATCH /tv-telas/:id/status` | `tv-wall.test.ts` |
 | RF-TV-03 | Mostrar os indicadores gerais em tela cheia, legíveis de longe, alternando as visões sozinha. **Aceite:** nenhum comentário, reclamação ou dado pessoal; o endpoint nem devolve esses campos | E | B-09, RN-15 | `GET /tv/indicadores` · `/tv#<token>` | `tv-wall.test.ts`; front `tv-wall/visoes.test.ts` |
 | RF-TV-04 | Atualizar a cada 30 s e, se a rede cair, manter os últimos números com a hora da última atualização | E | B-09 | `/tv` | Front `tv-wall/api.test.ts`; a queda de rede, a conferir na homologação |
+| RF-TV-05 | Excluir uma tela, ativa ou desativada (Super Admin). **Aceite:** ela sai da lista, o link para na consulta seguinte da TV e a exclusão fica na auditoria, com o nome da tela | D | B-09 | `DELETE /tv-telas/:id` · `/painel/tv` (ticket 17 do front) | `tv-wall.test.ts`, `auditoria.test.ts` |
 
 #### Exportação e auditoria
 
@@ -304,7 +305,7 @@ As entidades, os atributos, as chaves e as restrições estão em [`modelo-de-da
 | B-06 | Cruzar a avaliação com a escala mensal (setor + data + turno) para saber a equipe envolvida | — | RF-PES-03, RF-TUR-01 | Setor, dia e turno já gravados em cada avaliação | ⏳ Fase 2 | O formato da planilha e as regras do vínculo estão em [`escalas.md`](escalas.md) (ticket 24); a importação é o ticket 25. O cruzamento não atribui nota a um profissional sem evidência |
 | B-07 | Perfis: Super Admin, Admin de Setor, Gestão, Ouvidoria e Visualizador | RN-10 | RF-AUT-01..05, RF-USU-01..04 | 4 perfis: `SUPER_ADMIN`, `GESTOR`, `OUVIDORIA`, `VISUALIZADOR` | 🟡 MVP | O plano definiu 4 perfis: as funções de "Admin de Setor" e de "Gestão" ficaram no `GESTOR`, que gerencia as perguntas e vê os indicadores e as avaliações dos seus setores. Permissões extras por usuário, para o que o perfil não cobrir, ficam para a fase 2 |
 | B-08 | Dashboard em tempo real, do hospital ao setor, ao turno e à equipe | — | RF-DSH-01..08 | Painel com filtros por setor, turno, canal e período; atualização a cada 60 s | 🟡 MVP | "Tempo real" por consulta a cada 60 s (SSE na fase 3); o nível da equipe vem com as escalas (fase 2) |
-| B-09 | TV Wall com indicadores para exibição em tela | RN-15 | RF-TV-01..04 | `/tv#<token>`, só números agregados | ✅ MVP | |
+| B-09 | TV Wall com indicadores para exibição em tela | RN-15 | RF-TV-01..05 | `/tv#<token>`, só números agregados | ✅ MVP | |
 | B-10 | Exportação dos dados em Excel | RN-14 | RF-EXP-01..02 | Excel com abas (resumo, avaliações, itens, comentários) | ✅ MVP | O PDF do resumo (RF-EXP-03) foi além do pedido |
 | L-01 | Substituir o link do Google Forms, em que a pessoa escolhia o setor (levantamento de 26/11) | RN-07 | RF-PES-02, RF-PES-10 | `/avaliar` | ✅ MVP | O telefone passou a ser oferecido a todos na web, como no Forms |
 

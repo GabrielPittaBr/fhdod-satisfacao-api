@@ -260,7 +260,7 @@ erDiagram
 | `configuracoes.atualizado_por_id` | `usuarios` | `RESTRICT` | Histórico |
 | `auditoria.usuario_id` | `usuarios` | `RESTRICT` | O rastro não pode sumir |
 
-Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários são **desativados**, e não apagados, o `RESTRICT` quase nunca é acionado: ele é a garantia de que ninguém apaga o histórico por engano.
+Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários são **desativados**, e não apagados, o `RESTRICT` quase nunca é acionado: ele é a garantia de que ninguém apaga o histórico por engano. A exceção é a tela de TV: nenhuma tabela aponta para ela, e a excluída (`DELETE /tv-telas/:id`) sai do banco de verdade, com o nome, a situação, a criação e o último acesso na linha `exclusao_de_tela_de_tv` da auditoria.
 
 ### 4.3 Chaves primárias, únicas e restrições
 
@@ -446,7 +446,7 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `id` | `serial` | Não | | PK | |
 | `nome` | `text` | Não | | | |
 | `token_hash` | `varchar(64)` | Não | | UK | Hash do token do link, que só aparece ao criar a tela |
-| `ativa` | `boolean` | Não | `true` | | Desativar derruba o link |
+| `ativa` | `boolean` | Não | `true` | | Desativar derruba o link; excluir a tela apaga a linha |
 | `ultimo_acesso_em` | `timestamptz(3)` | Sim | | | |
 | `criado_por_id` | `integer` | Não | | FK → `usuarios` | |
 | `criado_em`, `atualizado_em` | `timestamptz(3)` | Não | agora | | |

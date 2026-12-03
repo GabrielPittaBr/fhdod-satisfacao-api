@@ -12,7 +12,10 @@ import {
 /** O cabeçalho em que a TV manda o token do link, o que vem depois do `#` em `/tv#<token>`. */
 export const CABECALHO_DA_TELA = 'X-Tv-Token'
 
-/** O 401 da TV, sem o token, com um que não existe ou de uma tela desativada: a mesma mensagem nos três. */
+/**
+ * O 401 da TV, sem o token, com um que não existe (também o de uma tela excluída) ou de uma tela desativada: a
+ * mesma mensagem em todos.
+ */
 export const MENSAGEM_TELA_INATIVA = 'Esta tela não está ativa.'
 
 export const MENSAGEM_TELA_NAO_ENCONTRADA = 'Tela não encontrada.'
@@ -59,7 +62,7 @@ export const telaTvCriadaSchema = z.object({
   token: z.string().meta({
     description:
       'Aleatório e mostrado só nesta resposta: o banco guarda o hash. O front monta o link `/tv#<token>`, e a TV ' +
-      'o manda no cabeçalho `X-Tv-Token`. Perdido o link, a tela é desativada e outra é criada.',
+      'o manda no cabeçalho `X-Tv-Token`. Perdido o link, a tela é excluída (ou desativada) e outra é criada.',
     example: 'jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs',
   }),
 })
@@ -94,6 +97,10 @@ const alterarStatusBody = z.object({
 })
 
 export const alterarStatusDaTela = { params: idParams, body: alterarStatusBody }
+
+// ---------- DELETE /tv-telas/:id ----------
+
+export const excluirTela = { params: idParams }
 
 // ---------- GET /tv/indicadores ----------
 

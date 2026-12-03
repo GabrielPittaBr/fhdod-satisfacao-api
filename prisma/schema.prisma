@@ -5,7 +5,8 @@
 // Todo instante é timestamptz(3), gravado em UTC; os relatórios convertem para o horário de Brasília.
 // Referências que o histórico usa são RESTRICT (nada é apagado de verdade: setores, perguntas, categorias e
 // usuários são desativados). Só saem junto com o dono as partes de uma resposta (itens, comentário e pedido
-// de retorno), as sessões e os setores de um usuário.
+// de retorno), as sessões e os setores de um usuário. A exceção é a tela de TV, que nada referencia: a
+// excluída sai do banco, e a auditoria guarda o que ela era.
 // A conexão fica no prisma7.config.ts, e a API conecta pelo src/database/prisma.ts.
 
 generator client {
@@ -294,7 +295,8 @@ model ContatoRetorno {
 
 // ---------- Sistema ----------
 
-/// Telas de TV Wall. O token do link só aparece ao criar a tela; aqui fica o hash.
+/// Telas de TV Wall. O token do link só aparece ao criar a tela; aqui fica o hash. A tela excluída sai daqui de
+/// verdade: nenhuma tabela aponta para ela.
 model TvTela {
   id             Int       @id @default(autoincrement())
   nome           String
