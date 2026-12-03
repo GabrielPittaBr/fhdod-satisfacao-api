@@ -117,6 +117,39 @@ export const itemRespostaSchema = z
 
 export type ItemResposta = z.output<typeof itemRespostaSchema>
 
+const equipeDoPlantaoSchema = z
+  .object({
+    status: z.enum(['VINCULADA_EQUIPE', 'NAO_VINCULADA']).meta({
+      description:
+        '`VINCULADA_EQUIPE`: a escala tinha alguém no setor, no dia e no turno. `NAO_VINCULADA`: a escala cobre o ' +
+        'dia, e o turno estava vazio.',
+    }),
+    profissionais: z
+      .array(
+        z.object({
+          nome: z.string().meta({ example: 'Rodrigo Pires' }),
+          funcao: z
+            .string()
+            .nullable()
+            .meta({ description: 'A função no plantão.', example: 'Médico plantonista' }),
+          inicio: z.string().meta({ description: 'O início do plantão, em HH:mm.', example: '19:00' }),
+          fim: z.string().meta({ description: 'O fim do plantão, em HH:mm.', example: '07:00' }),
+          daVespera: z.boolean().meta({
+            description: 'O plantão da noite da véspera, que pega a madrugada do dia do atendimento.',
+          }),
+        }),
+      )
+      .meta({ description: 'Quem estava escalado: os da véspera primeiro, e depois em ordem alfabética.' }),
+  })
+  .meta({
+    id: 'EquipeDoPlantao',
+    description:
+      'Quem estava no plantão do setor, no dia e no turno do atendimento, pela escala importada. A avaliação fica ' +
+      'ligada à equipe, nunca a um profissional sozinho: a pesquisa não pergunta quem atendeu.',
+  })
+
+export type EquipeDoPlantao = z.output<typeof equipeDoPlantaoSchema>
+
 export const respostaDetalheSchema = z
   .object({
     ...CAMPOS_DO_RESUMO,
@@ -132,10 +165,15 @@ export const respostaDetalheSchema = z
       })
       .nullable()
       .meta({ description: 'O pedido de retorno, se o paciente deixou o telefone; o número vem mascarado.' }),
+    equipe: equipeDoPlantaoSchema.nullable().meta({
+      description:
+        'Quem estava no plantão; `null` quando nenhuma escala importada cobre o dia do atendimento.',
+    }),
   })
   .meta({
     id: 'RespostaDetalhe',
-    description: 'Uma avaliação inteira: o resumo, as perguntas, o comentário e o pedido de retorno.',
+    description:
+      'Uma avaliação inteira: o resumo, as perguntas, o comentário, o pedido de retorno e quem estava no plantão.',
   })
 
 export type RespostaDetalhe = z.output<typeof respostaDetalheSchema>

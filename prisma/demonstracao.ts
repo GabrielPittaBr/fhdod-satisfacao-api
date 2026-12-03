@@ -85,7 +85,8 @@ try {
         `${resultado.perguntas} perguntas, ${resultado.contas.length} contas, ${resultado.telas} telas de TV e ` +
         `${numero.format(resultado.avaliacoes)} avaliações, de ${data(resultado.periodo.inicio)} a ` +
         `${data(resultado.periodo.fim)}, com ${numero.format(resultado.comentarios)} comentários e ` +
-        `${numero.format(resultado.pedidosDeRetorno)} pedidos de retorno.`,
+        `${numero.format(resultado.pedidosDeRetorno)} pedidos de retorno, e uma escala semanal da Internação e do ` +
+        `Pronto Atendimento, com ${resultado.plantoes} plantões.`,
       '',
       'Contas de demonstração:',
       ...resultado.contas.map(

@@ -105,6 +105,11 @@ export function respostaArquivo(descricao: string, tipo: string, nomeDeExemplo: 
 export type RotaDocumentada = Omit<RouteConfig, 'request' | 'responses'> & {
   /** Os mesmos esquemas passados ao `validate` da rota. Com eles, a rota ganha também o 400 `VALIDACAO`. */
   requisicao?: EsquemasDaRota
+  /**
+   * O arquivo que vai no corpo, no lugar de um JSON, como a planilha da importação das escalas: os `Content-Type`
+   * aceitos e o que mandar. A rota ganha também o 400 `VALIDACAO`.
+   */
+  arquivo?: { tipos: readonly string[]; descricao: string }
   /** Respostas de sucesso e as que fogem do erro padrão, como o 503 do health. */
   respostas: RouteConfig['responses']
   /** Erros que a rota devolve além do 400 de validação e do 500, que entram sozinhos. */
@@ -118,10 +123,10 @@ export type RotaDocumentada = Omit<RouteConfig, 'request' | 'responses'> & {
  */
 export function documentarRota(
   registry: OpenAPIRegistry,
-  { requisicao = {}, respostas, erros = [], ...rota }: RotaDocumentada,
+  { requisicao = {}, arquivo, respostas, erros = [], ...rota }: RotaDocumentada,
 ) {
   const { params, query, body } = requisicao
-  const validaAlgo = Boolean(params || query || body)
+  const validaAlgo = Boolean(params || query || body || arquivo)
   const daRota = new Map(erros.map(separarCodigo))
   const codigos = new Set<CodigoDeErro>([
     ...(validaAlgo ? ['VALIDACAO' as const] : []),
@@ -136,6 +141,15 @@ export function documentarRota(
         params,
         query,
         ...(body && { body: { required: true, content: { 'application/json': { schema: body } } } }),
+        ...(arquivo && {
+          body: {
+            required: true,
+            description: arquivo.descricao,
+            content: Object.fromEntries(
+              arquivo.tipos.map((tipo) => [tipo, { schema: { type: 'string', format: 'binary' } }]),
+            ),
+          },
+        }),
       },
     }),
     responses: {
