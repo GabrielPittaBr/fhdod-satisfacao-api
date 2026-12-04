@@ -155,3 +155,7 @@ yarn.lock
 
 # Cliente do Prisma, gerado no `pnpm install` (prisma generate)
 src/generated/
+
+# Build da API para a Vercel (tsup.vercel.config.ts), feito no build de lá
+dist-vercel/
+.vercel
