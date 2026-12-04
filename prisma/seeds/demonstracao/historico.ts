@@ -60,8 +60,10 @@ export interface AvaliacaoGerada {
   /** `AAAA-MM-DD`. */
   dataAtendimento: string
   turnoId: number
-  nps: number
+  /** `null` na avaliação de quem parou antes da nota de 0 a 10. */
+  nps: number | null
   classificacao: Classificacao
+  /** O instante da primeira resposta; na avaliação concluída, também o da nota, gravada junto. */
   enviadoEm: Date
   itens: ItemGerado[]
   comentario: { tipo: TipoComentario; texto: string } | null
@@ -225,6 +227,12 @@ export interface EntradaDoHistorico {
 const CHANCE_DO_MOTIVO = 0.4
 
 /**
+ * Parte das pessoas para no meio da pesquisa, antes da nota de 0 a 10 (ticket 30): a avaliação fica com as
+ * respostas dadas até ali, sem a nota, o comentário e o telefone.
+ */
+const CHANCE_DE_PARAR = 0.08
+
+/**
  * Gera as avaliações dos `DIAS_DO_HISTORICO` dias antes de hoje e as de hoje até `agora`, com a semente de cada
  * dia. A sequência dos sorteios é a do mock do front: os mesmos setores e perguntas dão as mesmas avaliações.
  */
@@ -235,8 +243,10 @@ export function gerarHistorico({ agora, setores, turnos, limites }: EntradaDoHis
   for (let atras = DIAS_DO_HISTORICO; atras >= 0; atras--) {
     const dataAtendimento = somarDias(hoje, -atras)
     const r = mulberry32(hash(`fhdod:${dataAtendimento}`))
-    // Os motivos têm o próprio sorteio, para não mudar a sequência do mock do front nas outras avaliações.
+    // Os motivos e as paradas no meio têm o próprio sorteio, para não mudar a sequência do mock do front nas
+    // outras avaliações.
     const rMotivo = mulberry32(hash(`fhdod:motivo:${dataAtendimento}`))
+    const rParada = mulberry32(hash(`fhdod:parada:${dataAtendimento}`))
     const fimDeSemana = [0, 6].includes(diaDaSemana(dataAtendimento))
     const progresso = 1 - atras / DIAS_DO_HISTORICO
 
@@ -345,6 +355,28 @@ export function gerarHistorico({ agora, setores, turnos, limites }: EntradaDoHis
 
         // Hoje, só entra o que já teria sido enviado: nada fica no futuro.
         if (enviadoEm >= agora) continue
+
+        // Quem para no meio fica com as primeiras respostas, de uma até todas, e sem a nota de 0 a 10. Quem
+        // pulou todas as perguntas só podia ter respondido a nota: a avaliação dele é sempre concluída.
+        if (itens.length > 0 && rParada() < CHANCE_DE_PARAR) {
+          const respondidas = itens.slice(0, 1 + Math.floor(rParada() * itens.length))
+          const notasRespondidas = respondidas.flatMap(({ valorNumero }) =>
+            valorNumero === null ? [] : [valorNumero],
+          )
+          avaliacoes.push({
+            setorId: setor.id,
+            canal,
+            dataAtendimento,
+            turnoId: turno.id,
+            nps: null,
+            classificacao: classificarNota(null, notasRespondidas, limites),
+            enviadoEm,
+            itens: respondidas,
+            comentario: null,
+            telefone: null,
+          })
+          continue
+        }
 
         avaliacoes.push({
           setorId: setor.id,

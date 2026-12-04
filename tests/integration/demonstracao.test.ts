@@ -387,6 +387,25 @@ describe('dados de demonstração: o que é gravado', () => {
     }
   })
 
+  it('parte das avaliações parou antes da nota de 0 a 10, em pontos diferentes da pesquisa (ticket 30)', () => {
+    const interrompidas = avaliacoes.filter(({ nps }) => nps === null)
+
+    expect(interrompidas.length).toBeGreaterThan(avaliacoes.length * 0.04)
+    expect(interrompidas.length).toBeLessThan(avaliacoes.length * 0.12)
+    for (const { itens, concluidaEm, comentario, contato } of interrompidas) {
+      expect(itens.length).toBeGreaterThan(0)
+      expect(concluidaEm).toBeNull()
+      expect(comentario).toBeNull()
+      expect(contato).toBeNull()
+    }
+    // Umas pararam logo na primeira pergunta; outras, mais adiante.
+    expect(new Set(interrompidas.map(({ itens }) => itens.length)).size).toBeGreaterThan(2)
+    for (const { nps, concluidaEm, enviadoEm } of avaliacoes.filter(({ nps }) => nps !== null)) {
+      expect(nps).not.toBeNull()
+      expect(concluidaEm).toEqual(enviadoEm)
+    }
+  })
+
   it('o painel mostra os números com o escopo de cada conta', async () => {
     const periodo = { inicio: PRIMEIRO_DIA, fim: HOJE, base: 'ATENDIMENTO' }
     const admin = await entrar(app, 'admin@fhdod.example', 'admin-demo-2026')
@@ -397,7 +416,8 @@ describe('dados de demonstração: o que é gravado', () => {
       .query(periodo)
       .set('Authorization', bearer(admin.tokenAcesso))
     expect(resumo.status).toBe(200)
-    expect(resumo.body.data.total).toBe(avaliacoes.length)
+    expect(resumo.body.data.avaliacoes).toBe(avaliacoes.length)
+    expect(resumo.body.data.total).toBe(avaliacoes.filter(({ nps }) => nps !== null).length)
 
     const daGestora = await request(app)
       .get('/api/v1/dashboard/nps-por-setor')
