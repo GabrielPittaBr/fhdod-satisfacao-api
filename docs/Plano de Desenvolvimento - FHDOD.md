@@ -4,6 +4,8 @@ Oct 29, 2026 · @Gabriel Fernandes Pitta
 
 Revisado em Nov 20, 2026: o banco passou de MySQL para PostgreSQL (o motivo está em “Por que PostgreSQL”), e o “Fluxo Git” passou a usar a branch `develop`. Revisado em Nov 26, 2026: a pesquisa geral (`/avaliar`), em que a pessoa escolhe os setores, substitui o link do Google Forms que o hospital divulgava, e o telefone para retorno passou a ser oferecido a todos no fim da pesquisa pela web. Revisado em Dec 3, 2026: a nota 1 ou 2 numa pergunta de 1 a 5 abre a pergunta do motivo, que dá para pular (ticket 27), e a troca da senha provisória deixou de pedir a senha provisória de novo, com uma sessão provisória de 30 minutos (ticket 29). Ainda em Dec 3, 2026: a pesquisa pode oferecer frases prontas no motivo da nota ruim e no comentário, que a pessoa toca e pode mudar antes de enviar (ticket 28).
 
+Revisado em Dec 3, 2026, no ticket 25: a importação das escalas e o vínculo da avaliação com a equipe do plantão vieram antes da fase 2, com as rotas `/escalas` e as tabelas `escalas`, `profissionais`, `plantoes` e `resposta_vinculos`.
+
 ## Resumo
 
 O sistema será um monólito modular em TypeScript: uma API Node.js + Express 5 sobre PostgreSQL 18 e um front-end React + Vite, em dois repositórios separados. A primeira versão (MVP) fica pronta até Nov 27, 2026, em quatro semanas.
@@ -21,7 +23,7 @@ O sistema será um monólito modular em TypeScript: uma API Node.js + Express 5 
 
 **Entra no MVP:** pesquisa por setor no celular, no computador e no totem, e a pesquisa geral, em que a pessoa escolhe os setores, com NPS obrigatório e telefone para retorno; cadastro de setores, categorias, turnos e perguntas; login com níveis de acesso por setor; dashboard básico; lista de pedidos de retorno; TV Wall; exportação em Excel e PDF.
 
-**Fica para depois:** gestão da ouvidoria e alertas por e-mail, importação de escalas e vínculo com equipes (fase 2); atualização em tempo real por SSE e integração com WhatsApp (fase 3).
+**Fica para depois:** gestão da ouvidoria e alertas por e-mail e as notas por equipe no dashboard (fase 2); atualização em tempo real por SSE e integração com WhatsApp (fase 3). A importação das escalas e o vínculo da avaliação com a equipe do plantão, também da fase 2, vieram antes, no ticket 25.
 
 Cada seção traz a decisão e o motivo. O que ainda depende do hospital está em “Riscos e pontos em aberto”.
 
@@ -48,7 +50,7 @@ As divergências do levantamento foram resolvidas assim. Cada regra já vem com 
 | WhatsApp | Só deixar a API preparada | API REST versionada e documentada, regras nos services e campo `canal` em cada resposta |
 | Exportação | Excel e PDF, com Excel como principal | Gerada no backend com exceljs e pdfmake, respeitando filtros e permissões |
 | TV Wall | Só avaliações gerais, sem comentários nem reclamações | Endpoint próprio que devolve apenas números agregados |
-| Escalas | Lidas da planilha que o hospital já mantém, uma só para o hospital inteiro; os turnos e os setores do sistema acompanham a planilha, sempre com aviso antes | Fase 2: importação em duas etapas, prévia e confirmação. Os turnos seguem os horários da planilha; setor novo é criado desativado ou juntado a um que já existe; setor que falta na planilha é avisado, com a opção de desativá-lo. A avaliação fica ligada à equipe do plantão (B-06). Formato e regras em `docs/escalas.md` |
+| Escalas | Lidas da planilha que o hospital já mantém, uma só para o hospital inteiro; os turnos e os setores do sistema acompanham a planilha, sempre com aviso antes | Importação em duas etapas, prévia e confirmação (ticket 25). Os turnos seguem os horários da planilha; setor novo é criado desativado ou juntado a um que já existe; setor que falta na planilha é avisado, com a opção de desativá-lo. A avaliação fica ligada à equipe do plantão (B-06). Formato e regras em `docs/escalas.md` |
 | Pulseira | Fora do projeto | Nenhuma leitura de código de barras ou dado de prontuário |
 | Backend | Próprio, documentado e com middlewares | Express com cadeia de middlewares e documentação Swagger gerada a partir do código |
 
@@ -130,7 +132,7 @@ Todo o projeto usa TypeScript em modo strict. Cada ferramenta abaixo resolve uma
 | @node-rs/argon2 | Hash de senhas (argon2id) | Algoritmo recomendado pela OWASP; vem pré-compilado, sem build nativo no Docker |
 | pino + pino-http | Logs estruturados | Rápido, em JSON e com ocultação de campos sensíveis (senha, telefone, tokens) |
 | helmet, cors, cookie-parser, express-rate-limit | Segurança HTTP | Cabeçalhos seguros, origem controlada, leitura do cookie de refresh e limite de tentativas |
-| exceljs | Planilhas .xlsx | Escreve relatórios formatados e, na fase 2, lê as escalas |
+| exceljs | Planilhas .xlsx | Escreve relatórios formatados e lê as escalas |
 | pdfmake | Relatórios em PDF | Gera PDF no servidor sem um navegador embutido, que deixaria o container pesado |
 | Nodemailer (fase 2) | Envio de e-mail | Funciona com qualquer servidor SMTP, inclusive o do hospital |
 | tsx e tsup | Rodar em desenvolvimento e gerar o build | tsx executa TypeScript direto com recarga; tsup gera o build em um único arquivo JS |
@@ -296,7 +298,7 @@ fhdod-satisfacao-api/
 └── README.md                      # como rodar a API do zero
 ```
 
-A infraestrutura de produção e a pasta `docs/` ficam na API, porque é ela que tem o banco e as regras. Na fase 2 entram os módulos `ouvidoria/`, `notificacoes/` e `escalas/`, além de `src/worker.ts` (processo que envia os e-mails). Na fase 3, `integracoes/whatsapp/`.
+A infraestrutura de produção e a pasta `docs/` ficam na API, porque é ela que tem o banco e as regras. Na fase 2 entram os módulos `ouvidoria/` e `notificacoes/`, além de `src/worker.ts` (processo que envia os e-mails); o `escalas/` veio antes, no ticket 25. Na fase 3, `integracoes/whatsapp/`.
 
 ### Repositório do front-end (`fhdod-satisfacao-web`)
 
@@ -559,7 +561,7 @@ Os totens saem pelo mesmo IP do hospital. Esse IP entra numa lista de exceção 
 
 ## Modelo de dados (PostgreSQL)
 
-O MVP tem 14 tabelas e a fase 2 acrescenta 6. Cada avaliação guarda o NPS numa coluna própria, vazia só quando a pessoa parou antes da nota, e copia o texto das perguntas respondidas, para o histórico nunca mudar de sentido.
+O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), e a fase 2 acrescenta mais 2. Cada avaliação guarda o NPS numa coluna própria, vazia só quando a pessoa parou antes da nota, e copia o texto das perguntas respondidas, para o histórico nunca mudar de sentido.
 
 | Tabela | Guarda | Campos principais | Regras | Fase |
 | --- | --- | --- | --- | --- |
@@ -576,13 +578,13 @@ O MVP tem 14 tabelas e a fase 2 acrescenta 6. Cada avaliação guarda o NPS numa
 | contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, observacoes, resolvido\_em | No MVP todo pedido fica NOVO; o fluxo de status entra na fase 2 | MVP |
 | tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar. A tela excluída sai do banco de verdade, e a auditoria guarda o que ela era | MVP |
 | configuracoes | Parâmetros do sistema | chave (chave primária), valor (JSONB), atualizado\_por\_id, atualizado\_em | Limites de nota, tempos do totem e texto do NPS | MVP |
-| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos e telas de TV, exportações e acesso a telefones. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
+| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos e telas de TV, exportações, acesso a telefones e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
 | notificacoes | Fila de e-mails (outbox) | id, tipo, destinatario, payload (JSONB), status, tentativas, proxima\_tentativa\_em, enviado\_em, erro | O worker envia e reagenda as falhas | Fase 2 |
 | contato\_historico | Histórico de cada retorno | id, contato\_id, status\_anterior, status\_novo, usuario\_id, observacao, criado\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO | Fase 2 |
-| escalas | Importação da planilha de escala | id, vigente\_desde, arquivo\_nome, status, previa (JSONB), importado\_por\_id, importado\_em, confirmado\_em | Cobre os setores que estão na planilha, a partir de `vigente_desde`; reimportar cria outra, sem apagar a anterior, e vale a mais nova. Até a confirmação é um RASCUNHO, com a prévia em JSONB, porque ela pode citar setores e turnos que ainda não existem | Fase 2 |
-| profissionais | Pessoas das escalas | id, nome, funcao, registro, ativo | Reaproveitado entre importações: achado pelo registro, quando há, ou pelo nome | Fase 2 |
-| plantoes | Linhas da escala | id, escala\_id, setor\_id, profissional\_id, turno\_id, dia\_da\_semana (1 a 7) ou data, inicio, fim, funcao | Base do cruzamento setor + dia + turno. O plantão de 12 horas vira um plantão em cada turno que cobre | Fase 2 |
-| resposta\_vinculos | Ligação entre resposta e escala | id, resposta\_id, plantao\_id, status | VINCULADA\_EQUIPE, um por plantão do setor, do dia e do turno, ou NAO\_VINCULADA, sem plantão. VINCULADA\_PROFISSIONAL só com uma evidência de quem atendeu, que a pesquisa não tem | Fase 2 |
+| escalas | Importação da planilha de escala | id, tipo (SEMANAL ou DATAS), status, vigente\_desde, vigente\_ate, arquivo\_nome, previa (JSONB), importado\_por\_id, importado\_em, confirmado\_em | Cobre os setores que estão na planilha: a semanal, a partir de `vigente_desde`; a com datas, de `vigente_desde` a `vigente_ate`. Reimportar cria outra, sem apagar a anterior, e vale a mais nova. Até a confirmação é um RASCUNHO, com a prévia em JSONB, porque ela pode citar setores e turnos que ainda não existem | Ticket 25 |
+| profissionais | Pessoas das escalas | id, nome, funcao, registro, ativo | Reaproveitado entre importações: achado pelo registro, quando há, ou pelo nome | Ticket 25 |
+| plantoes | Linhas da escala | id, escala\_id, setor\_id, profissional\_id, turno\_id, dia\_da\_semana (1 a 7) ou data, inicio, fim, funcao | Base do cruzamento setor + dia + turno. O plantão de 12 horas vira um plantão em cada turno que cobre | Ticket 25 |
+| resposta\_vinculos | Ligação entre resposta e escala | id, resposta\_id, plantao\_id, status | VINCULADA\_EQUIPE, um por plantão do setor, do dia e do turno, ou NAO\_VINCULADA, sem plantão. VINCULADA\_PROFISSIONAL só com uma evidência de quem atendeu, que a pesquisa não tem. Em cada dia que toca o atendimento (o próprio e, na Noite, a véspera), vale a escala confirmada mais recente que cobre o setor; sem escala, a avaliação fica sem vínculo. É refeito na confirmação e na gravação de cada avaliação | Ticket 25 |
 
 ### Por que PostgreSQL
 
@@ -742,8 +744,10 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Lê e altera limites e tempos | Fase 2 |
 | GET | `/auditoria` | auditoria:ver + escopo | Registro de ações: quem fez, o quê, sobre o quê e o que mudou, com filtros e paginação | MVP |
 | GET | `/auditoria/pessoas` | auditoria:ver + escopo | Quem aparece no registro, para o filtro "Quem fez" | MVP |
-| POST | `/escalas/importar` | escalas:gerenciar | Recebe a planilha do hospital e devolve a prévia: plantões, profissionais, mudanças propostas nos turnos e nos setores e os problemas das linhas. Nada muda até a confirmação | Fase 2 |
-| POST | `/escalas/:id/confirmar` | escalas:gerenciar | Aplica as mudanças escolhidas, grava a escala e refaz os vínculos a partir da data de início | Fase 2 |
+| GET | `/escalas` | escalas:gerenciar + escopo | As escalas confirmadas dos setores da pessoa e os rascunhos dela | Ticket 25 |
+| GET | `/escalas/modelo.xlsx` | escalas:gerenciar | O modelo básico da planilha, para quem não tem uma | Ticket 25 |
+| POST | `/escalas/importar` | escalas:gerenciar + escopo | Recebe a planilha do hospital e devolve a prévia: plantões, profissionais, mudanças propostas nos turnos e nos setores e os problemas das linhas. Nada muda até a confirmação | Ticket 25 |
+| POST | `/escalas/:id/confirmar` | escalas:gerenciar + escopo | Aplica as mudanças escolhidas, grava a escala e refaz os vínculos a partir da data de início. Só quem importou confirma | Ticket 25 |
 | GET | `/dashboard/equipes` | dashboard:ver + escopo | Notas por plantão, equipe e profissional | Fase 2 |
 | GET | `/eventos` | Logado | SSE: avisa o painel quando chega resposta | Fase 3 |
 | GET, POST | `/integracoes/whatsapp/webhook` | Assinatura do WhatsApp | Verificação e recebimento de mensagens | Fase 3 |
@@ -946,7 +950,7 @@ As permissões não ficam dentro do token. A cada requisição, a API lê o perf
 | contatos:gerenciar (fase 2) | ✓ | — | ✓ | — |
 | exportacao:resumo | ✓ | ✓ nos seus setores | ✓ | ✓ nos seus setores |
 | exportacao:detalhada | ✓ | ✓ nos seus setores | ✓ | — |
-| escalas:gerenciar (fase 2) | ✓ | ✓ nos seus setores | — | — |
+| escalas:gerenciar | ✓ | ✓ nos seus setores | — | — |
 
 O mapa de permissões por perfil fica só na API (`src/shared/constants/permissoes.ts`). O front recebe a lista de permissões do usuário em `/auth/me` e a usa para esconder menus. Quem pode ver telefones ainda depende do hospital; o padrão proposto restringe à Ouvidoria e ao Super Admin. Na fase 2 entram permissões extras por usuário, para exceções que o perfil não cobre.
 
@@ -1163,7 +1167,7 @@ Para homologação e MVP, uma VPS de entrada (por volta de 2 vCPU e 4 GB de RAM)
 
 ## Roadmap
 
-O MVP fica pronto em Nov 27, 2026, depois de quatro semanas; a última é de homologação com o hospital. Ouvidoria, e-mails e escalas vêm na fase 2.
+O MVP fica pronto em Nov 27, 2026, depois de quatro semanas; a última é de homologação com o hospital. Ouvidoria e e-mails vêm na fase 2; as escalas vieram antes, no ticket 25.
 
 &#91;embedded content: linha do tempo do MVP · 7 frentes e a entrega\]
 
@@ -1205,7 +1209,7 @@ As frentes se sobrepõem porque o time trabalha em paralelo. A última semana fi
 
 - Gestão da ouvidoria: status Novo, Pendente, Em atendimento e Resolvido, com responsável e histórico.
 - Alertas por e-mail em nota baixíssima (outbox + worker) e recuperação de senha por e-mail.
-- Importação de escalas em Excel, da planilha que o hospital já mantém (`docs/escalas.md`), com o vínculo da avaliação com a equipe do plantão e filtros no dashboard.
+- Notas por plantão, equipe e profissional no dashboard (`GET /dashboard/equipes`), sobre as escalas importadas. A importação, da planilha que o hospital já mantém (`docs/escalas.md`), e o vínculo da avaliação com a equipe do plantão vieram antes, no ticket 25.
 - Tela de configurações e permissões extras por usuário.
 - Mapa de calor setor × categoria e comparação entre períodos.
 - Testes de componentes e de ponta a ponta, e deploy automático.
@@ -1240,7 +1244,7 @@ O maior risco é o prazo. Se faltar tempo, o plano corta escopo, nunca seguranç
 | Hospedagem indefinida | Atraso na homologação | Decidir até a semana 3; o Docker evita retrabalho |
 | Gestores editando perguntas já respondidas | Histórico confuso | Cópia do texto em cada resposta e bloqueio de mudança de tipo |
 | Telefones de pacientes | Exposição de dados e risco com a LGPD | Cifra, acesso restrito, auditoria e prazo de retenção |
-| Escalas em formatos variados (fase 2) | Importação falha | Colunas achadas pelo nome, com sinônimos; prévia com os avisos antes de gravar; e o modelo básico de `docs/modelos/` para quem não tem planilha (`docs/escalas.md`) |
+| Escalas em formatos variados | Importação falha | Colunas achadas pelo nome, com sinônimos; prévia com os avisos antes de gravar; e o modelo básico de `docs/modelos/` para quem não tem planilha (`docs/escalas.md`) |
 
 ### Confirmar com o hospital
 

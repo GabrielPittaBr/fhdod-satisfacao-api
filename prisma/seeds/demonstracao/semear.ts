@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { lerConfiguracoes } from '../../../src/database/configuracoes'
+import { refazerVinculos } from '../../../src/database/vinculos'
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client'
 import { hojeEmBrasilia, somarDias } from '../../../src/shared/rules/calendario'
 import { MENSAGEM_SENHA_FRACA, senhaSegueARegra } from '../../../src/shared/rules/senha'
@@ -9,6 +10,9 @@ import { gerarHashDaSenha } from '../../../src/shared/security/password'
 import { hashDoToken } from '../../../src/shared/security/tokens'
 import { CATEGORIAS_INICIAIS, ErroDoSeed } from '../base'
 import {
+  ARQUIVO_DA_ESCALA_DE_DEMONSTRACAO,
+  ESCALA_DE_DEMONSTRACAO,
+  PROFISSIONAIS_DE_DEMONSTRACAO,
   SETORES_DE_DEMONSTRACAO,
   TELAS_DE_DEMONSTRACAO,
   USUARIOS_DE_DEMONSTRACAO,
@@ -51,6 +55,8 @@ export interface ResultadoDaDemonstracao {
   avaliacoes: number
   comentarios: number
   pedidosDeRetorno: number
+  /** Os plantões da escala semanal da Internação e do Pronto Atendimento. */
+  plantoes: number
   /** O primeiro e o último dia do histórico, em `AAAA-MM-DD`. */
   periodo: { inicio: string; fim: string }
 }
@@ -332,7 +338,80 @@ export async function semearDemonstracao(
       )
       for (const lote of emLotes(pedidos)) await tx.contatoRetorno.createMany({ data: lote })
 
+      // A escala: a de demonstração sai e volta do zero, desde o primeiro dia do histórico; os profissionais,
+      // achados pelo registro, ficam com os mesmos IDs. Os vínculos das avaliações saíram com elas.
       const hoje = hojeEmBrasilia(agora)
+      const primeiroDia = somarDias(hoje, -DIAS_DO_HISTORICO)
+      const anteriores = (
+        await tx.escala.findMany({
+          where: { arquivoNome: ARQUIVO_DA_ESCALA_DE_DEMONSTRACAO },
+          select: { id: true },
+        })
+      ).map(({ id }) => id)
+      await tx.respostaVinculo.deleteMany({ where: { plantao: { escalaId: { in: anteriores } } } })
+      await tx.plantao.deleteMany({ where: { escalaId: { in: anteriores } } })
+      await tx.escala.deleteMany({ where: { id: { in: anteriores } } })
+
+      const profissionais = new Map<string, number>()
+      for (const [quem, dados] of Object.entries(PROFISSIONAIS_DE_DEMONSTRACAO)) {
+        const existente = await tx.profissional.findFirst({
+          where: { registro: dados.registro },
+          select: { id: true },
+        })
+        const { id } = existente
+          ? await tx.profissional.update({
+              where: { id: existente.id },
+              data: { ...dados, ativo: true },
+              select: { id: true },
+            })
+          : await tx.profissional.create({ data: dados, select: { id: true } })
+        profissionais.set(quem, id)
+      }
+      const turnoPeloNome = new Map(
+        (await tx.turno.findMany({ select: { id: true, nome: true } })).map(({ id, nome }) => [nome, id]),
+      )
+      const escala = await tx.escala.create({
+        data: {
+          tipo: 'SEMANAL',
+          status: 'CONFIRMADA',
+          vigenteDesde: new Date(`${primeiroDia}T00:00:00Z`),
+          arquivoNome: ARQUIVO_DA_ESCALA_DE_DEMONSTRACAO,
+          previa: { demonstracao: true },
+          importadoPorId: superAdminId,
+          importadoEm: agora,
+          confirmadoEm: agora,
+        },
+        select: { id: true },
+      })
+      const plantoes = ESCALA_DE_DEMONSTRACAO.flatMap(
+        ({ dias, setor, turnos: doPlantao, inicio, fim, quem }) =>
+          dias.flatMap((diaDaSemana) =>
+            doPlantao.flatMap((nome) => {
+              const turnoId = turnoPeloNome.get(nome)
+              return turnoId === undefined
+                ? []
+                : [
+                    {
+                      escalaId: escala.id,
+                      setorId: setores.get(setor)!,
+                      profissionalId: profissionais.get(quem)!,
+                      turnoId,
+                      diaDaSemana,
+                      inicio,
+                      fim,
+                      funcao: PROFISSIONAIS_DE_DEMONSTRACAO[quem].funcao,
+                    },
+                  ]
+            }),
+          ),
+      )
+      await tx.plantao.createMany({ data: plantoes })
+      await refazerVinculos(tx, {
+        setorIds: [setores.get('internacao')!, setores.get('pronto-atendimento')!],
+        desde: primeiroDia,
+        ate: null,
+      })
+
       return {
         setores: setores.size,
         perguntas: perguntas.length,
@@ -347,7 +426,8 @@ export async function semearDemonstracao(
         avaliacoes: avaliacoes.length,
         comentarios: comentarios.length,
         pedidosDeRetorno: pedidos.length,
-        periodo: { inicio: somarDias(hoje, -DIAS_DO_HISTORICO), fim: hoje },
+        plantoes: plantoes.length,
+        periodo: { inicio: primeiroDia, fim: hoje },
       }
     },
     { timeout: TEMPO_DA_TRANSACAO_MS, maxWait: 10_000 },

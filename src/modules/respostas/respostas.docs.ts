@@ -90,6 +90,19 @@ const DETALHE: RespostaDetalhe = {
   ],
   comentario: { tipo: 'RECLAMACAO', texto: 'Esperei mais de duas horas sem nenhuma informação.' },
   contato: { id: 31, telefoneMascarado: '•••• 0042', status: 'NOVO' },
+  equipe: {
+    status: 'VINCULADA_EQUIPE',
+    profissionais: [
+      { nome: 'Paula Rezende', funcao: 'Enfermeira', inicio: '13:00', fim: '19:00', daVespera: false },
+      {
+        nome: 'Rodrigo Pires',
+        funcao: 'Médico plantonista',
+        inicio: '07:00',
+        fim: '19:00',
+        daVespera: false,
+      },
+    ],
+  },
 }
 
 const ACESSO =
@@ -147,7 +160,9 @@ export function documentarRespostas(registry: OpenAPIRegistry) {
       'resposta), a nota de cada uma, o comentário e o pedido de retorno. Na avaliação interrompida, só as ' +
       'perguntas respondidas até ali, com a nota de 0 a 10 `null`. Cada nota de 1 a 5 vem classificada ' +
       'com os limites de agora. O telefone vem mascarado, com os 4 últimos dígitos; o número completo só sai em ' +
-      `\`POST /contatos/{id}/revelar-telefone\`, com \`contatos:ver\`. ${ACESSO}`,
+      `\`POST /contatos/{id}/revelar-telefone\`, com \`contatos:ver\`. Com uma escala importada que cobre o ` +
+      'dia, `equipe` diz quem estava no plantão do setor e do turno (na Noite, também o plantão da véspera, que ' +
+      `pega a madrugada). ${ACESSO}`,
     security: EXIGE_LOGIN,
     requisicao: buscarResposta,
     respostas: {

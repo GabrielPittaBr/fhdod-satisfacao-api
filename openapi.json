@@ -62,7 +62,9 @@
           "edicao_de_turno",
           "criacao_de_tela_de_tv",
           "alteracao_de_status_de_tela_de_tv",
-          "exclusao_de_tela_de_tv"
+          "exclusao_de_tela_de_tv",
+          "importacao_de_escala",
+          "confirmacao_de_escala"
         ],
         "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin."
       },
@@ -294,6 +296,26 @@
           "expiraEm"
         ],
         "description": "A avaliação depois de uma gravação, com a classificação refeita pelo que ela tem e o novo prazo do token, que continua o mesmo."
+      },
+      "AvisoDaEscala": {
+        "type": "object",
+        "properties": {
+          "linha": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "O número da linha, ou `null` no aviso geral."
+          },
+          "mensagem": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "linha",
+          "mensagem"
+        ],
+        "description": "Um aviso que não deixa nada de fora."
       },
       "BaseData": {
         "type": "string",
@@ -650,6 +672,69 @@
         ],
         "description": "A criação da avaliação, na primeira resposta, ou o envio com tudo de uma vez: as respostas dadas e, se a pessoa chegou a ela, a nota de 0 a 10. Avaliação sem resposta nenhuma não existe."
       },
+      "EquipeDoPlantao": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "VINCULADA_EQUIPE",
+              "NAO_VINCULADA"
+            ],
+            "description": "`VINCULADA_EQUIPE`: a escala tinha alguém no setor, no dia e no turno. `NAO_VINCULADA`: a escala cobre o dia, e o turno estava vazio."
+          },
+          "profissionais": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "nome": {
+                  "type": "string",
+                  "example": "Rodrigo Pires"
+                },
+                "funcao": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A função no plantão.",
+                  "example": "Médico plantonista"
+                },
+                "inicio": {
+                  "type": "string",
+                  "description": "O início do plantão, em HH:mm.",
+                  "example": "19:00"
+                },
+                "fim": {
+                  "type": "string",
+                  "description": "O fim do plantão, em HH:mm.",
+                  "example": "07:00"
+                },
+                "daVespera": {
+                  "type": "boolean",
+                  "description": "O plantão da noite da véspera, que pega a madrugada do dia do atendimento."
+                }
+              },
+              "required": [
+                "nome",
+                "funcao",
+                "inicio",
+                "fim",
+                "daVespera"
+              ]
+            },
+            "description": "Quem estava escalado: os da véspera primeiro, e depois em ordem alfabética."
+          }
+        },
+        "required": [
+          "status",
+          "profissionais"
+        ],
+        "description": "Quem estava no plantão do setor, no dia e no turno do atendimento, pela escala importada. A avaliação fica ligada à equipe, nunca a um profissional sozinho: a pesquisa não pergunta quem atendeu. No detalhe da avaliação, `equipe` é `null` quando nenhuma escala importada cobre o dia do atendimento; a API sempre manda o campo."
+      },
       "Erro": {
         "type": "object",
         "properties": {
@@ -687,6 +772,214 @@
           "erro"
         ],
         "description": "Corpo de toda resposta de erro da API."
+      },
+      "Escala": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoEscala"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusEscala"
+          },
+          "vigenteDesde": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A data de início (AAAA-MM-DD); `null` só no rascunho semanal.",
+            "example": "2026-12-07"
+          },
+          "vigenteAte": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "O último dia, na escala com datas; senão, `null`."
+          },
+          "arquivoNome": {
+            "type": "string",
+            "example": "escala-dezembro.xlsx"
+          },
+          "setores": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "nome": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "nome"
+              ]
+            },
+            "description": "Os setores da escala, por nome; para o Gestor, só os dele. No rascunho, o setor que a confirmação criaria vem com `id` `null`."
+          },
+          "plantoes": {
+            "type": "integer",
+            "description": "Os plantões, nos setores da lista."
+          },
+          "importadoPor": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "nome": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "nome"
+            ]
+          },
+          "importadoEm": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmadoEm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "status",
+          "vigenteDesde",
+          "vigenteAte",
+          "arquivoNome",
+          "setores",
+          "plantoes",
+          "importadoPor",
+          "importadoEm",
+          "confirmadoEm"
+        ],
+        "description": "Uma importação da planilha de escala."
+      },
+      "EscalaConfirmada": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoEscala"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusEscala"
+          },
+          "vigenteDesde": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A data de início (AAAA-MM-DD); `null` só no rascunho semanal.",
+            "example": "2026-12-07"
+          },
+          "vigenteAte": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "O último dia, na escala com datas; senão, `null`."
+          },
+          "arquivoNome": {
+            "type": "string",
+            "example": "escala-dezembro.xlsx"
+          },
+          "setores": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "nome": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "nome"
+              ]
+            },
+            "description": "Os setores da escala, por nome; para o Gestor, só os dele. No rascunho, o setor que a confirmação criaria vem com `id` `null`."
+          },
+          "plantoes": {
+            "type": "integer",
+            "description": "Os plantões, nos setores da lista."
+          },
+          "importadoPor": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "nome": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "nome"
+            ]
+          },
+          "importadoEm": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmadoEm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "linhasDeFora": {
+            "type": "integer",
+            "description": "As linhas com problema, que não entraram."
+          },
+          "avaliacoesVinculadas": {
+            "type": "integer",
+            "description": "As avaliações dos dias da escala, ligadas à equipe do plantão ou sem plantão."
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "status",
+          "vigenteDesde",
+          "vigenteAte",
+          "arquivoNome",
+          "setores",
+          "plantoes",
+          "importadoPor",
+          "importadoEm",
+          "confirmadoEm",
+          "linhasDeFora",
+          "avaliacoesVinculadas"
+        ],
+        "description": "A escala gravada e quantas avaliações ela ligou."
       },
       "Granularidade": {
         "type": "string",
@@ -1545,6 +1838,447 @@
         ],
         "description": "Um ponto da evolução do NPS."
       },
+      "PreviaDaEscala": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "O rascunho, que vai na confirmação."
+          },
+          "arquivoNome": {
+            "type": "string"
+          },
+          "tipo": {
+            "$ref": "#/components/schemas/TipoEscala"
+          },
+          "importadoEm": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "vigenteDesde": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "vigenteAte": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "vigenteDesde",
+              "vigenteAte"
+            ],
+            "description": "Na escala com datas, o primeiro e o último dia. Na semanal, `null`: a data de início é escolhida na confirmação."
+          },
+          "resumo": {
+            "type": "object",
+            "properties": {
+              "linhas": {
+                "type": "integer",
+                "description": "As linhas preenchidas da aba da escala."
+              },
+              "linhasComProblema": {
+                "type": "integer",
+                "description": "As que ficam de fora, em `problemas`."
+              },
+              "plantoes": {
+                "type": "integer",
+                "description": "Os plantões, com as mudanças propostas aplicadas: o de 12 horas conta em cada turno."
+              },
+              "profissionaisNovos": {
+                "type": "integer"
+              },
+              "profissionaisExistentes": {
+                "type": "integer"
+              },
+              "setores": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "O setor; `null` no setor que a confirmação cria."
+                    },
+                    "nome": {
+                      "type": "string"
+                    },
+                    "plantoes": {
+                      "type": "integer"
+                    },
+                    "turnos": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ],
+                            "description": "O turno; `null` no turno que a confirmação cria."
+                          },
+                          "nome": {
+                            "type": "string"
+                          },
+                          "plantoes": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "nome",
+                          "plantoes"
+                        ]
+                      },
+                      "description": "Os plantões por turno, na ordem dos turnos."
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "nome",
+                    "plantoes",
+                    "turnos"
+                  ]
+                },
+                "description": "Os plantões por setor e turno, por nome."
+              }
+            },
+            "required": [
+              "linhas",
+              "linhasComProblema",
+              "plantoes",
+              "profissionaisNovos",
+              "profissionaisExistentes",
+              "setores"
+            ]
+          },
+          "propostas": {
+            "type": "object",
+            "properties": {
+              "turnos": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PropostaDeTurno"
+                }
+              },
+              "setoresNovos": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PropostaDeSetor"
+                }
+              },
+              "setoresAusentes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SetorForaDaPlanilha"
+                }
+              }
+            },
+            "required": [
+              "turnos",
+              "setoresNovos",
+              "setoresAusentes"
+            ],
+            "description": "Só para o Super Admin; na prévia do Gestor, as listas vêm vazias."
+          },
+          "profissionais": {
+            "type": "object",
+            "properties": {
+              "novos": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "O profissional que já existe; `null` no novo."
+                    },
+                    "nome": {
+                      "type": "string"
+                    },
+                    "funcao": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "registro": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "nome",
+                    "funcao",
+                    "registro"
+                  ]
+                }
+              },
+              "existentes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "O profissional que já existe; `null` no novo."
+                    },
+                    "nome": {
+                      "type": "string"
+                    },
+                    "funcao": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "registro": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "nome",
+                    "funcao",
+                    "registro"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "novos",
+              "existentes"
+            ]
+          },
+          "problemas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemaDaLinha"
+            }
+          },
+          "avisos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvisoDaEscala"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "arquivoNome",
+          "tipo",
+          "importadoEm",
+          "periodo",
+          "resumo",
+          "propostas",
+          "profissionais",
+          "problemas",
+          "avisos"
+        ],
+        "description": "O que a planilha vai mudar, antes de mudar: nada é gravado até a confirmação, além do rascunho com a prévia."
+      },
+      "ProblemaDaLinha": {
+        "type": "object",
+        "properties": {
+          "linha": {
+            "type": "integer",
+            "description": "O número da linha na planilha; o cabeçalho é a 1.",
+            "example": 12
+          },
+          "mensagem": {
+            "type": "string",
+            "example": "Sem o profissional."
+          }
+        },
+        "required": [
+          "linha",
+          "mensagem"
+        ],
+        "description": "Um problema que deixa a linha de fora."
+      },
+      "PropostaDeSetor": {
+        "type": "object",
+        "properties": {
+          "chave": {
+            "type": "string",
+            "description": "Identifica a proposta na confirmação.",
+            "example": "utiadulto"
+          },
+          "nome": {
+            "type": "string",
+            "description": "O nome como está na planilha.",
+            "example": "UTI Adulto"
+          },
+          "unidade": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A unidade da aba Setores, se houver."
+          },
+          "descricao": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A descrição da aba Setores, que vai para o setor criado."
+          },
+          "linhas": {
+            "type": "integer",
+            "description": "As linhas da planilha com este setor."
+          },
+          "sugestao": {
+            "type": "object",
+            "properties": {
+              "acao": {
+                "type": "string",
+                "enum": [
+                  "CRIAR",
+                  "JUNTAR"
+                ]
+              },
+              "setorId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "O setor a que juntar; `null` ao criar."
+              },
+              "nome": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "O nome desse setor; `null` ao criar."
+              }
+            },
+            "required": [
+              "acao",
+              "setorId",
+              "nome"
+            ],
+            "description": "Juntar ao setor do sistema com o nome da unidade da aba Setores, se houver; senão, criar o setor, desativado."
+          }
+        },
+        "required": [
+          "chave",
+          "nome",
+          "unidade",
+          "descricao",
+          "linhas",
+          "sugestao"
+        ],
+        "description": "Um setor da planilha que o sistema não tem."
+      },
+      "PropostaDeTurno": {
+        "type": "object",
+        "properties": {
+          "chave": {
+            "type": "string",
+            "description": "Identifica a proposta na confirmação.",
+            "example": "turno-1"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": [
+              "AJUSTAR",
+              "CRIAR"
+            ],
+            "description": "`AJUSTAR`: o turno existe com outro horário. `CRIAR`: o turno não existe no sistema."
+          },
+          "turnoId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "O turno ajustado; `null` no turno novo."
+          },
+          "nome": {
+            "type": "string",
+            "description": "O nome do turno: o do sistema, ou o da planilha no turno novo."
+          },
+          "sistema": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "description": "HH:mm.",
+                "example": "07:00"
+              },
+              "fim": {
+                "type": "string",
+                "description": "HH:mm; menor que o início quando passa da meia-noite.",
+                "example": "13:00"
+              }
+            },
+            "required": [
+              "inicio",
+              "fim"
+            ],
+            "description": "O horário de hoje no sistema; `null` no turno novo."
+          },
+          "planilha": {
+            "type": "object",
+            "properties": {
+              "inicio": {
+                "type": "string",
+                "description": "HH:mm.",
+                "example": "07:00"
+              },
+              "fim": {
+                "type": "string",
+                "description": "HH:mm; menor que o início quando passa da meia-noite.",
+                "example": "13:00"
+              }
+            },
+            "required": [
+              "inicio",
+              "fim"
+            ],
+            "description": "O horário que mais aparece nas linhas do turno na planilha."
+          },
+          "linhas": {
+            "type": "integer",
+            "description": "As linhas da planilha com este horário."
+          }
+        },
+        "required": [
+          "chave",
+          "tipo",
+          "turnoId",
+          "nome",
+          "sistema",
+          "planilha",
+          "linhas"
+        ],
+        "description": "Ajustar o horário de um turno ou criar um turno. Aplicada por padrão; o turno novo aparece na pesquisa."
+      },
       "Ranking": {
         "type": "object",
         "properties": {
@@ -1768,6 +2502,9 @@
               "status"
             ],
             "description": "O pedido de retorno, se o paciente deixou o telefone; o número vem mascarado."
+          },
+          "equipe": {
+            "$ref": "#/components/schemas/EquipeDoPlantao"
           }
         },
         "required": [
@@ -1786,7 +2523,7 @@
           "comentario",
           "contato"
         ],
-        "description": "Uma avaliação inteira: o resumo, as perguntas, o comentário e o pedido de retorno."
+        "description": "Uma avaliação inteira: o resumo, as perguntas, o comentário, o pedido de retorno e quem estava no plantão."
       },
       "RespostaResumo": {
         "type": "object",
@@ -2101,6 +2838,30 @@
         ],
         "description": "Um setor que a pessoa pode escolher na pesquisa geral, com as perguntas dele."
       },
+      "SetorForaDaPlanilha": {
+        "type": "object",
+        "properties": {
+          "setorId": {
+            "type": "integer"
+          },
+          "nome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "setorId",
+          "nome"
+        ],
+        "description": "Um setor ativo do sistema que não aparece na planilha. Dá para desativá-lo; o padrão é manter."
+      },
+      "StatusEscala": {
+        "type": "string",
+        "enum": [
+          "RASCUNHO",
+          "CONFIRMADA"
+        ],
+        "description": "`RASCUNHO`: só a prévia, que não vale para nada. `CONFIRMADA`: gravada, com os plantões."
+      },
       "StatusRetorno": {
         "type": "string",
         "enum": [
@@ -2215,6 +2976,14 @@
           "resposta"
         ],
         "description": "O registro da ação. A nova ordem das perguntas e as sugestões do comentário são sobre o `setor`; a revelação do telefone, sobre a `resposta` do pedido de retorno."
+      },
+      "TipoEscala": {
+        "type": "string",
+        "enum": [
+          "SEMANAL",
+          "DATAS"
+        ],
+        "description": "`SEMANAL`: a planilha tem o dia da semana, e a semana se repete a partir da data de início. `DATAS`: a planilha tem a data de cada plantão, e a escala vale do primeiro ao último dia dela."
       },
       "TipoPergunta": {
         "type": "string",
@@ -8320,7 +9089,7 @@
           "Respostas"
         ],
         "summary": "Uma avaliação inteira",
-        "description": "O resumo da lista, as perguntas como o paciente as viu (o texto, a categoria e o tipo do momento da resposta), a nota de cada uma, o comentário e o pedido de retorno. Na avaliação interrompida, só as perguntas respondidas até ali, com a nota de 0 a 10 `null`. Cada nota de 1 a 5 vem classificada com os limites de agora. O telefone vem mascarado, com os 4 últimos dígitos; o número completo só sai em `POST /contatos/{id}/revelar-telefone`, com `contatos:ver`. Exige `respostas:ver`: o Super Admin, o Gestor e a Ouvidoria; o Visualizador não tem. Super Admin e Ouvidoria veem todos os setores; o Gestor, só os seus.",
+        "description": "O resumo da lista, as perguntas como o paciente as viu (o texto, a categoria e o tipo do momento da resposta), a nota de cada uma, o comentário e o pedido de retorno. Na avaliação interrompida, só as perguntas respondidas até ali, com a nota de 0 a 10 `null`. Cada nota de 1 a 5 vem classificada com os limites de agora. O telefone vem mascarado, com os 4 últimos dígitos; o número completo só sai em `POST /contatos/{id}/revelar-telefone`, com `contatos:ver`. Com uma escala importada que cobre o dia, `equipe` diz quem estava no plantão do setor e do turno (na Noite, também o plantão da véspera, que pega a madrugada). Exige `respostas:ver`: o Super Admin, o Gestor e a Ouvidoria; o Visualizador não tem. Super Admin e Ouvidoria veem todos os setores; o Gestor, só os seus.",
         "security": [
           {
             "tokenAcesso": []
@@ -8389,6 +9158,25 @@
                       "id": 31,
                       "telefoneMascarado": "•••• 0042",
                       "status": "NOVO"
+                    },
+                    "equipe": {
+                      "status": "VINCULADA_EQUIPE",
+                      "profissionais": [
+                        {
+                          "nome": "Paula Rezende",
+                          "funcao": "Enfermeira",
+                          "inicio": "13:00",
+                          "fim": "19:00",
+                          "daVespera": false
+                        },
+                        {
+                          "nome": "Rodrigo Pires",
+                          "funcao": "Médico plantonista",
+                          "inicio": "07:00",
+                          "fim": "19:00",
+                          "daVespera": false
+                        }
+                      ]
                     }
                   }
                 },
@@ -11837,6 +12625,809 @@
                   "erro": {
                     "codigo": "SEM_PERMISSAO",
                     "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/escalas": {
+      "get": {
+        "tags": [
+          "Escalas"
+        ],
+        "summary": "Escalas importadas",
+        "description": "As escalas confirmadas que têm algum setor da pessoa e os rascunhos que ela importou e não confirmou, da importação mais recente para a mais antiga. O Super Admin e o Gestor (`escalas:gerenciar`). O Gestor importa só as linhas dos seus setores, e as outras ficam de fora, com um aviso; a prévia dele não propõe mudanças nos turnos nem nos setores. Os setores de cada escala vêm só os da pessoa.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "pagina",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "porPagina",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uma página das escalas.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": 3,
+                      "tipo": "SEMANAL",
+                      "status": "CONFIRMADA",
+                      "vigenteDesde": "2026-12-07",
+                      "vigenteAte": null,
+                      "arquivoNome": "escala-dezembro.xlsx",
+                      "setores": [
+                        {
+                          "id": 1,
+                          "nome": "Internação"
+                        },
+                        {
+                          "id": 2,
+                          "nome": "Pronto Atendimento"
+                        }
+                      ],
+                      "plantoes": 12,
+                      "importadoPor": {
+                        "id": 1,
+                        "nome": "Administração"
+                      },
+                      "importadoEm": "2026-12-03T18:20:00.000Z",
+                      "confirmadoEm": "2026-12-03T18:22:00.000Z"
+                    }
+                  ],
+                  "meta": {
+                    "pagina": 1,
+                    "porPagina": 20,
+                    "total": 1
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Escala"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/Meta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: dados inválidos, com um item em `detalhes` para cada campo errado.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "contato.telefone",
+                        "mensagem": "Telefone com DDD, só números"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `escalas:gerenciar` (o Super Admin e o Gestor a têm) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/escalas/modelo.xlsx": {
+      "get": {
+        "tags": [
+          "Escalas"
+        ],
+        "summary": "Modelo da planilha de escala",
+        "description": "O modelo básico, para quem não tem planilha: a aba Escala, com as oito colunas (Dia da semana, Turno, Início, Término, Setor, Profissional, Função e Registro) e as listas dos dias e dos turnos, e a aba Leia-me, com o passo a passo. É o de `docs/modelos/escala-modelo.xlsx`, sem as linhas do exemplo.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "O modelo da planilha.",
+            "headers": {
+              "Content-Disposition": {
+                "description": "O nome com que o arquivo deve ser salvo.",
+                "schema": {
+                  "type": "string",
+                  "example": "attachment; filename=modelo-de-escala.xlsx"
+                }
+              },
+              "Cache-Control": {
+                "description": "O arquivo pode ter dados pessoais: não fica guardado em cache.",
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `escalas:gerenciar` (o Super Admin e o Gestor a têm) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/escalas/importar": {
+      "post": {
+        "tags": [
+          "Escalas"
+        ],
+        "summary": "Lê a planilha de escala e devolve a prévia",
+        "description": "Recebe a planilha como o hospital a mantém (`docs/escalas.md`) e devolve a prévia: os plantões por setor e turno, os profissionais novos e os que já existem, as mudanças propostas nos turnos e nos setores e os problemas de cada linha. Nada muda nos turnos, nos setores nem nas avaliações: a API grava só um rascunho com a prévia, que a confirmação usa. A aba da escala e as colunas são achadas pelo nome da primeira linha, sem diferença de maiúsculas, acentos e espaços; o horário vale como texto (`07:00`) ou como hora do Excel. O arquivo é lido na memória e não fica guardado. O Super Admin e o Gestor (`escalas:gerenciar`). O Gestor importa só as linhas dos seus setores, e as outras ficam de fora, com um aviso; a prévia dele não propõe mudanças nos turnos nem nos setores. A importação vai para o registro de ações.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "default": "escala.xlsx",
+              "description": "O nome do arquivo, para a lista das escalas.",
+              "example": "escala-dezembro.xlsx"
+            },
+            "required": false,
+            "description": "O nome do arquivo, para a lista das escalas.",
+            "name": "arquivo",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "A planilha `.xlsx`, o próprio arquivo no corpo, com até 5MB.",
+          "content": {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "A prévia, com o ID do rascunho.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": 3,
+                    "arquivoNome": "escala-dezembro.xlsx",
+                    "tipo": "SEMANAL",
+                    "importadoEm": "2026-12-03T18:20:00.000Z",
+                    "periodo": {
+                      "vigenteDesde": null,
+                      "vigenteAte": null
+                    },
+                    "resumo": {
+                      "linhas": 10,
+                      "linhasComProblema": 1,
+                      "plantoes": 11,
+                      "profissionaisNovos": 6,
+                      "profissionaisExistentes": 0,
+                      "setores": [
+                        {
+                          "id": 1,
+                          "nome": "Internação",
+                          "plantoes": 5,
+                          "turnos": [
+                            {
+                              "id": 1,
+                              "nome": "Manhã",
+                              "plantoes": 3
+                            },
+                            {
+                              "id": 2,
+                              "nome": "Tarde",
+                              "plantoes": 2
+                            }
+                          ]
+                        },
+                        {
+                          "id": null,
+                          "nome": "UTI Adulto",
+                          "plantoes": 6,
+                          "turnos": [
+                            {
+                              "id": 3,
+                              "nome": "Noite",
+                              "plantoes": 6
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "propostas": {
+                      "turnos": [
+                        {
+                          "chave": "turno-1",
+                          "tipo": "AJUSTAR",
+                          "turnoId": 1,
+                          "nome": "Manhã",
+                          "sistema": {
+                            "inicio": "07:00",
+                            "fim": "13:00"
+                          },
+                          "planilha": {
+                            "inicio": "07:00",
+                            "fim": "12:00"
+                          },
+                          "linhas": 3
+                        }
+                      ],
+                      "setoresNovos": [
+                        {
+                          "chave": "utiadulto",
+                          "nome": "UTI Adulto",
+                          "unidade": "Unidade de Terapia Intensiva",
+                          "descricao": "Leitos de terapia intensiva para adultos.",
+                          "linhas": 6,
+                          "sugestao": {
+                            "acao": "CRIAR",
+                            "setorId": null,
+                            "nome": null
+                          }
+                        }
+                      ],
+                      "setoresAusentes": [
+                        {
+                          "setorId": 4,
+                          "nome": "Raio-X"
+                        }
+                      ]
+                    },
+                    "profissionais": {
+                      "novos": [
+                        {
+                          "id": null,
+                          "nome": "Carla Menezes",
+                          "funcao": "Enfermeira",
+                          "registro": "COREN-RS 000101"
+                        }
+                      ],
+                      "existentes": []
+                    },
+                    "problemas": [
+                      {
+                        "linha": 7,
+                        "mensagem": "Sem o profissional."
+                      }
+                    ],
+                    "avisos": [
+                      {
+                        "linha": 4,
+                        "mensagem": "Nesta linha, a Manhã vai das 07:00 às 13:00, e nas outras, das 07:00 às 12:00."
+                      }
+                    ]
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PreviaDaEscala"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: o corpo vazio ou com outro `Content-Type`; o arquivo que não é `.xlsx` ou que não abre; acima de 5MB; sem a aba da escala (as colunas obrigatórias na primeira linha); sem nenhuma linha preenchida ou com mais de 10.000. A mensagem vem no topo e no campo `arquivo`.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Envie a planilha em .xlsx, como o modelo.",
+                    "detalhes": [
+                      {
+                        "campo": "arquivo",
+                        "mensagem": "Envie a planilha em .xlsx, como o modelo."
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `escalas:gerenciar` (o Super Admin e o Gestor a têm) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/escalas/{id}/confirmar": {
+      "post": {
+        "tags": [
+          "Escalas"
+        ],
+        "summary": "Confirma a escala com as mudanças escolhidas",
+        "description": "Aplica as mudanças escolhidas e grava a escala numa transação só: os turnos ajustados e criados, os setores criados (desativados) ou desativados, os profissionais, os plantões e o vínculo das avaliações dos dias da escala com a equipe do plantão. A proposta que não vier no corpo vale como sugerida; a desativação de um setor, só se vier. As linhas com problema ficam de fora, e o resto é gravado. Na escala semanal, ela vale a partir de `vigenteDesde` (o padrão é hoje); na com datas, nos dias dela. Importar de novo cria outra escala, sem apagar a anterior: para cada setor e dia, vale a confirmada mais recente que cobre o dia. Só quem importou confirma. A confirmação e cada mudança nos turnos e nos setores vão para o registro de ações.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "example": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "vigenteDesde": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Na escala semanal, a partir de quando ela vale (AAAA-MM-DD); o padrão é hoje, no horário de Brasília. Na escala com datas, não vai.",
+                    "example": "2026-12-07"
+                  },
+                  "turnos": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "chave": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "aplicar": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "chave",
+                        "aplicar"
+                      ]
+                    },
+                    "maxItems": 100,
+                    "default": [],
+                    "description": "Aplicar ou não cada proposta de turno, pela chave; a que não vier é aplicada."
+                  },
+                  "setoresNovos": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "chave": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "acao": {
+                          "type": "string",
+                          "enum": [
+                            "CRIAR",
+                            "JUNTAR",
+                            "DEIXAR_DE_FORA"
+                          ],
+                          "description": "`CRIAR` o setor, desativado; `JUNTAR` as linhas a `setorId`; `DEIXAR_DE_FORA` as linhas."
+                        },
+                        "setorId": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 2147483647,
+                          "description": "O setor a que juntar; só com `JUNTAR`."
+                        }
+                      },
+                      "required": [
+                        "chave",
+                        "acao"
+                      ]
+                    },
+                    "maxItems": 500,
+                    "default": [],
+                    "description": "O que fazer com cada setor novo, pela chave; o que não vier segue a sugestão."
+                  },
+                  "desativarSetores": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2147483647
+                    },
+                    "maxItems": 500,
+                    "default": [],
+                    "description": "Os setores fora da planilha a desativar; o padrão é manter todos."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A escala gravada.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": 3,
+                    "tipo": "SEMANAL",
+                    "status": "CONFIRMADA",
+                    "vigenteDesde": "2026-12-07",
+                    "vigenteAte": null,
+                    "arquivoNome": "escala-dezembro.xlsx",
+                    "setores": [
+                      {
+                        "id": 1,
+                        "nome": "Internação"
+                      },
+                      {
+                        "id": 2,
+                        "nome": "Pronto Atendimento"
+                      }
+                    ],
+                    "plantoes": 12,
+                    "importadoPor": {
+                      "id": 1,
+                      "nome": "Administração"
+                    },
+                    "importadoEm": "2026-12-03T18:20:00.000Z",
+                    "confirmadoEm": "2026-12-03T18:22:00.000Z",
+                    "linhasDeFora": 1,
+                    "avaliacoesVinculadas": 48
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EscalaConfirmada"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: uma chave que não está na prévia, um setor para juntar que não existe, um setor para desativar que a prévia não mostrou como fora da planilha, juntar a um setor que vai ser desativado, `vigenteDesde` fora do formato ou na escala com datas, ou nenhuma linha para gravar.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "turnos.0.chave",
+                        "mensagem": "Esta mudança não está na prévia."
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `escalas:gerenciar` (o Super Admin e o Gestor a têm) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: não existe escala com este ID, ou ela foi importada por outra pessoa.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Escala não encontrada.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONFLITO`: a escala já foi confirmada (\"Esta escala já foi confirmada.\"), ou os turnos ou os setores mudaram depois da prévia.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "CONFLITO",
+                    "mensagem": "Os turnos ou os setores mudaram depois da prévia. Envie a planilha de novo para ver a prévia atualizada.",
                     "detalhes": [],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
                   }

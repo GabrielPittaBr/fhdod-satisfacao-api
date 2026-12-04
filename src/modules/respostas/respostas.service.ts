@@ -8,9 +8,10 @@ import {
   podeAcessarSetor,
   type UsuarioAutenticado,
 } from '../../shared/security/acesso'
-import { respostasRepository, type RespostaDoBanco } from './respostas.repository'
+import { respostasRepository, type PartesDoDetalhe, type RespostaDoBanco } from './respostas.repository'
 import {
   MENSAGEM_RESPOSTA_NAO_ENCONTRADA,
+  type EquipeDoPlantao,
   type FiltrosDaListaDeRespostas,
   type RespostaDetalhe,
   type RespostaResumo,
@@ -18,6 +19,29 @@ import {
 
 function resumoDe({ enviadoEm, ...resposta }: RespostaDoBanco): RespostaResumo {
   return { ...resposta, enviadoEm: enviadoEm.toISOString() }
+}
+
+const colacao = new Intl.Collator('pt-BR')
+
+/**
+ * Quem estava no plantão, pelos vínculos da avaliação; `null` quando nenhuma escala cobre o dia. O plantão de um
+ * dia da semana ou de uma data diferentes dos do atendimento é o da noite da véspera.
+ */
+function equipeDe(vinculos: PartesDoDetalhe['vinculos'], dataAtendimento: string): EquipeDoPlantao | null {
+  const [primeiro] = vinculos
+  if (!primeiro) return null
+  const diaDaSemana = new Date(`${dataAtendimento}T00:00:00Z`).getUTCDay() || 7
+  const profissionais = vinculos
+    .flatMap(({ plantao }) => (plantao ? [plantao] : []))
+    .map(({ profissional, funcao, inicio, fim, diaDaSemana: doPlantao, data }) => ({
+      nome: profissional.nome,
+      funcao,
+      inicio,
+      fim,
+      daVespera: data ? data.toISOString().slice(0, 10) !== dataAtendimento : doPlantao !== diaDaSemana,
+    }))
+    .sort((a, b) => Number(b.daVespera) - Number(a.daVespera) || colacao.compare(a.nome, b.nome))
+  return { status: profissionais.length > 0 ? 'VINCULADA_EQUIPE' : 'NAO_VINCULADA', profissionais }
 }
 
 /**
@@ -81,6 +105,7 @@ export const respostasService = {
         telefoneMascarado: mascararTelefone(partes.contato.telefoneFinal),
         status: partes.contato.status,
       },
+      equipe: equipeDe(partes.vinculos, resposta.dataAtendimento),
     }
   },
 }

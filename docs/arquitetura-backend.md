@@ -39,7 +39,7 @@ flowchart LR
 | [`src/routes.ts`](../src/routes.ts) | Junta os roteadores dos módulos em `/api/v1` |
 | [`src/config/`](../src/config/) | `env.ts` (variáveis validadas com Zod ao iniciar), `logger.ts` (pino), `openapi.ts` (o documento OpenAPI) |
 | [`src/middlewares/`](../src/middlewares/) | `request-id`, `http-logger`, `rate-limit`, `authenticate`, `tv-token`, `authorize`, `setor-scope`, `validate`, `not-found`, `error-handler` |
-| [`src/modules/`](../src/modules/) | 15 módulos: `auditoria`, `auth`, `categorias`, `contatos`, `dashboard`, `docs`, `exportacao`, `health`, `perguntas`, `pesquisa`, `respostas`, `setores`, `turnos`, `tv-wall`, `usuarios` |
+| [`src/modules/`](../src/modules/) | 16 módulos: `auditoria`, `auth`, `categorias`, `contatos`, `dashboard`, `docs`, `escalas`, `exportacao`, `health`, `perguntas`, `pesquisa`, `respostas`, `setores`, `turnos`, `tv-wall`, `usuarios` |
 | [`src/shared/`](../src/shared/) | `constants/` (perfis, permissões, configurações), `errors/` (`AppError`), `http/` (paginação, filtros, download), `rules/` (NPS, classificação, médias, ranking, calendário), `security/` (cifra, senha, tokens, escopo) |
 | [`src/database/`](../src/database/) | O cliente Prisma único e os auxiliares de banco |
 | `src/generated/prisma/` | Cliente gerado pelo Prisma; não se edita |
@@ -88,7 +88,7 @@ No Express 5, um erro lançado numa função `async` chega sozinho ao `error-han
 | Padrão | Onde está | Problema que resolve | Ponto de vista |
 | --- | --- | --- | --- |
 | **Arquitetura em camadas** (Controller → Service → Repository) | Todo módulo | A regra fica testável sem HTTP e sem banco, e o mesmo service atende outro canal (o WhatsApp, na fase 3) | Manutenibilidade, escala |
-| **Repository** | `src/modules/*/*.repository.ts` (14) | Isola o Prisma e o SQL; trocar uma consulta não mexe na regra | Manutenibilidade |
+| **Repository** | `src/modules/*/*.repository.ts` (15) | Isola o Prisma e o SQL; trocar uma consulta não mexe na regra | Manutenibilidade |
 | **Service Layer** | `*.service.ts` | Regras, transações e auditoria num lugar só | Manutenibilidade |
 | **Cadeia de responsabilidade** (middlewares) | `src/middlewares/`, ordem em `createApp()` | Autenticação, autorização, escopo e validação compostos rota a rota, cada um podendo encerrar a requisição | Segurança, legibilidade |
 | **Factory** | `createApp()` em [`src/app.ts`](../src/app.ts); `criarAuthRoutes()`, `criarPesquisaRoutes()`, `criarLimiteDeLogin()` | Cada chamada monta uma aplicação (ou um limite) nova e independente: os testes criam a sua com o Supertest, com o contador de tentativas zerado | Testabilidade |
@@ -196,7 +196,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Exportações geradas na própria requisição | Volume baixo | Uma fila de geração, como a dos e-mails da fase 2 |
 | Painel e TV por consulta periódica | Indicadores mudam devagar | SSE (fase 3), avisando quando chega uma resposta |
 
-**Próximos módulos, já previstos no plano:** `ouvidoria/`, `notificacoes/` e `escalas/`, com `src/worker.ts` (fase 2); `integracoes/whatsapp/` (fase 3).
+**Próximos módulos, já previstos no plano:** `ouvidoria/` e `notificacoes/`, com `src/worker.ts` (fase 2); `integracoes/whatsapp/` (fase 3). O `escalas/` veio antes, no ticket 25.
 
 ## 8. Configuração e ambientes
 

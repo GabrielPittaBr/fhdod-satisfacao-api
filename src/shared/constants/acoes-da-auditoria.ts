@@ -39,6 +39,9 @@ export const ACOES_DA_AUDITORIA = [
   'criacao_de_tela_de_tv',
   'alteracao_de_status_de_tela_de_tv',
   'exclusao_de_tela_de_tv',
+  // Escalas.
+  'importacao_de_escala',
+  'confirmacao_de_escala',
 ] as const
 
 export type AcaoDaAuditoria = (typeof ACOES_DA_AUDITORIA)[number]

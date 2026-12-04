@@ -193,7 +193,7 @@ describe('tabelas, colunas e tipos', () => {
     return new Map(colunas.map((coluna) => [`${coluna.tabela}.${coluna.coluna}`, coluna]))
   }
 
-  it('tem as 14 tabelas do MVP', async () => {
+  it('tem as 14 tabelas do MVP e as 4 das escalas', async () => {
     const tabelas = await prisma.$queryRaw<{ nome: string }[]>`
       SELECT tablename AS nome FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
     `
@@ -214,6 +214,11 @@ describe('tabelas, colunas e tipos', () => {
         'tv_telas',
         'configuracoes',
         'auditoria',
+        // As escalas (docs/escalas.md).
+        'escalas',
+        'profissionais',
+        'plantoes',
+        'resposta_vinculos',
       ].sort(),
     )
   })
@@ -234,6 +239,9 @@ describe('tabelas, colunas e tipos', () => {
       classificacao: ['NORMAL', 'BAIXA', 'BAIXISSIMA'],
       tipo_comentario: ['ELOGIO', 'RECLAMACAO', 'SUGESTAO', 'OUTRO'],
       status_retorno: ['NOVO', 'PENDENTE', 'EM_ATENDIMENTO', 'RESOLVIDO'],
+      tipo_escala: ['SEMANAL', 'DATAS'],
+      status_escala: ['RASCUNHO', 'CONFIRMADA'],
+      status_vinculo: ['VINCULADA_EQUIPE', 'NAO_VINCULADA'],
     })
   })
 
@@ -336,6 +344,7 @@ describe('índices', () => {
     'configuracoes.atualizado_por_id': 'a tabela tem uma linha por configuração',
     'contatos_retorno.responsavel_id': 'o responsável pelo retorno é do fluxo da fase 2',
     'perguntas.categoria_id': 'as perguntas são buscadas pelo setor',
+    'plantoes.turno_id': 'os plantões são buscados pela escala e pelo setor, com o turno no mesmo índice',
     'respostas.turno_id': 'o filtro por turno vem sempre com o período, que já tem índice',
     'tv_telas.criado_por_id': 'as telas são poucas e nunca buscadas pelo autor',
   }
