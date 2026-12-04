@@ -882,7 +882,7 @@ Gravar cada resposta na hora guarda o que a pessoa respondeu mesmo se ela desist
 ### TV Wall
 
 - Tela cheia, tema escuro e números grandes, legíveis a distância.
-- Alterna a cada 15 s entre visão geral (NPS e total do mês), NPS por setor, evolução e destaques positivos.
+- Alterna a cada 15 s entre visão geral (NPS e total dos últimos 30 dias), NPS por setor, evolução e destaques positivos. A janela de 30 dias, e não o mês corrente, deixa a TV com números também nos primeiros dias de cada mês.
 - Atualiza os dados a cada 30 s. Se a rede cair, mantém os últimos números e mostra a hora da última atualização.
 - Nunca mostra comentários, reclamações ou dados pessoais: o endpoint da TV nem devolve esses campos.
 
