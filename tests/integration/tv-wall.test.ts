@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
 import {
-  DIAS_DOS_DESTAQUES,
+  DIAS_DOS_INDICADORES,
   MENSAGEM_TELA_INATIVA,
   MENSAGEM_TELA_NAO_ENCONTRADA,
   MINUTOS_ENTRE_ACESSOS,
@@ -66,7 +66,7 @@ async function tokenDe(dados: DadosDoUsuario = {}) {
   return emitirTokenDeAcesso(usuario.id)
 }
 
-function pedir(metodo: 'get' | 'post' | 'patch', caminho: string, token?: string) {
+function pedir(metodo: 'get' | 'post' | 'patch' | 'delete', caminho: string, token?: string) {
   const pedido = request(app)[metodo](`/api/v1${caminho}`)
   return token ? pedido.set('Authorization', bearer(token)) : pedido
 }
@@ -316,6 +316,75 @@ describe('PATCH /tv-telas/:id/status', () => {
   })
 })
 
+describe('DELETE /tv-telas/:id', () => {
+  it('sem login: 401; Gestor, Ouvidoria e Visualizador: 403; com a senha provisória: 403, sem apagar nada', async () => {
+    const { tela } = await criarTelaTv()
+
+    expect((await pedir('delete', `/tv-telas/${tela.id}`)).status).toBe(401)
+    for (const perfil of SEM_A_PERMISSAO) {
+      const resposta = await pedir('delete', `/tv-telas/${tela.id}`, await tokenDe({ perfil }))
+      expect(resposta.status, perfil).toBe(403)
+      expect(erroDe(resposta).codigo, perfil).toBe('SEM_PERMISSAO')
+    }
+    const provisoria = await tokenDe({ perfil: 'SUPER_ADMIN', trocarSenha: true })
+    expect((await pedir('delete', `/tv-telas/${tela.id}`, provisoria)).status).toBe(403)
+
+    expect(await telaNoBanco(tela.id)).toEqual(tela)
+  })
+
+  it('a tela ativa sai com 204, some da lista e o link para na consulta seguinte; as outras continuam', async () => {
+    const recepcao = await criarTelaTv({ nome: 'Recepção principal' })
+    const corredor = await criarTelaTv({ nome: 'Corredor da Internação' })
+    const admin = await tokenDe({ perfil: 'SUPER_ADMIN' })
+    await lerIndicadores(recepcao.token)
+
+    const resposta = await pedir('delete', `/tv-telas/${recepcao.tela.id}`, admin)
+
+    expect(resposta.status).toBe(204)
+    expect(resposta.text).toBe('')
+    expect(await prisma.tvTela.findUnique({ where: { id: recepcao.tela.id } })).toBeNull()
+    esperarTelaInativa(await indicadores(recepcao.token))
+    expect((await lerIndicadores(corredor.token)).tela).toBe('Corredor da Internação')
+    expect((await pedir('get', '/tv-telas', admin)).body).toMatchObject({
+      data: [{ id: corredor.tela.id, nome: 'Corredor da Internação', ativa: true }],
+    })
+  })
+
+  it('a tela desativada também sai, e o link dela continua parado', async () => {
+    const { tela, token } = await criarTelaTv({ ativa: false })
+    const admin = await tokenDe({ perfil: 'SUPER_ADMIN' })
+
+    expect((await pedir('delete', `/tv-telas/${tela.id}`, admin)).status).toBe(204)
+
+    expect(await prisma.tvTela.count()).toBe(0)
+    esperarTelaInativa(await indicadores(token))
+  })
+
+  it('tela inexistente ou já excluída: 404; ID que não é um inteiro positivo: 400 em id', async () => {
+    const { tela } = await criarTelaTv()
+    const admin = await tokenDe({ perfil: 'SUPER_ADMIN' })
+    await pedir('delete', `/tv-telas/${tela.id}`, admin).expect(204)
+
+    for (const id of [tela.id, 999]) {
+      const resposta = await pedir('delete', `/tv-telas/${id}`, admin)
+      expect(resposta.status, String(id)).toBe(404)
+      expect(erroDe(resposta)).toMatchObject({
+        codigo: 'NAO_ENCONTRADO',
+        mensagem: MENSAGEM_TELA_NAO_ENCONTRADA,
+      })
+    }
+    for (const id of ['0', '-1', 'abc', '1.5']) {
+      const resposta = await pedir('delete', `/tv-telas/${id}`, admin)
+      expect(resposta.status, id).toBe(400)
+      expect(erroDe(resposta).detalhes, id).toEqual([{ campo: 'id', mensagem: MENSAGEM_ID }])
+    }
+    // Excluída, a tela também não volta pelo PATCH: não há o que ativar.
+    expect((await pedir('patch', `/tv-telas/${tela.id}/status`, admin).send({ ativa: true })).status).toBe(
+      404,
+    )
+  })
+})
+
 describe('GET /tv/indicadores: o token da tela', () => {
   it('com o token de uma tela ativa: 200, com o nome da tela', async () => {
     const { token } = await criarTelaTv({ nome: 'Recepção principal' })
@@ -402,18 +471,19 @@ async function cenario() {
 }
 
 describe('GET /tv/indicadores: os números', () => {
-  it('o mês corrente pela data do atendimento, de todos os setores, também o desativado, com as contas do dashboard', async () => {
+  it(`os últimos ${DIAS_DOS_INDICADORES} dias pela data do atendimento, de todos os setores, também o desativado, com as contas do dashboard`, async () => {
+    // Os 30 dias, contando hoje, vão de 26/10 a 24/11.
     relogioEm(AGORA)
     const { pronto, pediatria, maternidade, responder } = await cenario()
-    await responder(pronto, '2026-11-01', { nps: 10, nota: 5 })
+    await responder(pronto, '2026-10-26', { nps: 10, nota: 5 })
     await responder(pronto, '2026-11-10', { nps: 9, nota: 4 })
     await responder(pronto, '2026-11-12', { nps: 8, nota: 3 })
     await responder(pronto, '2026-11-24', { nps: 3, nota: 1 })
     await responder(pediatria, '2026-11-20', { nps: 10, nota: 5 })
     await responder(pediatria, '2026-11-21', { nps: 9, nota: 5 })
     await responder(maternidade, '2026-11-05', { nps: 0, nota: 2 })
-    // Atendida em outubro e enviada em novembro: fora do mês.
-    await responder(pediatria, '2026-10-31', { nps: 0, nota: 1, enviadoEm: '2026-11-02T12:00:00Z' })
+    // Atendida na véspera do primeiro dia e enviada dentro dos 30 dias: fica de fora.
+    await responder(pediatria, '2026-10-25', { nps: 0, nota: 1, enviadoEm: '2026-11-02T12:00:00Z' })
     // Quem criou a tela não limita os números: a TV junta todos os setores.
     const gestor = await criarUsuario({ perfil: 'GESTOR', setorIds: [pronto.id] })
     const { token } = await criarTelaTv({ nome: 'Recepção principal', criadoPorId: gestor.id })
@@ -438,27 +508,29 @@ describe('GET /tv/indicadores: os números', () => {
     ])
 
     const doPainel = await pedir('get', '/dashboard/resumo', await tokenDe({ perfil: 'SUPER_ADMIN' })).query({
-      inicio: '2026-11-01',
+      inicio: '2026-10-26',
       fim: '2026-11-24',
       base: 'ATENDIMENTO',
     })
     expect((doPainel.body as { data: object }).data).toMatchObject(dados.mes)
   })
 
-  it('o mês é o de hoje em Brasília: às 23h30 do dia 30, ainda é novembro; à meia-noite, já é dezembro', async () => {
+  it('os 30 dias andam à meia-noite de Brasília e não zeram na virada do mês', async () => {
     const { pronto, responder } = await cenario()
+    await responder(pronto, '2026-11-01', { nps: 0, nota: 1 })
     await responder(pronto, '2026-11-30', { nps: 10, nota: 5 })
     const { token } = await criarTelaTv()
 
-    // 23h30 de 30/11 em Brasília.
+    // 23h30 de 30/11 em Brasília: os 30 dias vão de 01/11 a 30/11.
     relogioEm('2026-12-01T02:30:00Z')
-    expect((await lerIndicadores(token)).mes).toMatchObject({ nps: 100, total: 1 })
+    expect((await lerIndicadores(token)).mes).toMatchObject({ nps: 0, total: 2 })
 
-    // Meia-noite de 01/12 em Brasília.
+    // Meia-noite de 01/12 em Brasília: os 30 dias vão de 02/11 a 01/12. O dia 01/11 sai, e dezembro, ainda sem
+    // nenhuma resposta, não deixa a TV vazia.
     vi.setSystemTime(new Date('2026-12-01T03:00:00Z'))
     expect(await lerIndicadores(token)).toMatchObject({
-      mes: { nps: null, total: 0, promotores: 0, neutros: 0, detratores: 0, mediaEscala: null },
-      npsPorSetor: [],
+      mes: { nps: 100, total: 1, promotores: 1, neutros: 0, detratores: 0, mediaEscala: 5 },
+      npsPorSetor: [{ setor: 'Pronto Atendimento', nps: 100, total: 1 }],
     })
   })
 
@@ -495,7 +567,7 @@ describe('GET /tv/indicadores: os números', () => {
     ])
   })
 
-  it(`os destaques: o melhor ponto de até 3 setores diferentes, nos últimos ${DIAS_DOS_DESTAQUES} dias, com 5 notas ou mais`, async () => {
+  it(`os destaques: o melhor ponto de até 3 setores diferentes, nos últimos ${DIAS_DOS_INDICADORES} dias, com 5 notas ou mais`, async () => {
     // Os 30 dias, contando hoje, vão de 26/10 a 24/11.
     relogioEm(AGORA)
     const recepcao = await criarCategoria({ nome: 'Recepção', ordem: 1 })
@@ -557,7 +629,7 @@ describe('GET /tv/indicadores: os números', () => {
     ])
   })
 
-  it(`sem respostas: o mês zerado, nenhum setor, as ${SEMANAS_DA_EVOLUCAO} semanas vazias e nenhum destaque`, async () => {
+  it(`sem respostas: o resumo zerado, nenhum setor, as ${SEMANAS_DA_EVOLUCAO} semanas vazias e nenhum destaque`, async () => {
     relogioEm(AGORA)
     const { token } = await criarTelaTv({ nome: 'Recepção principal' })
 

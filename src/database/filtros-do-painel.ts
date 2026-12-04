@@ -15,20 +15,32 @@ export function diaDaResposta(base: BaseData): Prisma.Sql {
     : Prisma.sql`r.data_atendimento`
 }
 
-/** O instante em que começa um dia de Brasília (`AAAA-MM-DD`), mais `dias` dias. */
-function inicioDoDia(data: string, dias = 0): Prisma.Sql {
+/**
+ * O instante em que começa um dia de Brasília (`AAAA-MM-DD`), mais `dias` dias. Também o período da auditoria,
+ * que compara o instante gravado com os dias de Brasília.
+ */
+export function inicioDoDia(data: string, dias = 0): Prisma.Sql {
   return Prisma.sql`((${data}::date + ${dias}::int)::timestamp AT TIME ZONE ${FUSO_DE_BRASILIA})`
 }
 
 /**
+ * A avaliação conta no painel se chegou à nota de 0 a 10 ou tem pelo menos uma resposta. A sem nada é a de quem
+ * respondeu uma pergunta, voltou, pulou e saiu antes da nota: avaliação sem resposta nenhuma não existe (ticket
+ * 30). A concluída passa pela primeira condição, sem olhar os itens.
+ */
+export const AVALIACAO_COM_RESPOSTA = Prisma.sql`(r.concluida_em IS NOT NULL OR EXISTS (
+  SELECT 1 FROM resposta_itens item_da_avaliacao WHERE item_da_avaliacao.resposta_id = r.id))`
+
+/**
  * As condições do `WHERE` para os filtros e o escopo de quem pede. Com `setorIds`, só esses setores, mesmo sem
- * filtro de setor: é o escopo do Gestor e do Visualizador dentro da própria consulta; com `null`, todos.
+ * filtro de setor: é o escopo do Gestor e do Visualizador dentro da própria consulta; com `null`, todos. A
+ * avaliação sem resposta nenhuma nunca entra.
  *
  * Com a base do envio, o período vira um intervalo de instantes (da meia-noite do início à meia-noite depois
  * do fim, em Brasília), que usa o índice de `(setor_id, enviado_em)`; converter cada linha para o dia não usaria.
  */
 export function condicoesDoPainel(filtros: FiltrosDoPainel, setorIds: readonly number[] | null): Prisma.Sql {
-  const condicoes: Prisma.Sql[] = []
+  const condicoes: Prisma.Sql[] = [AVALIACAO_COM_RESPOSTA]
   if (setorIds !== null) condicoes.push(Prisma.sql`r.setor_id = ANY(${[...setorIds]}::int[])`)
   if (filtros.setorId !== undefined) condicoes.push(Prisma.sql`r.setor_id = ${filtros.setorId}`)
   if (filtros.turnoId !== undefined) condicoes.push(Prisma.sql`r.turno_id = ${filtros.turnoId}`)
@@ -44,5 +56,5 @@ export function condicoesDoPainel(filtros: FiltrosDoPainel, setorIds: readonly n
     if (filtros.fim !== undefined) condicoes.push(Prisma.sql`r.data_atendimento <= ${filtros.fim}::date`)
   }
 
-  return condicoes.length > 0 ? Prisma.join(condicoes, ' AND ') : Prisma.sql`TRUE`
+  return Prisma.join(condicoes, ' AND ')
 }

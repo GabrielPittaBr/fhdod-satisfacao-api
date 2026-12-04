@@ -119,6 +119,7 @@ describe('authenticate', () => {
       perfil: 'GESTOR',
       trocarSenha: false,
       permissoes: [
+        'auditoria:ver',
         'perguntas:gerenciar',
         'dashboard:ver',
         'respostas:ver',

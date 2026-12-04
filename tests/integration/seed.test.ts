@@ -69,11 +69,11 @@ async function lerBanco() {
 }
 
 describe('seed base', () => {
-  it('cria as 7 categorias, os 3 turnos provisórios e as 8 configurações do plano', async () => {
+  it('cria as 7 categorias, os 3 turnos da escala e as 9 configurações do plano', async () => {
     await expect(semearBase(prisma, COM_ADMIN)).resolves.toEqual({
       categorias: 7,
       turnos: 3,
-      configuracoes: 8,
+      configuracoes: 9,
       superAdmin: 1,
     })
 
@@ -139,7 +139,7 @@ describe('seed base', () => {
     })
 
     expect(saida).toContain(
-      'Seed base concluído. Novos registros: 7 categorias, 3 turnos, 8 configurações e 1 Super Admin.',
+      'Seed base concluído. Novos registros: 7 categorias, 3 turnos, 9 configurações e 1 Super Admin.',
     )
     await expect(lerBanco()).resolves.toMatchObject({
       configuracoes: CONFIGURACOES,

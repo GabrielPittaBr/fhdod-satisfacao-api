@@ -44,10 +44,12 @@ interface RespostaResumo {
   canal: string
   dataAtendimento: string
   turno: string
-  nps: number
+  nps: number | null
   classificacao: string
   enviadoEm: string
+  concluida: boolean
   temComentario: boolean
+  temMotivo: boolean
   pediuRetorno: boolean
 }
 interface Lista {
@@ -227,7 +229,9 @@ describe('GET /respostas', () => {
           nps: 3,
           classificacao: 'BAIXA',
           enviadoEm: '2026-11-10T01:30:00.000Z',
+          concluida: true,
           temComentario: true,
+          temMotivo: false,
           pediuRetorno: true,
         },
       ],
@@ -362,6 +366,20 @@ describe('GET /respostas', () => {
     ])
   })
 
+  it('temMotivo marca as avaliações em que o paciente contou o motivo de uma nota ruim', async () => {
+    const { pronto, responder } = await cenario()
+    const comMotivo = await responder(pronto.id, { nota: 1, motivo: 'A recepção demorou a me atender.' })
+    const semMotivo = await responder(pronto.id, { nota: 1 })
+    const token = await tokenDe({ perfil: 'OUVIDORIA' })
+
+    const marcas = (await listar({}, token)).data.map(({ id, temMotivo }) => ({ id, temMotivo }))
+
+    expect(marcas).toEqual([
+      { id: semMotivo.id, temMotivo: false },
+      { id: comMotivo.id, temMotivo: true },
+    ])
+  })
+
   it('400 com o campo e a mensagem de cada filtro errado', async () => {
     const token = await tokenDe({ perfil: 'SUPER_ADMIN' })
 
@@ -427,6 +445,7 @@ describe('GET /respostas/:id', () => {
       turnoId: turno.id,
       perguntaIds: perguntas.map(({ id }) => id),
       nota: 2,
+      motivo: 'Ninguém me disse quanto ia demorar.',
       nps: 4,
       classificacao: 'BAIXA',
       dataAtendimento: '2026-11-10',
@@ -457,7 +476,9 @@ describe('GET /respostas/:id', () => {
         nps: 4,
         classificacao: 'BAIXA',
         enviadoEm: '2026-11-10T14:22:00.000Z',
+        concluida: true,
         temComentario: true,
+        temMotivo: true,
         pediuRetorno: true,
         itens: [
           {
@@ -468,6 +489,7 @@ describe('GET /respostas/:id', () => {
             valorNumero: 2,
             valorTexto: null,
             classificacao: 'BAIXA',
+            motivo: 'Ninguém me disse quanto ia demorar.',
           },
           {
             perguntaId: perguntas[1]!.id,
@@ -477,6 +499,7 @@ describe('GET /respostas/:id', () => {
             valorNumero: null,
             valorTexto: 'SIM',
             classificacao: null,
+            motivo: null,
           },
           {
             perguntaId: perguntas[2]!.id,
@@ -486,6 +509,7 @@ describe('GET /respostas/:id', () => {
             valorNumero: null,
             valorTexto: 'Pouco',
             classificacao: null,
+            motivo: null,
           },
           {
             perguntaId: perguntas[3]!.id,
@@ -495,10 +519,13 @@ describe('GET /respostas/:id', () => {
             valorNumero: null,
             valorTexto: 'Sim',
             classificacao: null,
+            motivo: null,
           },
         ],
         comentario: { tipo: 'RECLAMACAO', texto: 'Esperei mais de duas horas.' },
         contato: { id: contato.id, telefoneMascarado: '•••• 0042', status: 'NOVO' },
+        // Sem escala importada, a avaliação não tem a equipe do plantão.
+        equipe: null,
       },
     })
     expect(detalhe.text).not.toContain(DIGITOS)
@@ -513,7 +540,14 @@ describe('GET /respostas/:id', () => {
     const { body } = await pedirDetalhe(resposta.id, token).expect(200)
 
     expect(body).toMatchObject({
-      data: { temComentario: false, pediuRetorno: false, comentario: null, contato: null },
+      data: {
+        temComentario: false,
+        temMotivo: false,
+        pediuRetorno: false,
+        comentario: null,
+        contato: null,
+        equipe: null,
+      },
     })
   })
 
@@ -556,5 +590,54 @@ describe('GET /respostas/:id', () => {
     const { body } = await pedirDetalhe(resposta.id, token).expect(200)
     expect(body).toMatchObject({ data: { contato: { telefoneMascarado: '•••• 0007' } } })
     expect(await ids({ comRetorno: true }, token)).toEqual([resposta.id])
+  })
+})
+
+describe('avaliações que pararam antes da nota de 0 a 10 (ticket 30)', () => {
+  it('a lista traz `concluida`, filtra pela situação e, pelo NPS, põe as sem nota no fim', async () => {
+    const { pronto, responder } = await cenario()
+    const concluida = await responder(pronto.id, { nps: 7, enviadoEm: '2026-11-10T12:00:00Z' })
+    const interrompida = await responder(pronto.id, { nps: null, enviadoEm: '2026-11-10T13:00:00Z' })
+    const outra = await responder(pronto.id, { nps: 2, enviadoEm: '2026-11-10T14:00:00Z' })
+    // Sem resposta nenhuma (a pessoa apagou a única que deu): não aparece, nem pelo ID.
+    const vazia = await criarResposta({ setorId: pronto.id, nps: null, dataAtendimento: '2026-11-10' })
+    const token = await tokenDe({ perfil: 'SUPER_ADMIN' })
+
+    const lista = await listar({}, token)
+    expect(lista.data.map(({ id, nps, concluida: c }) => ({ id, nps, concluida: c }))).toEqual([
+      { id: outra.id, nps: 2, concluida: true },
+      { id: interrompida.id, nps: null, concluida: false },
+      { id: concluida.id, nps: 7, concluida: true },
+    ])
+    expect(lista.meta.total).toBe(3)
+    expect(await ids({ situacao: 'INTERROMPIDA' }, token)).toEqual([interrompida.id])
+    expect(await ids({ situacao: 'CONCLUIDA' }, token)).toEqual([outra.id, concluida.id])
+    expect(await ids({ ordenarPor: 'nps', ordem: 'desc' }, token)).toEqual([
+      concluida.id,
+      outra.id,
+      interrompida.id,
+    ])
+    expect(await ids({ ordenarPor: 'nps', ordem: 'asc' }, token)).toEqual([
+      outra.id,
+      concluida.id,
+      interrompida.id,
+    ])
+
+    const detalhe = await pedirDetalhe(interrompida.id, token)
+    expect(detalhe.status).toBe(200)
+    expect(detalhe.body.data).toMatchObject({ id: interrompida.id, nps: null, concluida: false })
+    expect(detalhe.body.data.itens).toHaveLength(1)
+    expect((await pedirDetalhe(vazia.id, token)).status).toBe(404)
+  })
+
+  it('situação fora da lista: 400 em `situacao`', async () => {
+    const token = await tokenDe({ perfil: 'SUPER_ADMIN' })
+
+    const resposta = await pedirLista({ situacao: 'PARADA' }, token)
+
+    expect(resposta.status).toBe(400)
+    expect(erroDe(resposta).detalhes).toEqual([
+      { campo: 'situacao', mensagem: 'Escolha concluídas ou interrompidas' },
+    ])
   })
 })

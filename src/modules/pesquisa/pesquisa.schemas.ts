@@ -4,8 +4,8 @@ import { hojeEmBrasilia } from '../../shared/rules/calendario'
 import { CLASSIFICACOES } from '../../shared/rules/classificar-nota'
 import { telefoneValido } from '../../shared/rules/telefone'
 import { canalSchema } from '../../shared/http/canal'
-import { idNoCorpo, idParams } from '../../shared/http/parametros'
-import { tipoPerguntaSchema } from '../perguntas/perguntas.schemas'
+import { idNoCorpo, idParams, idSchema } from '../../shared/http/parametros'
+import { sugestoesDoComentarioSchema, tipoPerguntaSchema } from '../perguntas/perguntas.schemas'
 
 export const MENSAGEM_PESQUISA_INDISPONIVEL = 'Esta pesquisa não está disponível.'
 export const MENSAGEM_JA_ENVIADA = 'Esta avaliação já foi enviada. Obrigado por responder!'
@@ -13,6 +13,7 @@ export const MENSAGEM_NPS = 'Obrigatório, de 0 a 10'
 export const MENSAGEM_DATA_FUTURA = 'Informe uma data que não seja futura'
 export const MENSAGEM_TURNO = 'Escolha o turno do atendimento'
 export const MENSAGEM_ISCA = 'Deixe este campo em branco'
+export const MENSAGEM_SEM_RESPOSTA = 'Responda pelo menos uma pergunta ou a nota de 0 a 10'
 
 /** Os problemas de cada item, no campo do item (`itens.0`) ou do valor (`itens.0.valorNumero`). */
 export const MENSAGENS_DOS_ITENS = {
@@ -22,13 +23,19 @@ export const MENSAGENS_DOS_ITENS = {
   simNao: 'Responda sim ou não',
   opcao: 'Escolha uma das opções',
   texto: (limite: number) => `Escreva a resposta, com até ${limite} caracteres`,
+  motivoForaDaNota: (ateNota: number) => `O motivo só vale para as notas de 1 a ${ateNota} dos rostinhos`,
+  motivoVazio: 'Escreva o motivo, ou deixe-o de fora',
+  motivoLongo: (limite: number) => `O motivo pode ter até ${limite} caracteres`,
 } as const
 
 /** As respostas aceitas numa pergunta de sim ou não. */
 export const RESPOSTAS_SIM_NAO = ['SIM', 'NAO'] as const
 
-/** O token de complemento vale por 30 minutos ("Autenticação e sessão", no plano). */
-export const VALIDADE_DO_COMPLEMENTO_MS = 30 * 60 * 1000
+/**
+ * O token da avaliação vale por 30 minutos depois da última gravação ("Autenticação e sessão", no plano): cada
+ * resposta, a nota e o reenvio estendem o prazo.
+ */
+export const VALIDADE_DO_TOKEN_MS = 30 * 60 * 1000
 
 /** O filtro de classificação fora dos valores aceitos, na lista de respostas. */
 export const MENSAGEM_CLASSIFICACAO = 'Escolha normal, baixa ou baixíssima'
@@ -48,6 +55,32 @@ const slugParams = z.object({
 
 export const abrirPesquisa = { params: slugParams }
 
+export const motivoDaPerguntaSchema = z
+  .object({
+    ateNota: z
+      .number()
+      .int()
+      .meta({
+        description:
+          'Até esta nota (incluída), a pesquisa pergunta o motivo, numa caixa de texto que dá para pular. Vem da ' +
+          'configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim.',
+        example: 2,
+      }),
+    sugestoes: z
+      .array(z.string())
+      .optional()
+      .meta({
+        description:
+          'As frases prontas que quem cadastrou a pergunta escolheu, na ordem, para a pessoa tocar e pôr na caixa ' +
+          'do motivo, onde dá para mudá-las. Vazia: sem sugestões. A API sempre a manda.',
+        example: ['Esperei muito tempo', 'Faltou informação'],
+      }),
+  })
+  .meta({
+    id: 'MotivoDaPergunta',
+    description: 'Quando a pesquisa pergunta o motivo da nota, e as frases prontas para responder.',
+  })
+
 export const perguntaPublicaSchema = z
   .object({
     id: z.number().int(),
@@ -55,6 +88,10 @@ export const perguntaPublicaSchema = z
     tipo: tipoPerguntaSchema,
     opcoes: z.array(z.string()).nullable().meta({
       description: 'As opções da múltipla escolha, na ordem em que aparecem; `null` nos outros tipos.',
+    }),
+    motivo: motivoDaPerguntaSchema.nullable().optional().meta({
+      description:
+        'Na escala de 1 a 5, até qual nota perguntar o motivo e as sugestões dele; `null` nos outros tipos.',
     }),
   })
   .meta({ id: 'PerguntaPublica', description: 'Pergunta ativa da pesquisa, como o paciente a vê.' })
@@ -74,6 +111,10 @@ const turnoDaPesquisaSchema = z.object({
 
 const npsTextoSchema = z.string().meta({ description: 'O texto da pergunta de 0 a 10.' })
 
+// Sem descrição própria: com o `.meta()`, o documento repetiria o objeto inteiro no lugar da referência ao
+// `SugestoesDoComentario`, e o front perderia o tipo com nome. A descrição do componente explica o campo.
+const sugestoesDoComentarioDoSetorSchema = sugestoesDoComentarioSchema.optional()
+
 const textoLimiteCaracteresSchema = z
   .number()
   .int()
@@ -81,7 +122,11 @@ const textoLimiteCaracteresSchema = z
 
 export const pesquisaPublicaSchema = z
   .object({
-    setor: z.object({ nome: z.string(), slug: z.string() }),
+    setor: z.object({
+      nome: z.string(),
+      slug: z.string(),
+      sugestoesDoComentario: sugestoesDoComentarioDoSetorSchema,
+    }),
     perguntas: z.array(perguntaPublicaSchema).meta({ description: 'Só as ativas, na ordem da pesquisa.' }),
     turnos: z
       .array(turnoDaPesquisaSchema)
@@ -120,6 +165,7 @@ export const setorDaPesquisaSchema = z
     perguntas: z
       .array(perguntaPublicaSchema)
       .meta({ description: 'Só as ativas, na ordem da pesquisa do setor. Pode ser vazia.' }),
+    sugestoesDoComentario: sugestoesDoComentarioDoSetorSchema,
   })
   .meta({
     id: 'SetorDaPesquisa',
@@ -161,6 +207,15 @@ const itemEnvioSchema = z
           'No sim ou não, `SIM` ou `NAO`; na múltipla escolha, uma das opções, como veio na pesquisa; no texto ' +
           'livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem).',
       }),
+    motivo: z
+      .string()
+      .optional()
+      .meta({
+        description:
+          'Só na escala de 1 a 5, com a nota até o `motivo.ateNota` da pergunta: o que não foi bom, não vazio e ' +
+          'dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular.',
+        example: 'Esperei muito para ser chamado.',
+      }),
   })
   .meta({ id: 'ItemEnvio', description: 'A resposta de uma pergunta. A pergunta pulada não vem.' })
 
@@ -195,6 +250,16 @@ const npsSchema = z
   .max(10, MENSAGEM_NPS)
   .meta({ description: 'A nota de 0 a 10, obrigatória.', example: 6 })
 
+const chaveDaPesquisaGeralSchema = z
+  .uuid('Chave da pesquisa geral inválida')
+  .optional()
+  .meta({
+    description:
+      'Só na pesquisa geral: um UUID que o front cria quando a pessoa começa e repete na criação da avaliação de ' +
+      'cada setor e no envio da nota. Com ele, a pesquisa geral conta uma vez só no limite de envios por IP.',
+    example: '0c5d8f3e-2b71-4a96-9e08-7d1f4a6c3b25',
+  })
+
 const iscaSchema = z
   .string()
   .max(0, MENSAGEM_ISCA)
@@ -212,10 +277,25 @@ const envioRespostaBody = z
     dataAtendimento: dataAtendimentoSchema,
     turnoId: turnoIdSchema,
     itens: itensSchema,
-    nps: npsSchema,
+    nps: npsSchema.optional().meta({
+      description:
+        'A nota de 0 a 10, que conclui a avaliação. Sem ela, a avaliação fica aberta: as próximas respostas vão ' +
+        'pelo token, e a nota, pelo `PUT /publico/respostas/{id}/nps`.',
+      example: 6,
+    }),
+    chaveDaPesquisaGeral: chaveDaPesquisaGeralSchema,
     site: iscaSchema,
   })
-  .meta({ id: 'EnvioResposta', description: 'Uma avaliação, gravada ao confirmar a nota de 0 a 10.' })
+  .refine(({ itens, nps }) => itens.length > 0 || nps !== undefined, {
+    message: MENSAGEM_SEM_RESPOSTA,
+    path: ['itens'],
+  })
+  .meta({
+    id: 'EnvioResposta',
+    description:
+      'A criação da avaliação, na primeira resposta, ou o envio com tudo de uma vez: as respostas dadas e, se a ' +
+      'pessoa chegou a ela, a nota de 0 a 10. Avaliação sem resposta nenhuma não existe.',
+  })
 
 export const enviarResposta = { params: slugParams, body: envioRespostaBody }
 
@@ -223,22 +303,36 @@ export type EnvioResposta = z.output<typeof envioRespostaBody>
 
 const tokenComplementoSchema = z.string().meta({
   description:
-    'Para anexar o comentário e o telefone, no cabeçalho `X-Complemento-Token`, uma vez só. Um reenvio com a ' +
-    'mesma chave recebe outro, que substitui este.',
+    'O token da avaliação, no cabeçalho `X-Complemento-Token`: grava as próximas respostas, a nota de 0 a 10 e, ' +
+    'depois dela, o comentário e o telefone, uma vez só. Um reenvio com a mesma chave recebe outro, que ' +
+    'substitui este.',
 })
 
 const expiraEmSchema = z.iso
   .datetime()
-  .meta({ description: 'Até quando o token vale: 30 minutos depois do envio.' })
+  .meta({ description: 'Até quando o token vale: 30 minutos depois da última gravação.' })
+
+const concluidaNoContratoSchema = z
+  .boolean()
+  .optional()
+  .meta({
+    description:
+      'A avaliação tem a nota de 0 a 10: as respostas não mudam mais, e falta só o complemento. A API sempre o ' +
+      'manda; é opcional no contrato só para não quebrar quem já usava a resposta.',
+  })
 
 export const respostaCriadaSchema = z
   .object({
     id: z.number().int(),
     classificacao: classificacaoSchema,
+    concluida: concluidaNoContratoSchema,
     tokenComplemento: tokenComplementoSchema,
     expiraEm: expiraEmSchema,
   })
-  .meta({ id: 'RespostaCriada', description: 'A avaliação gravada.' })
+  .meta({
+    id: 'RespostaCriada',
+    description: 'A avaliação gravada, com a classificação pelo que ela tem até aqui.',
+  })
 
 export type RespostaCriada = z.output<typeof respostaCriadaSchema>
 
@@ -274,6 +368,7 @@ const envioGeralBody = z
     dataAtendimento: dataAtendimentoSchema,
     turnoId: turnoIdSchema,
     nps: npsSchema,
+    chaveDaPesquisaGeral: chaveDaPesquisaGeralSchema,
     site: iscaSchema,
     setores: z
       .array(envioDoSetorSchema, { error: MENSAGENS_DO_ENVIO_GERAL.setores })
@@ -305,14 +400,15 @@ const envioGeralBody = z
       .meta({
         description:
           `De 1 a ${MAXIMO_DE_SETORES_NO_ENVIO} setores, sem repetir o setor nem a chave, na ordem em que a ` +
-          'pessoa os escolheu. Cada um vira uma avaliação, com a nota, a data e o turno do envio.',
+          'pessoa os escolheu. Cada um vira uma avaliação, com a nota, a data e o turno do envio; o setor ' +
+          'cuja avaliação já nasceu, na primeira resposta dele, vai com a mesma chave daquela criação.',
       }),
   })
   .meta({
     id: 'EnvioGeral',
     description:
-      'A avaliação de um ou mais setores, da pesquisa geral, gravada ao confirmar a nota de 0 a 10. A nota vale ' +
-      'para todos os setores escolhidos.',
+      'A nota de 0 a 10 da pesquisa geral, que vale para todos os setores escolhidos, com as respostas de cada ' +
+      'um. Conclui as avaliações que já nasceram e cria as dos setores sem resposta.',
   })
 
 export const enviarRespostasGerais = { body: envioGeralBody }
@@ -324,6 +420,7 @@ export const respostaCriadaDoSetorSchema = z
     slug: z.string().meta({ description: 'O setor desta avaliação, como veio no envio.' }),
     id: z.number().int(),
     classificacao: classificacaoSchema,
+    concluida: concluidaNoContratoSchema,
     tokenComplemento: tokenComplementoSchema,
     expiraEm: expiraEmSchema,
   })
@@ -335,13 +432,66 @@ export const respostaCriadaDoSetorSchema = z
 
 export type RespostaCriadaDoSetor = z.output<typeof respostaCriadaDoSetorSchema>
 
-// ---------- POST /publico/respostas/:id/complemento ----------
+// ---------- PUT e DELETE /publico/respostas/:id/itens/:perguntaId e PUT /publico/respostas/:id/nps ----------
 
-/** O cabeçalho que leva o token de complemento devolvido no envio. */
+/**
+ * O cabeçalho que leva o token da avaliação, devolvido na criação. O nome vem de quando o token só servia ao
+ * complemento.
+ */
 export const CABECALHO_DO_COMPLEMENTO = 'X-Complemento-Token'
+
+/** O 401 das respostas e da nota, para o token que falta, é de outra avaliação, venceu ou já foi usado. */
+export const MENSAGEM_PRAZO_DA_AVALIACAO = 'O prazo para responder esta avaliação terminou.'
+
+const respostaDaPerguntaParams = z.object({
+  id: idSchema.meta({ description: 'A avaliação, o `id` devolvido na criação.', example: 845 }),
+  perguntaId: idSchema.meta({ description: 'Uma pergunta ativa do setor da avaliação.', example: 12 }),
+})
+
+const respostaDaPerguntaBody = itemEnvioSchema.omit({ perguntaId: true }).meta({
+  id: 'RespostaDaPergunta',
+  description: 'A resposta de uma pergunta, gravada na hora, com as mesmas regras de valor do envio.',
+  example: { valorNumero: 2, motivo: 'Esperei muito para ser chamado.' },
+})
+
+export const gravarRespostaDaPergunta = { params: respostaDaPerguntaParams, body: respostaDaPerguntaBody }
+
+export type RespostaDaPergunta = z.output<typeof respostaDaPerguntaBody>
+
+export const apagarRespostaDaPergunta = { params: respostaDaPerguntaParams }
+
+const notaBody = z
+  .object({ nps: npsSchema })
+  .meta({ id: 'NotaDaAvaliacao', description: 'A nota de 0 a 10, que conclui a avaliação.' })
+
+export const gravarNota = { params: idParams, body: notaBody }
+
+export const avaliacaoGravadaSchema = z
+  .object({
+    id: z.number().int(),
+    classificacao: classificacaoSchema,
+    concluida: z.boolean().meta({
+      description: 'A avaliação tem a nota de 0 a 10: as respostas não mudam mais, e falta só o complemento.',
+    }),
+    expiraEm: expiraEmSchema,
+  })
+  .meta({
+    id: 'AvaliacaoGravada',
+    description:
+      'A avaliação depois de uma gravação, com a classificação refeita pelo que ela tem e o novo prazo do ' +
+      'token, que continua o mesmo.',
+  })
+
+export type AvaliacaoGravada = z.output<typeof avaliacaoGravadaSchema>
+
+// ---------- POST /publico/respostas/:id/complemento ----------
 
 /** O 401 do complemento, para o token que falta, é de outra avaliação, venceu ou já foi usado. */
 export const MENSAGEM_PRAZO_DO_COMPLEMENTO = 'O prazo para complementar esta avaliação terminou.'
+
+/** O 409 do complemento antes da nota de 0 a 10: o comentário e o telefone vêm depois dela. */
+export const MENSAGEM_NOTA_ANTES_DO_COMPLEMENTO =
+  'Responda a nota de 0 a 10 antes do comentário e do telefone.'
 
 /** Os problemas do complemento, no campo do corpo (`comentario.texto`, `contato.telefone`). */
 export const MENSAGENS_DO_COMPLEMENTO = {

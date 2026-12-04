@@ -1,7 +1,13 @@
 import type { Canal, Classificacao, TipoComentario, TipoPergunta } from '../../../src/generated/prisma/enums'
 import { horarioDeBrasilia, hojeEmBrasilia, somarDias } from '../../../src/shared/rules/calendario'
+import type { Configuracoes } from '../../../src/shared/constants/configuracoes'
 import { classificarNota, type LimitesDeNota } from '../../../src/shared/rules/classificar-nota'
-import { COMENTARIOS_DE_DEMONSTRACAO, ELOGIOS_A_PROFISSIONAIS, type NomeDaCategoria } from './dados'
+import {
+  COMENTARIOS_DE_DEMONSTRACAO,
+  ELOGIOS_A_PROFISSIONAIS,
+  MOTIVOS_DE_DEMONSTRACAO,
+  type NomeDaCategoria,
+} from './dados'
 
 // O histórico de avaliações da demonstração: o mesmo gerador que o mock do front usava
 // (src/mocks/seed/historico.ts do fhdod-satisfacao-web, apagado no ticket 10 de lá), com a semente fixa por
@@ -43,6 +49,8 @@ export interface ItemGerado {
   tipo: TipoPergunta
   valorNumero: number | null
   valorTexto: string | null
+  /** O motivo da nota ruim de 1 a 5, quando o paciente contou. */
+  motivo: string | null
 }
 
 /** Uma avaliação gerada, pronta para gravar como a pesquisa grava. */
@@ -52,8 +60,10 @@ export interface AvaliacaoGerada {
   /** `AAAA-MM-DD`. */
   dataAtendimento: string
   turnoId: number
-  nps: number
+  /** `null` na avaliação de quem parou antes da nota de 0 a 10. */
+  nps: number | null
   classificacao: Classificacao
+  /** O instante da primeira resposta; na avaliação concluída, também o da nota, gravada junto. */
   enviadoEm: Date
   itens: ItemGerado[]
   comentario: { tipo: TipoComentario; texto: string } | null
@@ -206,9 +216,21 @@ export interface EntradaDoHistorico {
   agora: Date
   setores: readonly SetorDoHistorico[]
   turnos: readonly TurnoDoHistorico[]
-  /** Os limites de nota baixa das configurações do banco, para a mesma classificação da pesquisa. */
-  limites: LimitesDeNota
+  /**
+   * Os limites de nota baixa das configurações do banco, para a mesma classificação da pesquisa, e até qual nota
+   * a pesquisa pergunta o motivo.
+   */
+  limites: LimitesDeNota & Pick<Configuracoes, 'escala_motivo_ate_nota'>
 }
+
+/** Parte das notas ruins vem com o motivo: muita gente pula a caixa de texto. */
+const CHANCE_DO_MOTIVO = 0.4
+
+/**
+ * Parte das pessoas para no meio da pesquisa, antes da nota de 0 a 10 (ticket 30): a avaliação fica com as
+ * respostas dadas até ali, sem a nota, o comentário e o telefone.
+ */
+const CHANCE_DE_PARAR = 0.08
 
 /**
  * Gera as avaliações dos `DIAS_DO_HISTORICO` dias antes de hoje e as de hoje até `agora`, com a semente de cada
@@ -221,6 +243,10 @@ export function gerarHistorico({ agora, setores, turnos, limites }: EntradaDoHis
   for (let atras = DIAS_DO_HISTORICO; atras >= 0; atras--) {
     const dataAtendimento = somarDias(hoje, -atras)
     const r = mulberry32(hash(`fhdod:${dataAtendimento}`))
+    // Os motivos e as paradas no meio têm o próprio sorteio, para não mudar a sequência do mock do front nas
+    // outras avaliações.
+    const rMotivo = mulberry32(hash(`fhdod:motivo:${dataAtendimento}`))
+    const rParada = mulberry32(hash(`fhdod:parada:${dataAtendimento}`))
     const fimDeSemana = [0, 6].includes(diaDaSemana(dataAtendimento))
     const progresso = 1 - atras / DIAS_DO_HISTORICO
 
@@ -256,10 +282,14 @@ export function gerarHistorico({ agora, setores, turnos, limites }: EntradaDoHis
           }
           if (pergunta.tipo === 'ESCALA_1_5') {
             const nota = limitar(Math.round(1 + 4.4 * s ** 0.55 + (r() - 0.5) * 0.7), 1, 5)
-            itens.push({ ...item, valorNumero: nota, valorTexto: null })
+            const motivo =
+              nota <= limites.escala_motivo_ate_nota && rMotivo() < CHANCE_DO_MOTIVO
+                ? escolher(rMotivo, MOTIVOS_DE_DEMONSTRACAO[pergunta.categoria])
+                : null
+            itens.push({ ...item, valorNumero: nota, valorTexto: null, motivo })
           } else if (pergunta.tipo === 'SIM_NAO') {
             const sim = r() < limitar(s + 0.15, 0.05, 0.97)
-            itens.push({ ...item, valorNumero: null, valorTexto: sim ? 'SIM' : 'NAO' })
+            itens.push({ ...item, valorNumero: null, valorTexto: sim ? 'SIM' : 'NAO', motivo: null })
           } else if (pergunta.tipo === 'MULTIPLA_ESCOLHA') {
             const { opcoes } = pergunta
             const indice = limitar(
@@ -267,9 +297,14 @@ export function gerarHistorico({ agora, setores, turnos, limites }: EntradaDoHis
               0,
               opcoes.length - 1,
             )
-            itens.push({ ...item, valorNumero: null, valorTexto: opcoes[indice] ?? null })
+            itens.push({ ...item, valorNumero: null, valorTexto: opcoes[indice] ?? null, motivo: null })
           } else {
-            itens.push({ ...item, valorNumero: null, valorTexto: escolher(r, ELOGIOS_A_PROFISSIONAIS) })
+            itens.push({
+              ...item,
+              valorNumero: null,
+              valorTexto: escolher(r, ELOGIOS_A_PROFISSIONAIS),
+              motivo: null,
+            })
           }
         }
 
@@ -320,6 +355,28 @@ export function gerarHistorico({ agora, setores, turnos, limites }: EntradaDoHis
 
         // Hoje, só entra o que já teria sido enviado: nada fica no futuro.
         if (enviadoEm >= agora) continue
+
+        // Quem para no meio fica com as primeiras respostas, de uma até todas, e sem a nota de 0 a 10. Quem
+        // pulou todas as perguntas só podia ter respondido a nota: a avaliação dele é sempre concluída.
+        if (itens.length > 0 && rParada() < CHANCE_DE_PARAR) {
+          const respondidas = itens.slice(0, 1 + Math.floor(rParada() * itens.length))
+          const notasRespondidas = respondidas.flatMap(({ valorNumero }) =>
+            valorNumero === null ? [] : [valorNumero],
+          )
+          avaliacoes.push({
+            setorId: setor.id,
+            canal,
+            dataAtendimento,
+            turnoId: turno.id,
+            nps: null,
+            classificacao: classificarNota(null, notasRespondidas, limites),
+            enviadoEm,
+            itens: respondidas,
+            comentario: null,
+            telefone: null,
+          })
+          continue
+        }
 
         avaliacoes.push({
           setorId: setor.id,

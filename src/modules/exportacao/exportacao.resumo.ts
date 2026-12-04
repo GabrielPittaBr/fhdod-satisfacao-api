@@ -53,9 +53,9 @@ export const TEXTOS_DO_RESUMO = {
   indicadores: 'Indicadores',
   setores: 'NPS por setor',
   categorias: 'Médias por categoria',
-  cabecalhoDosSetores: ['Setor', 'NPS', 'Respostas'],
+  cabecalhoDosSetores: ['Setor', 'NPS', 'Notas de 0 a 10'],
   cabecalhoDasCategorias: ['Categoria', 'Média (1 a 5)', `% de notas ${NOTA_BOA_A_PARTIR_DE} e 5`, 'Notas'],
-  semSetores: 'Nenhuma resposta no período.',
+  semSetores: 'Nenhuma nota de 0 a 10 no período.',
   semCategorias: 'Nenhuma nota de 1 a 5 no período.',
 } as const
 
@@ -84,11 +84,22 @@ export function descreverFiltros(filtros: FiltrosDoArquivo): [string, string][] 
   ]
 }
 
-/** Os números do resumo, com o rótulo de cada um. */
+/** Todas as avaliações do resumo, concluídas ou não. A API sempre manda o campo; sem ele, só as concluídas. */
+export function avaliacoesDoResumo({ avaliacoes, total }: Resumo): number {
+  return avaliacoes ?? total
+}
+
+/**
+ * Os números do resumo, com o rótulo de cada um. As avaliações que pararam antes da nota de 0 a 10 contam nas
+ * notas de 1 a 5 e nas notas baixas, mas não no NPS: o resumo mostra quantas são.
+ */
 export function indicadoresDoResumo(resumo: Resumo): [string, Numero][] {
+  const avaliacoes = avaliacoesDoResumo(resumo)
   return [
     ['NPS', { valor: resumo.nps, tipo: 'inteiro' }],
-    ['Respostas', { valor: resumo.total, tipo: 'contagem' }],
+    ['Avaliações', { valor: avaliacoes, tipo: 'contagem' }],
+    ['Chegaram à nota de 0 a 10 (entram no NPS)', { valor: resumo.total, tipo: 'contagem' }],
+    ['Pararam antes da nota de 0 a 10', { valor: avaliacoes - resumo.total, tipo: 'contagem' }],
     [`Promotores (notas ${PROMOTOR_A_PARTIR_DE} e 10)`, { valor: resumo.promotores, tipo: 'contagem' }],
     [
       `Neutros (notas ${DETRATOR_ATE + 1} e ${PROMOTOR_A_PARTIR_DE - 1})`,

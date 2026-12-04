@@ -3,6 +3,7 @@ import request from 'supertest'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
+import { MENSAGEM_SEM_RESPOSTA, MENSAGENS_DOS_ITENS } from '../../src/modules/pesquisa/pesquisa.schemas'
 import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia } from '../../src/shared/rules/calendario'
 import { hashDoToken } from '../../src/shared/security/tokens'
@@ -21,6 +22,8 @@ const IP_DO_PACIENTE = '198.51.100.7'
 /** O IP do RATE_LIMIT_ALLOWLIST dos testes (vitest.config.ts), no papel do IP do hospital. */
 const IP_DO_HOSPITAL = '203.0.113.10'
 const TRINTA_MINUTOS_MS = 30 * 60 * 1000
+/** O setor que nunca escolheu as sugestões do comentário. */
+const SEM_SUGESTOES_DO_COMENTARIO = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
 
 beforeEach(async () => {
   await limparBanco()
@@ -114,10 +117,20 @@ describe('GET /publico/setores/:slug/pesquisa', () => {
     // O `toEqual` não aceita campo a mais: os limites de nota baixa, a categoria e a ordem não vão para o front.
     expect(resposta.body).toEqual({
       data: {
-        setor: { nome: 'Pronto Atendimento', slug: 'pronto-atendimento' },
+        setor: {
+          nome: 'Pronto Atendimento',
+          slug: 'pronto-atendimento',
+          sugestoesDoComentario: SEM_SUGESTOES_DO_COMENTARIO,
+        },
         perguntas: [
-          { id: primeira.id, texto: primeira.texto, tipo: 'MULTIPLA_ESCOLHA', opcoes: ['Sim', 'Não'] },
-          { id: segunda.id, texto: segunda.texto, tipo: 'SIM_NAO', opcoes: null },
+          {
+            id: primeira.id,
+            texto: primeira.texto,
+            tipo: 'MULTIPLA_ESCOLHA',
+            opcoes: ['Sim', 'Não'],
+            motivo: null,
+          },
+          { id: segunda.id, texto: segunda.texto, tipo: 'SIM_NAO', opcoes: null, motivo: null },
         ],
         turnos: [
           { id: noite.id, nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' },
@@ -128,6 +141,97 @@ describe('GET /publico/setores/:slug/pesquisa', () => {
         textoLimiteCaracteres: CONFIGURACOES_PADRAO.texto_limite_caracteres,
         totem: { reinicioSegundos: 10, inatividadeSegundos: CONFIGURACOES_PADRAO.totem_inatividade_segundos },
       },
+    })
+  })
+
+  it('a pergunta de 1 a 5 diz até qual nota perguntar o motivo, pela configuração', async () => {
+    const { setor, categoria } = await cenario()
+    const escala = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 1 })
+    await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 2, tipo: 'TEXTO' })
+
+    const padrao = await abrir(setor.slug)
+    await configurar('escala_motivo_ate_nota', 3)
+    const configurada = await abrir(setor.slug)
+
+    const motivos = (resposta: request.Response) =>
+      (resposta.body as { data: { perguntas: { id: number; motivo: unknown }[] } }).data.perguntas.map(
+        ({ id, motivo }) => ({ id, motivo }),
+      )
+    expect(motivos(padrao)).toEqual([
+      { id: escala.id, motivo: { ateNota: CONFIGURACOES_PADRAO.escala_motivo_ate_nota, sugestoes: [] } },
+      { id: expect.any(Number), motivo: null },
+    ])
+    expect(motivos(configurada)[0]).toEqual({ id: escala.id, motivo: { ateNota: 3, sugestoes: [] } })
+  })
+
+  it('as sugestões do motivo vão em cada pergunta de 1 a 5, e as do comentário, no setor, por tipo', async () => {
+    const sugestoesDoComentario = {
+      ELOGIO: ['A equipe foi muito atenciosa'],
+      RECLAMACAO: ['Esperei muito tempo', 'Faltou informação'],
+      SUGESTAO: [],
+      OUTRO: ['Quero falar com a ouvidoria'],
+    }
+    const setor = await criarSetor({ sugestoesDoComentario })
+    const categoria = await criarCategoria()
+    const comSugestoes = await criarPergunta({
+      setorId: setor.id,
+      categoriaId: categoria.id,
+      sugestoes: ['Demorou para me chamar', 'Ninguém explicou nada'],
+      ordem: 1,
+    })
+    const semSugestoes = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 2 })
+    await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 3, tipo: 'SIM_NAO' })
+
+    const resposta = await abrir(setor.slug)
+
+    expect(resposta.status).toBe(200)
+    const { data } = resposta.body as {
+      data: { setor: { sugestoesDoComentario: unknown }; perguntas: { id: number; motivo: unknown }[] }
+    }
+    expect(data.setor.sugestoesDoComentario).toEqual(sugestoesDoComentario)
+    const ateNota = CONFIGURACOES_PADRAO.escala_motivo_ate_nota
+    expect(data.perguntas.map(({ id, motivo }) => ({ id, motivo }))).toEqual([
+      {
+        id: comSugestoes.id,
+        motivo: { ateNota, sugestoes: ['Demorou para me chamar', 'Ninguém explicou nada'] },
+      },
+      { id: semSugestoes.id, motivo: { ateNota, sugestoes: [] } },
+      { id: expect.any(Number), motivo: null },
+    ])
+  })
+
+  it('a sugestão escolhida é texto como outro qualquer: o motivo e o comentário continuam livres', async () => {
+    const { setor, turno, categoria } = await cenario()
+    await prisma.setor.update({
+      where: { id: setor.id },
+      data: { sugestoesDoComentario: { RECLAMACAO: ['Esperei muito tempo'] } },
+    })
+    const pergunta = await criarPergunta({
+      setorId: setor.id,
+      categoriaId: categoria.id,
+      sugestoes: ['Demorou'],
+    })
+
+    // A frase da sugestão mudada e uma frase que não está nas sugestões: as duas valem.
+    const enviado = await enviar(
+      setor.slug,
+      envio(turno.id, {
+        itens: [{ perguntaId: pergunta.id, valorNumero: 1, motivo: 'Demorou mais de uma hora' }],
+      }),
+    )
+    expect(enviado.status).toBe(201)
+    const { id, tokenComplemento } = criadaDe(enviado)
+    const complemento = await request(app)
+      .post(`/api/v1/publico/respostas/${id}/complemento`)
+      .set('X-Complemento-Token', tokenComplemento)
+      .send({ comentario: { tipo: 'RECLAMACAO', texto: 'O banheiro estava fechado' } })
+    expect(complemento.status).toBe(204)
+
+    expect(await prisma.respostaItem.findFirst({ select: { motivo: true } })).toEqual({
+      motivo: 'Demorou mais de uma hora',
+    })
+    expect(await prisma.comentario.findFirst({ select: { texto: true } })).toEqual({
+      texto: 'O banheiro estava fechado',
     })
   })
 
@@ -157,6 +261,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
     expect(criada).toEqual({
       id: expect.any(Number) as number,
       classificacao: 'BAIXA',
+      concluida: true,
       tokenComplemento: expect.stringMatching(/^[\w-]{43}$/) as string,
       expiraEm: expect.any(String) as string,
     })
@@ -180,6 +285,8 @@ describe('POST /publico/setores/:slug/respostas', () => {
       tokenComplementoExpiraEm: new Date(criada.expiraEm),
       itens: [],
     })
+    // Com a nota, a avaliação nasce concluída: a primeira resposta e a conclusão são o mesmo instante.
+    expect(gravada.concluidaEm).toEqual(gravada.enviadoEm)
     expect(JSON.stringify(gravada)).not.toContain(criada.tokenComplemento)
   })
 
@@ -234,6 +341,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
         tipo: 'ESCALA_1_5',
         valorNumero: 4,
         valorTexto: null,
+        motivo: null,
       },
       {
         perguntaId: simNao.id,
@@ -242,6 +350,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
         tipo: 'SIM_NAO',
         valorNumero: null,
         valorTexto: 'NAO',
+        motivo: null,
       },
       {
         perguntaId: multipla.id,
@@ -250,6 +359,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
         tipo: 'MULTIPLA_ESCOLHA',
         valorNumero: null,
         valorTexto: 'Em parte',
+        motivo: null,
       },
       {
         perguntaId: texto.id,
@@ -258,6 +368,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
         tipo: 'TEXTO',
         valorNumero: null,
         valorTexto: 'A médica foi atenciosa.',
+        motivo: null,
       },
     ])
     expect(itens.some(({ perguntaId }) => perguntaId === pulada.id)).toBe(false)
@@ -283,12 +394,10 @@ describe('POST /publico/setores/:slug/respostas', () => {
     expect(criadaDe(baixaPeloLimiteDoBanco).classificacao).toBe('BAIXA')
   })
 
-  it('NPS ausente ou fora de 0 a 10: 400 em `nps`, sem gravar', async () => {
+  it('NPS fora de 0 a 10: 400 em `nps`, sem gravar', async () => {
     const { setor, turno } = await cenario()
-    const { nps: _semNps, ...semNps } = envio(turno.id)
 
     for (const corpo of [
-      semNps,
       envio(turno.id, { nps: 11 }),
       envio(turno.id, { nps: -1 }),
       envio(turno.id, { nps: 7.5 }),
@@ -299,6 +408,17 @@ describe('POST /publico/setores/:slug/respostas', () => {
       expect(resposta.status).toBe(400)
       expect(erroDe(resposta).detalhes).toEqual([{ campo: 'nps', mensagem: 'Obrigatório, de 0 a 10' }])
     }
+    expect(await prisma.resposta.count()).toBe(0)
+  })
+
+  it('sem o NPS e sem resposta nenhuma: 400 em `itens`, sem gravar (avaliação vazia não existe)', async () => {
+    const { setor, turno } = await cenario()
+    const { nps: _semNps, ...semNps } = envio(turno.id)
+
+    const resposta = await enviar(setor.slug, semNps)
+
+    expect(resposta.status).toBe(400)
+    expect(erroDe(resposta).detalhes).toEqual([{ campo: 'itens', mensagem: MENSAGEM_SEM_RESPOSTA }])
     expect(await prisma.resposta.count()).toBe(0)
   })
 
@@ -313,7 +433,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
         chaveIdempotencia: 'abc',
         canal: 'WHATSAPP',
         dataAtendimento: amanha.toISOString().slice(0, 10),
-        nps: undefined,
+        nps: 11,
       }),
     )
 
@@ -390,6 +510,100 @@ describe('POST /publico/setores/:slug/respostas', () => {
     expect(erroDe(resposta).detalhes).toEqual([
       { campo: 'itens.0.valorTexto', mensagem: 'Escreva a resposta, com até 10 caracteres' },
     ])
+  })
+
+  it('grava o motivo da nota ruim de 1 a 5, sem os espaços das pontas, e não muda a classificação', async () => {
+    const { setor, turno, categoria } = await cenario()
+    const recepcao = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 1 })
+    const espera = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 2 })
+    const limpeza = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 3 })
+
+    const resposta = await enviar(
+      setor.slug,
+      envio(turno.id, {
+        nps: 9,
+        itens: [
+          { perguntaId: recepcao.id, valorNumero: 2, motivo: '  Ninguém me deu informação.  ' },
+          { perguntaId: espera.id, valorNumero: 1 },
+          { perguntaId: limpeza.id, valorNumero: 5 },
+        ],
+      }),
+    )
+    const semMotivo = await enviar(
+      setor.slug,
+      envio(turno.id, {
+        nps: 9,
+        itens: [
+          { perguntaId: recepcao.id, valorNumero: 2 },
+          { perguntaId: espera.id, valorNumero: 1 },
+          { perguntaId: limpeza.id, valorNumero: 5 },
+        ],
+      }),
+    )
+
+    expect(resposta.status).toBe(201)
+    expect(criadaDe(resposta).classificacao).toBe(criadaDe(semMotivo).classificacao)
+    const itens = await prisma.respostaItem.findMany({
+      where: { respostaId: criadaDe(resposta).id },
+      orderBy: { perguntaId: 'asc' },
+      select: { perguntaId: true, motivo: true },
+    })
+    expect(itens).toEqual([
+      { perguntaId: recepcao.id, motivo: 'Ninguém me deu informação.' },
+      { perguntaId: espera.id, motivo: null },
+      { perguntaId: limpeza.id, motivo: null },
+    ])
+  })
+
+  it('o motivo acima do limite de nota, noutro tipo, vazio ou longo demais: 400 no item, sem gravar', async () => {
+    const { setor, turno, categoria } = await cenario()
+    const escala = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 1 })
+    const outraEscala = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 2 })
+    const maisUma = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 3 })
+    const ultima = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 4 })
+    const simNao = await criarPergunta({
+      setorId: setor.id,
+      categoriaId: categoria.id,
+      ordem: 5,
+      tipo: 'SIM_NAO',
+    })
+    await configurar('texto_limite_caracteres', 10)
+
+    const resposta = await enviar(
+      setor.slug,
+      envio(turno.id, {
+        itens: [
+          { perguntaId: escala.id, valorNumero: 3, motivo: 'Demorou.' },
+          { perguntaId: simNao.id, valorTexto: 'NAO', motivo: 'Demorou.' },
+          { perguntaId: outraEscala.id, valorNumero: 1, motivo: '   ' },
+          { perguntaId: maisUma.id, valorNumero: 2, motivo: 'Onze letras' },
+          { perguntaId: ultima.id, valorNumero: 2, motivo: 'Dez letras' },
+        ],
+      }),
+    )
+
+    expect(resposta.status).toBe(400)
+    const ateNota = CONFIGURACOES_PADRAO.escala_motivo_ate_nota
+    expect(erroDe(resposta).detalhes).toEqual([
+      { campo: 'itens.0.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(ateNota) },
+      { campo: 'itens.1.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(ateNota) },
+      { campo: 'itens.2.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoVazio },
+      { campo: 'itens.3.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoLongo(10) },
+    ])
+    expect(await prisma.resposta.count()).toBe(0)
+  })
+
+  it('o limite do motivo vem da configuração', async () => {
+    const { setor, turno, categoria } = await cenario()
+    const escala = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id })
+    await configurar('escala_motivo_ate_nota', 3)
+
+    const resposta = await enviar(
+      setor.slug,
+      envio(turno.id, { itens: [{ perguntaId: escala.id, valorNumero: 3, motivo: 'Podia ser melhor.' }] }),
+    )
+
+    expect(resposta.status).toBe(201)
   })
 
   it('setor inativo ou inexistente: 404, sem gravar', async () => {

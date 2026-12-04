@@ -40,7 +40,7 @@
 
 ## ✨ Sobre
 
-O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem, sem login e em menos de 2 minutos. A gestão acompanha o NPS, as notas e os comentários no painel, cada perfil só com os setores que lhe cabem, e a TV da recepção mostra os números do mês. **Este repositório é a API REST** que guarda as avaliações e calcula os indicadores; as telas ficam no [front-end](https://github.com/GabrielPittaBr/fhdod-satisfacao-web/tree/develop).
+O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem, sem login e em menos de 2 minutos. A gestão acompanha o NPS, as notas e os comentários no painel, cada perfil só com os setores que lhe cabem, e a TV da recepção mostra os números dos últimos 30 dias. **Este repositório é a API REST** que guarda as avaliações e calcula os indicadores; as telas ficam no [front-end](https://github.com/GabrielPittaBr/fhdod-satisfacao-web/tree/develop).
 
 <table>
   <tr>
@@ -55,7 +55,7 @@ O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem,
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/imagens/tv.png" alt="TV Wall: o NPS do mês e a média das notas de 1 a 5" width="500"><br>
+      <img src="docs/imagens/tv.png" alt="TV Wall: o NPS dos últimos 30 dias e a média das notas de 1 a 5" width="500"><br>
       <sub><b>📺 TV Wall</b> da recepção</sub>
     </td>
   </tr>
@@ -63,9 +63,9 @@ O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem,
 
 <table>
   <tr>
-    <td width="33%"><b>📱 Pesquisa sem login</b><br><sub>Pelo QR Code do setor ou pelo link geral, em que a pessoa escolhe os setores. NPS de 0 a 10 e as perguntas de cada setor, com comentário e pedido de retorno. O IP do paciente não é gravado.</sub></td>
+    <td width="33%"><b>📱 Pesquisa sem login</b><br><sub>Pelo QR Code do setor ou pelo link geral, em que a pessoa escolhe os setores. NPS de 0 a 10 e as perguntas de cada setor, cada resposta gravada na hora, com comentário e pedido de retorno. O IP do paciente não é gravado.</sub></td>
     <td width="33%"><b>📊 Indicadores</b><br><sub>NPS, médias de 1 a 5, evolução, categorias, ranking e comentários, com filtros de período, setor, turno e canal.</sub></td>
-    <td width="33%"><b>🔐 Perfis e setores</b><br><sub>Super Admin, Gestor, Ouvidoria e Visualizador, com a permissão e o setor conferidos em cada rota.</sub></td>
+    <td width="33%"><b>🔐 Perfis e setores</b><br><sub>Super Admin, Gestor, Ouvidoria e Visualizador, com a permissão e o setor conferidos em cada rota. O registro de ações mostra quem fez o quê: tudo para o Super Admin, a equipe para o Gestor.</sub></td>
   </tr>
   <tr>
     <td><b>📺 TV Wall</b><br><sub>Só números agregados, por um link com token que o Super Admin cria e desativa.</sub></td>
@@ -139,7 +139,7 @@ O primeiro Super Admin entra com o `SEED_ADMIN_EMAIL` e o `SEED_ADMIN_PASSWORD` 
 
 ### 🎭 Dados de demonstração
 
-O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV e cerca de quatro meses de avaliações até hoje, com comentários e pedidos de retorno. **Tudo é inventado.** Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
+O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV, cerca de quatro meses de avaliações até hoje, com comentários, pedidos de retorno e algumas avaliações interrompidas antes da nota de 0 a 10, e uma escala semanal confirmada da Internação e do Pronto Atendimento, com as avaliações ligadas à equipe do plantão (o detalhe da avaliação mostra quem estava lá). **Tudo é inventado**, os nomes e os registros dos profissionais também. Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
 
 | Conta | Perfil | Senha na sua máquina |
 | --- | --- | --- |
@@ -154,7 +154,7 @@ A TV abre em <http://localhost:5173/tv#demo-recepcao-fhdod> (o endereço do fron
 <details>
 <summary><b>Rodar de novo, homologação e por que nunca em produção</b></summary>
 
-- **Rodar de novo** substitui os dados de demonstração, sem duplicar nada: os setores, as contas e as telas voltam ao que eram, com os mesmos IDs, e as perguntas e as avaliações desses setores são geradas outra vez até hoje. As contas voltam com as senhas de demonstração, e as sessões abertas delas caem. Outros setores, contas e telas, as categorias, os turnos e as configurações ficam como estão.
+- **Rodar de novo** substitui os dados de demonstração, sem duplicar nada: os setores, as contas e as telas voltam ao que eram, com os mesmos IDs, e as perguntas e as avaliações desses setores são geradas outra vez até hoje. As contas voltam com as senhas de demonstração, e as sessões abertas delas caem. A escala de demonstração sai e volta do zero, e os profissionais dela, achados pelo registro, ficam com os mesmos IDs. Outros setores, contas, telas e escalas, as categorias, os turnos e as configurações ficam como estão.
 - **As avaliações** saem com uma semente fixa por dia: no mesmo dia, o comando grava sempre as mesmas. A classificação usa a regra e os limites de nota baixa da API.
 - **Na homologação**, que fica na internet, as senhas do repositório não valem: com `NODE_ENV=production`, o comando exige as cinco variáveis `DEMO_PASSWORD_*`, uma por conta, e não as mostra no fim.
 - **Nunca rode em produção.** Os setores de demonstração são achados pelo endereço (`pronto-atendimento`, `internacao`...): num banco do hospital com setores de mesmo endereço, as avaliações deles seriam apagadas.
@@ -230,6 +230,33 @@ O registro a pedir, com o IP do servidor:
 | Compose | `infra/docker-compose.prod.yml` | O mesmo e o [`infra/docker-compose.banco-externo.yml`](infra/docker-compose.banco-externo.yml) por cima |
 
 Nos dois caminhos, a VPS é a mesma: **Ubuntu 24.04 LTS, 2 vCPU, 4 GB de RAM e 40 GB de disco**, de preferência num data center no Brasil. Um servidor do hospital também serve, se o TI liberar as portas 80 e 443 para a internet: os pacientes respondem de casa.
+
+### ▲ Demonstração pública na Vercel
+
+Para quem quer testar o sistema sem o hospital (a banca, os colegas, o professor), há uma demonstração pública, com os dados inventados do `pnpm db:demo`:
+
+| | Endereço |
+| --- | --- |
+| Site | https://fhdod-satisfacao.vercel.app |
+| API e Swagger | https://fhdod-satisfacao-api-weld.vercel.app/api/docs |
+| TV de demonstração | https://fhdod-satisfacao.vercel.app/tv#demo-recepcao-fhdod |
+
+No login, **"Testar sem senha"** tem um botão por perfil (Super Admin, Gestor, Ouvidoria e Visualizador), que entra na conta de demonstração daquele perfil sem pedir a senha (`POST /api/v1/auth/demonstracao`). Isso só existe com `DEMO_LOGIN_ENABLED=true`: ligada, as contas de demonstração não mudam (409), sair encerra só a sessão de quem saiu e a auditoria não grava o IP. **Nunca ligue a variável no servidor do hospital**: qualquer pessoa entraria como Super Admin.
+
+Como está montada:
+
+- **API:** projeto `fhdod-satisfacao-api` na Vercel, ligado a este repositório. O `vercel.json` gera o bundle (`tsup.vercel.config.ts`) e manda tudo para a função `api/index.js`, na região `gru1` (São Paulo). Variáveis de produção: `DATABASE_URL` (o pooler de transação do Supabase, porta 6543, com `sslmode=no-verify`), `JWT_ACCESS_SECRET`, `ENCRYPTION_KEY`, `CORS_ORIGIN`, `DOCS_ENABLED=true` e `DEMO_LOGIN_ENABLED=true`.
+- **Front:** projeto `fhdod-satisfacao` na Vercel, ligado ao repositório do front, com o `/api` repassado para a API pelo `vercel.json` de lá: o site e a API ficam no mesmo domínio, como com o Caddy, e o cookie do refresh funciona.
+- **Banco:** projeto `fhdod-satisfacao` no Supabase, em `sa-east-1`, com o papel `fhdod_app` dono das tabelas e o RLS ligado em todas, sem política (a chave pública do Supabase não lê nada).
+- **Deploys:** os dois projetos só constroem a produção, e só com o `vercel.json` no commit; as prévias dos PRs são ignoradas.
+
+Para voltar os dados da demonstração ao começo (os visitantes mudam setores, perguntas e telas), rode os dados de demonstração contra o Supabase, com a `DATABASE_URL` do pooler de sessão (porta 5432) e a mesma `ENCRYPTION_KEY` da Vercel:
+
+```bash
+DEMO_CONFIRM=postgres NODE_ENV=production DATABASE_URL=<sessão> ENCRYPTION_KEY=<a da Vercel>   CORS_ORIGIN=https://fhdod-satisfacao.vercel.app JWT_ACCESS_SECRET=<qualquer>   DEMO_PASSWORD_SUPER_ADMIN=<aleatória> DEMO_PASSWORD_GESTOR=<aleatória> DEMO_PASSWORD_OUVIDORIA=<aleatória>   DEMO_PASSWORD_VISUALIZADOR=<aleatória> DEMO_PASSWORD_PRIMEIRO_ACESSO=<aleatória> pnpm db:demo
+```
+
+As senhas podem ser aleatórias e esquecidas: a entrada da demonstração não usa senha. Uma migration nova entra pelo `pnpm db:deploy` com a mesma URL de sessão.
 
 ### 🛠️ Passo a passo da homologação
 
@@ -482,6 +509,7 @@ fhdod-satisfacao-api/
 | [Plano de Desenvolvimento](docs/Plano%20de%20Desenvolvimento%20-%20FHDOD.md) | As regras de negócio, a arquitetura e as decisões |
 | [`docs/tickets/`](docs/tickets/) | O que fazer, um ticket por arquivo, espelhados nas issues |
 | [`docs/registros/`](docs/registros/) | O registro de cada entrega, com as decisões e o porquê |
+| [`docs/escalas.md`](docs/escalas.md) | A planilha de escala do hospital, as regras da importação (ticket 25) e o vínculo das avaliações com a equipe do plantão, com os modelos em [`docs/modelos/`](docs/modelos/) |
 | [`openapi.json`](openapi.json) | O contrato da API; com ela rodando, o mesmo documento no Swagger, em `/api/docs` |
 
 **Documentos da entrega** (Criação de Sites e Banco de Dados):

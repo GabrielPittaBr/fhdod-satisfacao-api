@@ -1,11 +1,18 @@
 import { linhaDeAuditoria, type Autor } from '../../database/auditoria'
 import { prisma } from '../../database/prisma'
 import type { Prisma } from '../../generated/prisma/client'
-import { TIPO_COM_OPCOES } from '../../shared/constants/tipos-de-pergunta'
-import type { ConteudoDaPergunta, Pergunta } from './perguntas.schemas'
+import { TIPO_COM_OPCOES, TIPO_ESCALA } from '../../shared/constants/tipos-de-pergunta'
+import {
+  sugestoesDoComentarioGravadas,
+  type ConteudoDaPergunta,
+  type Pergunta,
+  type SugestoesDoComentario,
+} from './perguntas.schemas'
 
 // Linhas da auditoria: as mudanças nas perguntas são ações sensíveis ("Modelo de dados", no plano).
 const ENTIDADE = 'perguntas'
+// As sugestões do comentário são do setor: a linha fica na tabela dele, e o setor é o da ação.
+const ENTIDADE_DAS_SUGESTOES_DO_COMENTARIO = 'setores'
 
 /** Os campos gravados da pergunta. O `temRespostas` do contrato vem dos itens das respostas. */
 const CAMPOS = {
@@ -15,6 +22,7 @@ const CAMPOS = {
   texto: true,
   tipo: true,
   opcoes: true,
+  sugestoes: true,
   ordem: true,
   ativa: true,
 } satisfies Prisma.PerguntaSelect
@@ -30,9 +38,12 @@ export interface Posicao {
 /** Ativas e inativas, na ordem; no empate, a mais antiga primeiro. */
 const NA_ORDEM = [{ ordem: 'asc' }, { id: 'asc' }] satisfies Prisma.PerguntaOrderByWithRelationInput[]
 
-/** A pergunta no formato do contrato: o banco guarda a lista vazia nos tipos sem opções, e a API devolve `null`. */
+/**
+ * A pergunta no formato do contrato: o banco guarda a lista vazia nos tipos sem opções, e a API devolve `null`.
+ * As sugestões saem como lista, vazia fora da escala de 1 a 5.
+ */
 function paraContrato(
-  { id, setorId, categoriaId, texto, tipo, opcoes, ordem, ativa }: PerguntaGravada,
+  { id, setorId, categoriaId, texto, tipo, opcoes, sugestoes, ordem, ativa }: PerguntaGravada,
   temRespostas: boolean,
 ): Pergunta {
   return {
@@ -42,6 +53,7 @@ function paraContrato(
     texto,
     tipo,
     opcoes: tipo === TIPO_COM_OPCOES ? opcoes : null,
+    sugestoes: tipo === TIPO_ESCALA ? sugestoes : [],
     ordem,
     ativa,
     temRespostas,
@@ -49,13 +61,13 @@ function paraContrato(
 }
 
 /** O que se grava de uma pergunta nova ou editada. */
-function gravavel({ texto, categoriaId, tipo, opcoes }: ConteudoDaPergunta) {
-  return { texto, categoriaId, tipo, opcoes: opcoes ?? [] }
+function gravavel({ texto, categoriaId, tipo, opcoes, sugestoes }: ConteudoDaPergunta) {
+  return { texto, categoriaId, tipo, opcoes: opcoes ?? [], sugestoes }
 }
 
 /** O conteúdo de uma pergunta, para a auditoria. */
-function conteudo({ texto, categoriaId, tipo, opcoes }: ConteudoDaPergunta): ConteudoDaPergunta {
-  return { texto, categoriaId, tipo, opcoes }
+function conteudo({ texto, categoriaId, tipo, opcoes, sugestoes }: ConteudoDaPergunta): ConteudoDaPergunta {
+  return { texto, categoriaId, tipo, opcoes, sugestoes }
 }
 
 export const perguntasRepository = {
@@ -102,6 +114,7 @@ export const perguntasRepository = {
           acao: 'criacao_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: pergunta.id,
+          setores: [setorId],
           dados: { setorId, ...conteudo(nova) },
         }),
       })
@@ -109,7 +122,7 @@ export const perguntasRepository = {
     })
   },
 
-  /** Troca o texto, a categoria, o tipo e as opções, e registra o antes e o depois na auditoria. */
+  /** Troca o texto, a categoria, o tipo, as opções e as sugestões, e registra o antes e o depois na auditoria. */
   editar(atual: Pergunta, nova: ConteudoDaPergunta, autor: Autor): Promise<Pergunta> {
     return prisma.$transaction(async (tx) => {
       const pergunta = await tx.pergunta.update({
@@ -122,6 +135,7 @@ export const perguntasRepository = {
           acao: 'edicao_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: atual.id,
+          setores: [atual.setorId],
           dados: { setorId: atual.setorId, antes: conteudo(atual), depois: conteudo(nova) },
         }),
       })
@@ -154,7 +168,38 @@ export const perguntasRepository = {
           acao: 'reordenacao_de_perguntas',
           entidade: ENTIDADE,
           entidadeId: null,
+          setores: [setorId],
           dados: { setorId, antes: atuais.map(({ id }) => id), depois: ids },
+        }),
+      }),
+    ])
+  },
+
+  /** As sugestões do comentário do setor, ou `null` se o setor não existir. */
+  async sugestoesDoComentario(setorId: number): Promise<SugestoesDoComentario | null> {
+    const setor = await prisma.setor.findUnique({
+      where: { id: setorId },
+      select: { sugestoesDoComentario: true },
+    })
+    return setor && sugestoesDoComentarioGravadas(setor.sugestoesDoComentario)
+  },
+
+  /** Grava as sugestões do comentário do setor, as quatro listas juntas, com o antes e o depois na auditoria. */
+  async trocarSugestoesDoComentario(
+    setorId: number,
+    antes: SugestoesDoComentario,
+    depois: SugestoesDoComentario,
+    autor: Autor,
+  ): Promise<void> {
+    await prisma.$transaction([
+      prisma.setor.update({ where: { id: setorId }, data: { sugestoesDoComentario: depois } }),
+      prisma.auditoria.create({
+        data: linhaDeAuditoria(autor, {
+          acao: 'edicao_de_sugestoes_do_comentario',
+          entidade: ENTIDADE_DAS_SUGESTOES_DO_COMENTARIO,
+          entidadeId: setorId,
+          setores: [setorId],
+          dados: { setorId, antes, depois },
         }),
       }),
     ])
@@ -169,6 +214,7 @@ export const perguntasRepository = {
           acao: 'alteracao_de_status_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: pergunta.id,
+          setores: [pergunta.setorId],
           dados: { setorId: pergunta.setorId, ativa },
         }),
       }),

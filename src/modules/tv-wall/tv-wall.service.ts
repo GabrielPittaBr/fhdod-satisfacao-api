@@ -1,10 +1,10 @@
+import { autorDe } from '../../database/auditoria'
 import { AppError } from '../../shared/errors/app-error'
 import type { FiltrosDoDashboard } from '../../shared/http/filtros-do-painel'
 import {
   dataDoDia,
   diaDoCalendario,
   hojeEmBrasilia,
-  primeiroDiaDoMes,
   segundaDaSemana,
   somarDias,
 } from '../../shared/rules/calendario'
@@ -14,7 +14,7 @@ import { gerarTokenOpaco, hashDoToken } from '../../shared/security/tokens'
 import { dashboardService } from '../dashboard/dashboard.service'
 import { tvWallRepository } from './tv-wall.repository'
 import {
-  DIAS_DOS_DESTAQUES,
+  DIAS_DOS_INDICADORES,
   MENSAGEM_TELA_INATIVA,
   MENSAGEM_TELA_NAO_ENCONTRADA,
   MINUTOS_ENTRE_ACESSOS,
@@ -29,18 +29,18 @@ import {
 const TODOS_OS_SETORES = null
 
 /**
- * Os períodos da TV, todos pela data do atendimento e até hoje no horário de Brasília: o mês corrente, as
- * `SEMANAS_DA_EVOLUCAO` semanas até a atual, cada uma de segunda a domingo e a primeira inteira, e os
- * `DIAS_DOS_DESTAQUES` dias até hoje, contando hoje.
+ * Os períodos da TV, todos pela data do atendimento e até hoje no horário de Brasília: os `DIAS_DOS_INDICADORES`
+ * dias até hoje, contando hoje, do resumo, do NPS por setor e dos destaques, e as `SEMANAS_DA_EVOLUCAO` semanas até
+ * a atual, cada uma de segunda a domingo e a primeira inteira. A janela móvel, e não o mês corrente, deixa a TV com
+ * números também nos primeiros dias do mês, quando o mês ainda não tem nenhuma resposta.
  */
-function periodosDaTv(agora: Date): Record<'mes' | 'semanas' | 'destaques', FiltrosDoDashboard> {
+function periodosDaTv(agora: Date): Record<'ultimosDias' | 'semanas', FiltrosDoDashboard> {
   const hoje = hojeEmBrasilia(agora)
   const segundaDestaSemana = dataDoDia(segundaDaSemana(diaDoCalendario(hoje)))
   const ate = (inicio: string): FiltrosDoDashboard => ({ inicio, fim: hoje, base: 'ATENDIMENTO' })
   return {
-    mes: ate(primeiroDiaDoMes(hoje)),
+    ultimosDias: ate(somarDias(hoje, -(DIAS_DOS_INDICADORES - 1))),
     semanas: ate(somarDias(segundaDestaSemana, -7 * (SEMANAS_DA_EVOLUCAO - 1))),
-    destaques: ate(somarDias(hoje, -(DIAS_DOS_DESTAQUES - 1))),
   }
 }
 
@@ -52,27 +52,52 @@ export const tvWallService = {
 
   /**
    * Cria a tela, já ativa, com um token aleatório que só sai nesta resposta: o banco guarda o hash, e o link
-   * não pode ser mostrado de novo. Quem criou fica em `criado_por_id`.
+   * não pode ser mostrado de novo. Quem criou fica em `criado_por_id` e na auditoria, que guarda o nome da tela e
+   * nunca o token.
    */
-  async criar(autor: UsuarioAutenticado, { nome }: DadosDaNovaTela): Promise<TelaTvCriada> {
+  async criar(
+    usuario: UsuarioAutenticado,
+    { nome }: DadosDaNovaTela,
+    ip: string | null,
+  ): Promise<TelaTvCriada> {
     const token = gerarTokenOpaco()
-    const tela = await tvWallRepository.criar({ nome, tokenHash: hashDoToken(token), criadoPorId: autor.id })
+    const tela = await tvWallRepository.criar(
+      { nome, tokenHash: hashDoToken(token), criadoPorId: usuario.id },
+      autorDe(usuario, ip),
+    )
     return { tela, token }
   },
 
   /**
    * Ativa ou desativa. A tela desativada para de abrir na consulta seguinte da TV, porque cada consulta confere
-   * a tela no banco; ativada de novo, o mesmo link volta a abrir. Tela inexistente dá 404.
+   * a tela no banco; ativada de novo, o mesmo link volta a abrir. A mudança vai para a auditoria. Tela
+   * inexistente dá 404.
    */
-  async alterarStatus(id: number, ativa: boolean): Promise<void> {
-    if (!(await tvWallRepository.alterarStatus(id, ativa))) {
+  async alterarStatus(
+    usuario: UsuarioAutenticado,
+    id: number,
+    ativa: boolean,
+    ip: string | null,
+  ): Promise<void> {
+    if (!(await tvWallRepository.alterarStatus(id, ativa, autorDe(usuario, ip)))) {
       throw AppError.naoEncontrado(MENSAGEM_TELA_NAO_ENCONTRADA)
     }
   },
 
   /**
-   * A tela de um token. Sem token, com um que não existe ou de uma tela desativada, 401, sempre com a mesma
-   * mensagem. O último acesso é gravado se a tela nunca foi aberta ou se o último foi há `MINUTOS_ENTRE_ACESSOS`
+   * Exclui a tela, ativa ou desativada: ela sai do banco, porque não está no histórico de nada, e o link para na
+   * consulta seguinte da TV, que não acha mais o token. A auditoria guarda o nome, a situação, a criação e o
+   * último acesso. Tela inexistente dá 404.
+   */
+  async excluir(usuario: UsuarioAutenticado, id: number, ip: string | null): Promise<void> {
+    if (!(await tvWallRepository.excluir(id, autorDe(usuario, ip)))) {
+      throw AppError.naoEncontrado(MENSAGEM_TELA_NAO_ENCONTRADA)
+    }
+  },
+
+  /**
+   * A tela de um token. Sem token, com um que não existe (também o de uma tela excluída) ou de uma tela
+   * desativada, 401, sempre com a mesma mensagem. O último acesso é gravado se a tela nunca foi aberta ou se o último foi há `MINUTOS_ENTRE_ACESSOS`
    * minutos ou mais.
    */
   async autenticarTela(token: string | undefined, agora = new Date()): Promise<TelaAutenticada> {
@@ -94,10 +119,10 @@ export const tvWallService = {
   async indicadores(tela: TelaAutenticada, agora = new Date()): Promise<IndicadoresTv> {
     const periodos = periodosDaTv(agora)
     const [mes, setores, evolucao, pontos] = await Promise.all([
-      dashboardService.resumo(periodos.mes, TODOS_OS_SETORES),
-      dashboardService.npsPorSetor(periodos.mes, TODOS_OS_SETORES),
+      dashboardService.resumo(periodos.ultimosDias, TODOS_OS_SETORES),
+      dashboardService.npsPorSetor(periodos.ultimosDias, TODOS_OS_SETORES),
       dashboardService.evolucao({ ...periodos.semanas, granularidade: 'SEMANA' }, TODOS_OS_SETORES),
-      dashboardService.pontosAvaliados(periodos.destaques, TODOS_OS_SETORES),
+      dashboardService.pontosAvaliados(periodos.ultimosDias, TODOS_OS_SETORES),
     ])
     return {
       tela: tela.nome,

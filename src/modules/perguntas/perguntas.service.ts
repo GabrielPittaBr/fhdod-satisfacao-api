@@ -1,5 +1,6 @@
-import type { Autor } from '../../database/auditoria'
-import { TIPO_COM_OPCOES } from '../../shared/constants/tipos-de-pergunta'
+import { autorDe } from '../../database/auditoria'
+import { TIPOS_DE_COMENTARIO } from '../../shared/constants/tipos-de-comentario'
+import { TIPO_COM_OPCOES, TIPO_ESCALA } from '../../shared/constants/tipos-de-pergunta'
 import { AppError } from '../../shared/errors/app-error'
 import {
   MENSAGEM_FORA_DO_SETOR,
@@ -17,11 +18,8 @@ import {
   type ConteudoDaPergunta,
   type DadosDaPergunta,
   type Pergunta,
+  type SugestoesDoComentario,
 } from './perguntas.schemas'
-
-function autorDe(usuario: UsuarioAutenticado, ip: string | null): Autor {
-  return { usuarioId: usuario.id, ip }
-}
 
 /** O setor da rota existe. Para o Gestor, o `setorScope` já barrou o que não é dele; aqui sobra o Super Admin. */
 async function exigirSetor(setorId: number): Promise<void> {
@@ -52,9 +50,26 @@ async function buscarNoEscopo(usuario: UsuarioAutenticado, id: number): Promise<
   return pergunta
 }
 
-/** O conteúdo validado no formato do contrato: fora da múltipla escolha, `opcoes` é `null`. */
-function conteudoDe({ texto, categoriaId, tipo, opcoes }: DadosDaPergunta): ConteudoDaPergunta {
-  return { texto, categoriaId, tipo, opcoes: tipo === TIPO_COM_OPCOES ? (opcoes ?? []) : null }
+/**
+ * O conteúdo validado no formato do contrato: fora da múltipla escolha, `opcoes` é `null`; fora da escala de 1 a
+ * 5, `sugestoes` é a lista vazia. As sugestões que não vieram são as `atuais`: nenhuma na criação, as da pergunta
+ * na edição, para quem ainda não manda o campo não apagá-las ao mudar o texto.
+ */
+function conteudoDe(
+  { texto, categoriaId, tipo, opcoes, sugestoes }: DadosDaPergunta,
+  atuais: readonly string[] = [],
+): ConteudoDaPergunta {
+  return {
+    texto,
+    categoriaId,
+    tipo,
+    opcoes: tipo === TIPO_COM_OPCOES ? (opcoes ?? []) : null,
+    sugestoes: tipo === TIPO_ESCALA ? (sugestoes ?? [...atuais]) : [],
+  }
+}
+
+function mesmaLista(a: readonly string[] | null, b: readonly string[] | null): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
 }
 
 function mesmoConteudo(atual: ConteudoDaPergunta, novo: ConteudoDaPergunta): boolean {
@@ -62,8 +77,13 @@ function mesmoConteudo(atual: ConteudoDaPergunta, novo: ConteudoDaPergunta): boo
     atual.texto === novo.texto &&
     atual.categoriaId === novo.categoriaId &&
     atual.tipo === novo.tipo &&
-    JSON.stringify(atual.opcoes) === JSON.stringify(novo.opcoes)
+    mesmaLista(atual.opcoes, novo.opcoes) &&
+    mesmaLista(atual.sugestoes, novo.sugestoes)
   )
+}
+
+function mesmasSugestoesDoComentario(atuais: SugestoesDoComentario, novas: SugestoesDoComentario): boolean {
+  return TIPOS_DE_COMENTARIO.every((tipo) => mesmaLista(atuais[tipo], novas[tipo]))
 }
 
 /**
@@ -99,8 +119,8 @@ export const perguntasService = {
   },
 
   /**
-   * Troca o texto, a categoria, o tipo e as opções; a ordem e a situação não mudam. Quem já respondeu viu a
-   * pergunta com o tipo de agora, então, com respostas gravadas, o tipo não muda: 409.
+   * Troca o texto, a categoria, o tipo, as opções e as sugestões; a ordem e a situação não mudam. Quem já
+   * respondeu viu a pergunta com o tipo de agora, então, com respostas gravadas, o tipo não muda: 409.
    */
   async editar(
     usuario: UsuarioAutenticado,
@@ -112,7 +132,7 @@ export const perguntasService = {
     await exigirCategoria(dados.categoriaId, atual.categoriaId)
     if (atual.temRespostas && dados.tipo !== atual.tipo) throw AppError.conflito(MENSAGEM_TIPO_TRAVADO)
 
-    const nova = conteudoDe(dados)
+    const nova = conteudoDe(dados, atual.sugestoes)
     if (mesmoConteudo(atual, nova)) return atual
     return perguntasRepository.editar(atual, nova, autorDe(usuario, ip))
   },
@@ -133,6 +153,29 @@ export const perguntasService = {
       throw AppError.validacao([{ campo: 'ids', mensagem: MENSAGEM_LISTA_INCOMPLETA }])
     if (atuais.every(({ id }, indice) => id === ids[indice])) return
     await perguntasRepository.ordenar(setorId, atuais, ids, autorDe(usuario, ip))
+  },
+
+  /** As sugestões do comentário do setor, uma lista por tipo. Setor inexistente dá 404. */
+  async lerSugestoesDoComentario(setorId: number): Promise<SugestoesDoComentario> {
+    const sugestoes = await perguntasRepository.sugestoesDoComentario(setorId)
+    if (!sugestoes) throw AppError.naoEncontrado(MENSAGEM_SETOR_NAO_ENCONTRADO)
+    return sugestoes
+  },
+
+  /**
+   * Substitui as sugestões do comentário do setor pelas quatro listas do pedido, já conferidas pelo schema, e
+   * devolve as gravadas. A troca vai para a auditoria, com o antes e o depois.
+   */
+  async trocarSugestoesDoComentario(
+    usuario: UsuarioAutenticado,
+    setorId: number,
+    novas: SugestoesDoComentario,
+    ip: string | null,
+  ): Promise<SugestoesDoComentario> {
+    const atuais = await perguntasService.lerSugestoesDoComentario(setorId)
+    if (mesmasSugestoesDoComentario(atuais, novas)) return atuais
+    await perguntasRepository.trocarSugestoesDoComentario(setorId, atuais, novas, autorDe(usuario, ip))
+    return novas
   },
 
   /** Ativa ou desativa. Nada é apagado: a pergunta inativa sai da pesquisa, e as respostas dela continuam. */

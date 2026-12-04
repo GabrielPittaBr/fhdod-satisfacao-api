@@ -61,6 +61,11 @@ const variaveis = z.object({
     .default('')
     .transform(separarPorVirgula)
     .pipe(z.array(z.union([z.ipv4(), z.ipv6()]))),
+  /**
+   * Entrada de demonstração sem senha (`/auth/demonstracao`), para a demonstração pública: quem abre o site
+   * entra com uma das contas do `pnpm db:demo`, só escolhendo o perfil. Nunca ligue no servidor do hospital.
+   */
+  DEMO_LOGIN_ENABLED: z.stringbool().default(false),
 })
 
 // Sem DOCS_ENABLED, o Swagger fica ligado fora de produção. A homologação roda em production e o liga com
@@ -91,6 +96,7 @@ const COMO_PREENCHER: Record<Variavel, string> = {
   REFRESH_TOKEN_TTL_DAYS: 'use um número de dias de 1 a 365, como 7',
   ENCRYPTION_KEY: 'use 32 bytes aleatórios em base64 (44 caracteres); o .env.example mostra como gerar',
   RATE_LIMIT_ALLOWLIST: 'use IPs separados por vírgula, como 203.0.113.10, ou deixe vazia',
+  DEMO_LOGIN_ENABLED: 'use true ou false',
 }
 
 export class ErroDeAmbiente extends Error {

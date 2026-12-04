@@ -1,11 +1,12 @@
-// Modelo de dados do MVP (PostgreSQL 18): as 14 tabelas da seção "Modelo de dados" do plano.
+// Modelo de dados (PostgreSQL 18): as 14 tabelas do MVP da seção "Modelo de dados" do plano e as 4 das escalas.
 // No banco, tabelas, colunas e tipos enumerados ficam em snake_case; no código, os nomes do Prisma.
 // O que o Prisma não declara (os CHECKs e o índice único sobre lower(nome) das categorias) está em SQL, no fim
-// da migration modelo_de_dados_do_mvp.
+// da migration modelo_de_dados_do_mvp e, nas escalas, no fim da migration escalas.
 // Todo instante é timestamptz(3), gravado em UTC; os relatórios convertem para o horário de Brasília.
 // Referências que o histórico usa são RESTRICT (nada é apagado de verdade: setores, perguntas, categorias e
 // usuários são desativados). Só saem junto com o dono as partes de uma resposta (itens, comentário e pedido
-// de retorno), as sessões e os setores de um usuário.
+// de retorno), as sessões e os setores de um usuário. A exceção é a tela de TV, que nada referencia: a
+// excluída sai do banco, e a auditoria guarda o que ela era.
 // A conexão fica no prisma7.config.ts, e a API conecta pelo src/database/prisma.ts.
 
 generator client {
@@ -73,6 +74,32 @@ enum StatusRetorno {
   @@map("status_retorno")
 }
 
+/// Escala importada: RASCUNHO guarda só a prévia, que não vale para nada; CONFIRMADA tem os plantões.
+enum StatusEscala {
+  RASCUNHO
+  CONFIRMADA
+
+  @@map("status_escala")
+}
+
+/// SEMANAL: os plantões têm o dia da semana, e a semana se repete a partir de `vigente_desde`. DATAS: cada
+/// plantão tem a data, e a escala vale do primeiro ao último dia dela.
+enum TipoEscala {
+  SEMANAL
+  DATAS
+
+  @@map("tipo_escala")
+}
+
+/// O vínculo de uma avaliação com a escala. VINCULADA_PROFISSIONAL fica de fora: só com uma evidência de quem
+/// atendeu, que a pesquisa não tem (B-06).
+enum StatusVinculo {
+  VINCULADA_EQUIPE
+  NAO_VINCULADA
+
+  @@map("status_vinculo")
+}
+
 // ---------- Acesso ----------
 
 /// Contas do painel. O e-mail é gravado em minúsculas pelo service.
@@ -95,6 +122,7 @@ model Usuario {
   telasCriadas           TvTela[]
   configuracoesAlteradas Configuracao[]
   auditoria              Auditoria[]
+  escalasImportadas      Escala[]
 
   @@map("usuarios")
 }
@@ -134,17 +162,21 @@ model RefreshToken {
 
 /// Unidades com pesquisa própria. O slug forma os endereços /s/:slug e /totem/:slug.
 model Setor {
-  id           Int      @id @default(autoincrement())
-  nome         String
-  slug         String   @unique
-  descricao    String?
-  ativo        Boolean  @default(true)
-  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  id                    Int      @id @default(autoincrement())
+  nome                  String
+  slug                  String   @unique
+  descricao             String?
+  ativo                 Boolean  @default(true)
+  /// As frases prontas do comentário no fim da pesquisa, uma lista por tipo (ELOGIO, RECLAMACAO, SUGESTAO e
+  /// OUTRO), até 5 em cada. Em JSONB porque não entram em conta nenhuma; o tipo que falta vale a lista vazia.
+  sugestoesDoComentario Json     @default("{}") @map("sugestoes_do_comentario") @db.JsonB
+  criadoEm              DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm          DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
   usuarios  UsuarioSetor[]
   perguntas Pergunta[]
   respostas Resposta[]
+  plantoes  Plantao[]
 
   @@map("setores")
 }
@@ -178,6 +210,7 @@ model Turno {
   atualizadoEm DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
   respostas Resposta[]
+  plantoes  Plantao[]
 
   @@map("turnos")
 }
@@ -191,6 +224,8 @@ model Pergunta {
   tipo         TipoPergunta
   /// Só a múltipla escolha tem opções; nos outros tipos, a lista fica vazia.
   opcoes       String[]     @default([])
+  /// Só a escala de 1 a 5 tem sugestões: as frases prontas do motivo da nota ruim, até 5. Vazia: sem sugestões.
+  sugestoes    String[]     @default([])
   ordem        Int
   ativa        Boolean      @default(true)
   criadoEm     DateTime     @default(now()) @map("criado_em") @db.Timestamptz(3)
@@ -206,25 +241,34 @@ model Pergunta {
 
 // ---------- Pesquisa ----------
 
-/// Um envio de pesquisa. O NPS é coluna obrigatória, de 0 a 10 (CHECK na migration).
+/// Uma avaliação: nasce na primeira resposta da pesquisa e termina na nota de 0 a 10 (ticket 30). O NPS vai de
+/// 0 a 10 (CHECK na migration) e fica nulo enquanto a pessoa não chega à nota; ele e o `concluidaEm` andam
+/// juntos (outro CHECK). A classificação é refeita a cada gravação, com o que a avaliação tem.
 model Resposta {
   id                       Int           @id @default(autoincrement())
   setorId                  Int           @map("setor_id")
   canal                    Canal
   dataAtendimento          DateTime      @map("data_atendimento") @db.Date
   turnoId                  Int           @map("turno_id")
-  nps                      Int           @db.SmallInt
+  nps                      Int?          @db.SmallInt
   classificacao            Classificacao
+  /// O instante da primeira resposta: o da criação da avaliação.
   enviadoEm                DateTime      @default(now()) @map("enviado_em") @db.Timestamptz(3)
+  /// O instante da nota de 0 a 10; nulo na avaliação interrompida.
+  concluidaEm              DateTime?     @map("concluida_em") @db.Timestamptz(3)
+  atualizadoEm             DateTime      @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
   chaveIdempotencia        String        @unique @map("chave_idempotencia") @db.Uuid
+  /// O token da avaliação (só o hash): vale para as respostas, a nota e o complemento, até 30 minutos depois
+  /// da última gravação. O complemento o usa e o apaga. O nome vem de quando ele só servia ao complemento.
   tokenComplementoHash     String?       @map("token_complemento_hash") @db.VarChar(64)
   tokenComplementoExpiraEm DateTime?     @map("token_complemento_expira_em") @db.Timestamptz(3)
 
-  setor      Setor           @relation(fields: [setorId], references: [id])
-  turno      Turno           @relation(fields: [turnoId], references: [id])
+  setor      Setor             @relation(fields: [setorId], references: [id])
+  turno      Turno             @relation(fields: [turnoId], references: [id])
   itens      RespostaItem[]
   comentario Comentario?
   contato    ContatoRetorno?
+  vinculos   RespostaVinculo[]
 
   @@index([setorId, enviadoEm])
   @@index([dataAtendimento])
@@ -242,6 +286,8 @@ model RespostaItem {
   tipo          TipoPergunta
   valorNumero   Int?         @map("valor_numero") @db.SmallInt
   valorTexto    String?      @map("valor_texto")
+  /// O que não foi bom, na nota de 1 a 5 até o `escala_motivo_ate_nota`: texto do paciente, opcional.
+  motivo        String?
 
   resposta  Resposta  @relation(fields: [respostaId], references: [id], onDelete: Cascade)
   pergunta  Pergunta  @relation(fields: [perguntaId], references: [id])
@@ -290,9 +336,104 @@ model ContatoRetorno {
   @@map("contatos_retorno")
 }
 
+// ---------- Escalas (fase 2) ----------
+
+/// Uma importação da planilha de escala do hospital (docs/escalas.md). Até a confirmação é um RASCUNHO, com a
+/// prévia em JSONB, porque ela pode citar setores e turnos que ainda não existem. Confirmada, vale nos setores
+/// dos plantões dela, a partir de `vigente_desde` (até `vigente_ate`, na escala com datas). Reimportar cria
+/// outra, sem apagar a anterior: para cada setor e dia, vale a confirmada mais recente que cobre o dia.
+model Escala {
+  id             Int          @id @default(autoincrement())
+  tipo           TipoEscala
+  status         StatusEscala @default(RASCUNHO)
+  /// Na escala semanal, escolhida na confirmação; na com datas, o primeiro dia dela. Nulo só no rascunho semanal.
+  vigenteDesde   DateTime?    @map("vigente_desde") @db.Date
+  /// Só na escala com datas: o último dia dela. A semanal vale até outra importação dos mesmos setores.
+  vigenteAte     DateTime?    @map("vigente_ate") @db.Date
+  arquivoNome    String       @map("arquivo_nome")
+  /// As linhas lidas da planilha (só o que a escala precisa) e a prévia mostrada a quem importou.
+  previa         Json         @db.JsonB
+  importadoPorId Int          @map("importado_por_id")
+  importadoEm    DateTime     @default(now()) @map("importado_em") @db.Timestamptz(3)
+  confirmadoEm   DateTime?    @map("confirmado_em") @db.Timestamptz(3)
+
+  importadoPor Usuario   @relation(fields: [importadoPorId], references: [id])
+  plantoes     Plantao[]
+
+  // A escala que vale num dia: as confirmadas, da mais recente para a mais antiga.
+  @@index([status, confirmadoEm])
+  @@index([importadoPorId])
+  @@map("escalas")
+}
+
+/// Pessoas das escalas. Reaproveitadas entre importações: achadas pelo registro, quando os dois têm, ou pelo
+/// nome, sem diferença de maiúsculas e acentos. Os nomes só aparecem para quem tem escalas:gerenciar ou
+/// respostas:ver; nunca na TV, na pesquisa, no PDF do resumo ou no log.
+model Profissional {
+  id           Int      @id @default(autoincrement())
+  nome         String
+  /// A função da importação mais recente; cada plantão guarda a sua.
+  funcao       String?
+  /// O registro no conselho (CRM, COREN), quando a planilha traz.
+  registro     String?
+  ativo        Boolean  @default(true)
+  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+
+  plantoes Plantao[]
+
+  @@map("profissionais")
+}
+
+/// Uma linha da escala num turno: o plantão de 12 horas vira um plantão em cada turno que cobre por inteiro.
+/// Tem o dia da semana (1, segunda, a 7, domingo) na escala semanal ou a data na escala com datas (CHECKs na
+/// migration). O início e o fim são os da linha da planilha, em HH:mm.
+model Plantao {
+  id             Int       @id @default(autoincrement())
+  escalaId       Int       @map("escala_id")
+  setorId        Int       @map("setor_id")
+  profissionalId Int       @map("profissional_id")
+  turnoId        Int       @map("turno_id")
+  diaDaSemana    Int?      @map("dia_da_semana") @db.SmallInt
+  data           DateTime? @db.Date
+  inicio         String    @db.VarChar(5)
+  fim            String    @db.VarChar(5)
+  funcao         String?
+
+  escala       Escala            @relation(fields: [escalaId], references: [id])
+  setor        Setor             @relation(fields: [setorId], references: [id])
+  profissional Profissional      @relation(fields: [profissionalId], references: [id])
+  turno        Turno             @relation(fields: [turnoId], references: [id])
+  vinculos     RespostaVinculo[]
+
+  // O vínculo procura os plantões de uma escala, de um setor e de um turno.
+  @@index([escalaId, setorId, turnoId])
+  @@index([setorId])
+  @@index([profissionalId])
+  @@map("plantoes")
+}
+
+/// A ligação de uma avaliação com a equipe do plantão: uma linha VINCULADA_EQUIPE por plantão do setor, do dia
+/// e do turno, ou uma NAO_VINCULADA, sem plantão, quando a escala cobre o dia e não tem ninguém. A avaliação de
+/// um dia que nenhuma escala cobre não tem linha. Refeita a cada escala confirmada nos dias dela.
+model RespostaVinculo {
+  id         Int           @id @default(autoincrement())
+  respostaId Int           @map("resposta_id")
+  plantaoId  Int?          @map("plantao_id")
+  status     StatusVinculo
+
+  resposta Resposta @relation(fields: [respostaId], references: [id], onDelete: Cascade)
+  plantao  Plantao? @relation(fields: [plantaoId], references: [id], onDelete: Restrict)
+
+  @@unique([respostaId, plantaoId])
+  @@index([plantaoId])
+  @@map("resposta_vinculos")
+}
+
 // ---------- Sistema ----------
 
-/// Telas de TV Wall. O token do link só aparece ao criar a tela; aqui fica o hash.
+/// Telas de TV Wall. O token do link só aparece ao criar a tela; aqui fica o hash. A tela excluída sai daqui de
+/// verdade: nenhuma tabela aponta para ela.
 model TvTela {
   id             Int       @id @default(autoincrement())
   nome           String
@@ -321,19 +462,29 @@ model Configuracao {
   @@map("configuracoes")
 }
 
-/// Ações sensíveis: logins, mudanças em perguntas e permissões, exportações e acesso a telefones. O IP é o
-/// de quem usa o painel; o do paciente nunca é gravado.
+/// Ações sensíveis: logins, senhas, mudanças nos cadastros, nas perguntas e nos usuários, exportações e acesso a
+/// telefones. O IP é o de quem usa o painel; o do paciente nunca é gravado. Nenhuma rota edita ou apaga uma linha.
 model Auditoria {
-  id         Int      @id @default(autoincrement())
-  usuarioId  Int?     @map("usuario_id")
-  acao       String
-  entidade   String
-  entidadeId String?  @map("entidade_id")
-  dados      Json?    @db.JsonB
-  ip         String?  @db.Inet
-  criadoEm   DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  id             Int      @id @default(autoincrement())
+  usuarioId      Int?     @map("usuario_id")
+  acao           String
+  entidade       String
+  entidadeId     String?  @map("entidade_id")
+  dados          Json?    @db.JsonB
+  /// Os setores que a ação envolve, como o da pergunta editada; vazio na ação sem setor, como o login.
+  setoresDaAcao  Int[]    @default([]) @map("setores_da_acao")
+  /// Os setores de quem fez, no momento da ação; vazio para quem enxerga todos (Super Admin e Ouvidoria).
+  setoresDoAutor Int[]    @default([]) @map("setores_do_autor")
+  ip             String?  @db.Inet
+  criadoEm       DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
 
   usuario Usuario? @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
 
+  // A consulta (GET /auditoria) vem da mais recente para a mais antiga e filtra pelo período, por quem fez e
+  // pelos setores; o GIN atende o && e o <@ das listas de setores.
+  @@index([criadoEm, id])
+  @@index([usuarioId, criadoEm])
+  @@index([setoresDaAcao], type: Gin)
+  @@index([setoresDoAutor], type: Gin)
   @@map("auditoria")
 }

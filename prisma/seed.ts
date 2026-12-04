@@ -2,7 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '../src/generated/prisma/client'
 import { ErroDoSeed, semearBase, type ResultadoDoSeedBase } from './seeds/base'
 
-// Seed base, rodado pelo `pnpm db:seed` (prisma db seed): categorias, turnos provisórios, configurações e o
+// Seed base, rodado pelo `pnpm db:seed` (prisma db seed): categorias, os turnos da escala, configurações e o
 // primeiro Super Admin. As variáveis vêm do ambiente ou, se não estiverem nele, do .env, que o
 // prisma7.config.ts lê. SEED_ADMIN_EMAIL e SEED_ADMIN_PASSWORD só são exigidas enquanto não há usuários.
 
@@ -13,7 +13,7 @@ const NOMES: Record<keyof ResultadoDoSeedBase, [singular: string, plural: string
   superAdmin: ['Super Admin', 'Super Admins'],
 }
 
-/** "Seed base concluído. Novos registros: 7 categorias, 3 turnos, 8 configurações e 1 Super Admin." */
+/** "Seed base concluído. Novos registros: 7 categorias, 3 turnos, 9 configurações e 1 Super Admin." */
 function descrever(criados: ResultadoDoSeedBase): string {
   const partes = (Object.keys(NOMES) as (keyof ResultadoDoSeedBase)[])
     .filter((tabela) => criados[tabela] > 0)

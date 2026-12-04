@@ -38,7 +38,11 @@ async function criarCadastros() {
 
 type Cadastros = Awaited<ReturnType<typeof criarCadastros>>
 
-function gravarResposta({ setor, turno }: Cadastros, nps: number) {
+function gravarResposta(
+  { setor, turno }: Cadastros,
+  nps: number | null,
+  concluidaEm: Date | null = nps === null ? null : new Date(),
+) {
   return prisma.resposta.create({
     data: {
       setorId: setor.id,
@@ -46,6 +50,7 @@ function gravarResposta({ setor, turno }: Cadastros, nps: number) {
       dataAtendimento: new Date('2026-11-10'),
       turnoId: turno.id,
       nps,
+      concluidaEm,
       classificacao: 'NORMAL',
       chaveIdempotencia: randomUUID(),
     },
@@ -82,13 +87,17 @@ describe('restrições do banco', () => {
       await expect(gravarResposta(cadastros, nps)).rejects.toThrow(/respostas_nps_check/)
     })
 
-    it('recusa a resposta sem NPS', async () => {
-      const { setor, turno } = await criarCadastros()
+    it('aceita a avaliação interrompida, sem o NPS nem a conclusão (ticket 30)', async () => {
+      const cadastros = await criarCadastros()
 
-      await expect(prisma.$executeRaw`
-        INSERT INTO respostas (setor_id, canal, data_atendimento, turno_id, classificacao, chave_idempotencia)
-        VALUES (${setor.id}, 'WEB', '2026-11-10', ${turno.id}, 'NORMAL', ${randomUUID()}::uuid)
-      `).rejects.toThrow(/null value in column "nps"/)
+      await expect(gravarResposta(cadastros, null)).resolves.toMatchObject({ nps: null, concluidaEm: null })
+    })
+
+    it('recusa o NPS sem a conclusão e a conclusão sem o NPS', async () => {
+      const cadastros = await criarCadastros()
+
+      await expect(gravarResposta(cadastros, 7, null)).rejects.toThrow(/respostas_conclusao_check/)
+      await expect(gravarResposta(cadastros, null, new Date())).rejects.toThrow(/respostas_conclusao_check/)
     })
   })
 
@@ -184,7 +193,7 @@ describe('tabelas, colunas e tipos', () => {
     return new Map(colunas.map((coluna) => [`${coluna.tabela}.${coluna.coluna}`, coluna]))
   }
 
-  it('tem as 14 tabelas do MVP', async () => {
+  it('tem as 14 tabelas do MVP e as 4 das escalas', async () => {
     const tabelas = await prisma.$queryRaw<{ nome: string }[]>`
       SELECT tablename AS nome FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
     `
@@ -205,6 +214,11 @@ describe('tabelas, colunas e tipos', () => {
         'tv_telas',
         'configuracoes',
         'auditoria',
+        // As escalas (docs/escalas.md).
+        'escalas',
+        'profissionais',
+        'plantoes',
+        'resposta_vinculos',
       ].sort(),
     )
   })
@@ -225,6 +239,9 @@ describe('tabelas, colunas e tipos', () => {
       classificacao: ['NORMAL', 'BAIXA', 'BAIXISSIMA'],
       tipo_comentario: ['ELOGIO', 'RECLAMACAO', 'SUGESTAO', 'OUTRO'],
       status_retorno: ['NOVO', 'PENDENTE', 'EM_ATENDIMENTO', 'RESOLVIDO'],
+      tipo_escala: ['SEMANAL', 'DATAS'],
+      status_escala: ['RASCUNHO', 'CONFIRMADA'],
+      status_vinculo: ['VINCULADA_EQUIPE', 'NAO_VINCULADA'],
     })
   })
 
@@ -262,6 +279,8 @@ describe('tabelas, colunas e tipos', () => {
       'perguntas.opcoes': tipo('perguntas.opcoes'),
       'configuracoes.valor': tipo('configuracoes.valor'),
       'auditoria.dados': tipo('auditoria.dados'),
+      'auditoria.setores_da_acao': tipo('auditoria.setores_da_acao'),
+      'auditoria.setores_do_autor': tipo('auditoria.setores_do_autor'),
     }).toEqual({
       'respostas.data_atendimento': 'date',
       'respostas.nps': 'int2',
@@ -270,12 +289,31 @@ describe('tabelas, colunas e tipos', () => {
       'perguntas.opcoes': '_text',
       'configuracoes.valor': 'jsonb',
       'auditoria.dados': 'jsonb',
+      'auditoria.setores_da_acao': '_int4',
+      'auditoria.setores_do_autor': '_int4',
     })
+  })
+
+  it('guarda os setores da auditoria em listas não nulas, vazias por padrão', async () => {
+    const colunas = await prisma.$queryRaw<{ coluna: string; nula: string; padrao: string | null }[]>`
+      SELECT column_name AS coluna, is_nullable AS nula, column_default AS padrao
+      FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'auditoria' AND column_name LIKE 'setores_%'
+      ORDER BY column_name
+    `
+
+    expect(colunas).toEqual([
+      { coluna: 'setores_da_acao', nula: 'NO', padrao: 'ARRAY[]::integer[]' },
+      { coluna: 'setores_do_autor', nula: 'NO', padrao: 'ARRAY[]::integer[]' },
+    ])
+    await expect(
+      prisma.$executeRaw`INSERT INTO auditoria (acao, entidade, setores_da_acao) VALUES ('login', 'usuarios', NULL)`,
+    ).rejects.toThrow()
   })
 })
 
 describe('índices', () => {
-  it('tem os índices dos filtros mais usados no dashboard', async () => {
+  it('tem os índices dos filtros mais usados no dashboard e na consulta da auditoria', async () => {
     const indices = await prisma.$queryRaw<{ definicao: string }[]>`
       SELECT indexdef AS definicao FROM pg_indexes WHERE schemaname = 'public'
     `
@@ -288,6 +326,10 @@ describe('índices', () => {
         'respostas(data_atendimento)',
         'resposta_itens(categoria_id)',
         'contatos_retorno(status)',
+        'auditoria(criado_em, id)',
+        'auditoria(usuario_id, criado_em)',
+        'auditoria(setores_da_acao)',
+        'auditoria(setores_do_autor)',
       ]),
     )
   })
@@ -298,11 +340,11 @@ describe('índices', () => {
    * ganha um `@@index` no schema, ou entra aqui com o motivo.
    */
   const CHAVES_SEM_INDICE: Record<string, string> = {
-    'auditoria.usuario_id': 'a consulta da auditoria é da fase 2, que cria os índices que ela usar',
     'comentarios.categoria_id': 'nenhuma tela busca comentários pela categoria',
     'configuracoes.atualizado_por_id': 'a tabela tem uma linha por configuração',
     'contatos_retorno.responsavel_id': 'o responsável pelo retorno é do fluxo da fase 2',
     'perguntas.categoria_id': 'as perguntas são buscadas pelo setor',
+    'plantoes.turno_id': 'os plantões são buscados pela escala e pelo setor, com o turno no mesmo índice',
     'respostas.turno_id': 'o filtro por turno vem sempre com o período, que já tem índice',
     'tv_telas.criado_por_id': 'as telas são poucas e nunca buscadas pelo autor',
   }

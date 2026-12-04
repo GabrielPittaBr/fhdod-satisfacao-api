@@ -7,9 +7,15 @@ import path from 'node:path'
 import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ErroDoSeed, semearBase } from '../../prisma/seeds/base'
+import { SETORES_DE_DEMONSTRACAO } from '../../prisma/seeds/demonstracao/dados'
 import { semearDemonstracao, type OpcoesDaDemonstracao } from '../../prisma/seeds/demonstracao/semear'
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
+import {
+  criarPergunta as criacaoDaPergunta,
+  sugestoesDoComentarioGravadas,
+  trocarSugestoesDoComentario,
+} from '../../src/modules/perguntas/perguntas.schemas'
 import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../src/shared/rules/calendario'
 import { classificarNota, type LimitesDeNota } from '../../src/shared/rules/classificar-nota'
@@ -201,6 +207,26 @@ describe('dados de demonstração: o que é gravado', () => {
     }
   })
 
+  it('sugestões em algumas perguntas de 1 a 5 e no comentário do Pronto Atendimento, dentro das regras da API', async () => {
+    const setores = await prisma.setor.findMany({ orderBy: { id: 'asc' }, include: { perguntas: true } })
+    const perguntas = setores.flatMap(({ perguntas: doSetor }) => doSetor)
+
+    const comSugestoes = perguntas.filter(({ sugestoes }) => sugestoes.length > 0)
+    expect(comSugestoes.length).toBeGreaterThan(2)
+    // Cada pergunta passaria pela criação do painel: as sugestões só na escala, até 5, curtas e sem repetir.
+    for (const { texto, categoriaId, tipo, opcoes, sugestoes } of perguntas) {
+      const corpo = { texto, categoriaId, tipo, opcoes, sugestoes }
+      expect(criacaoDaPergunta.body.safeParse(corpo).error?.issues, texto).toBeUndefined()
+    }
+
+    const [pronto, ...outros] = setores
+    expect(sugestoesDoComentarioGravadas(pronto!.sugestoesDoComentario)).toEqual(
+      SETORES_DE_DEMONSTRACAO[0]!.sugestoesDoComentario,
+    )
+    expect(trocarSugestoesDoComentario.body.safeParse(pronto!.sugestoesDoComentario).success).toBe(true)
+    for (const { sugestoesDoComentario } of outros) expect(sugestoesDoComentario).toEqual({})
+  })
+
   it('as cinco contas, uma por perfil, com a senha só em hash, e todas entram pelo login da API', async () => {
     const usuarios = await prisma.usuario.findMany({
       where: { email: { endsWith: '@fhdod.example' } },
@@ -317,7 +343,17 @@ describe('dados de demonstração: o que é gravado', () => {
     )
 
     expect(itens.length).toBeGreaterThan(avaliacoes.length * 3)
-    for (const { setorId, perguntaTexto, tipo, categoriaId, valorNumero, valorTexto, pergunta } of itens) {
+    expect(itens.some(({ motivo }) => motivo !== null)).toBe(true)
+    for (const {
+      setorId,
+      perguntaTexto,
+      tipo,
+      categoriaId,
+      valorNumero,
+      valorTexto,
+      motivo,
+      pergunta,
+    } of itens) {
       expect({ perguntaTexto, tipo, categoriaId, setorId }).toEqual({
         perguntaTexto: pergunta.texto,
         tipo: pergunta.tipo,
@@ -329,8 +365,14 @@ describe('dados de demonstração: o que é gravado', () => {
         expect(valorNumero).toBeGreaterThanOrEqual(1)
         expect(valorNumero).toBeLessThanOrEqual(5)
         expect(valorTexto).toBeNull()
+        // O motivo só aparece na nota ruim, até o limite da configuração.
+        if (motivo !== null) {
+          expect(valorNumero).toBeLessThanOrEqual(CONFIGURACOES_PADRAO.escala_motivo_ate_nota)
+          expect(motivo.length).toBeGreaterThan(0)
+        }
       } else {
         expect(valorNumero).toBeNull()
+        expect(motivo).toBeNull()
         if (tipo === 'SIM_NAO') expect(['SIM', 'NAO']).toContain(valorTexto)
         if (tipo === 'MULTIPLA_ESCOLHA') expect(pergunta.opcoes).toContain(valorTexto)
         if (tipo === 'TEXTO') expect(valorTexto?.length).toBeGreaterThan(0)
@@ -345,6 +387,25 @@ describe('dados de demonstração: o que é gravado', () => {
     }
   })
 
+  it('parte das avaliações parou antes da nota de 0 a 10, em pontos diferentes da pesquisa (ticket 30)', () => {
+    const interrompidas = avaliacoes.filter(({ nps }) => nps === null)
+
+    expect(interrompidas.length).toBeGreaterThan(avaliacoes.length * 0.04)
+    expect(interrompidas.length).toBeLessThan(avaliacoes.length * 0.12)
+    for (const { itens, concluidaEm, comentario, contato } of interrompidas) {
+      expect(itens.length).toBeGreaterThan(0)
+      expect(concluidaEm).toBeNull()
+      expect(comentario).toBeNull()
+      expect(contato).toBeNull()
+    }
+    // Umas pararam logo na primeira pergunta; outras, mais adiante.
+    expect(new Set(interrompidas.map(({ itens }) => itens.length)).size).toBeGreaterThan(2)
+    for (const { nps, concluidaEm, enviadoEm } of avaliacoes.filter(({ nps }) => nps !== null)) {
+      expect(nps).not.toBeNull()
+      expect(concluidaEm).toEqual(enviadoEm)
+    }
+  })
+
   it('o painel mostra os números com o escopo de cada conta', async () => {
     const periodo = { inicio: PRIMEIRO_DIA, fim: HOJE, base: 'ATENDIMENTO' }
     const admin = await entrar(app, 'admin@fhdod.example', 'admin-demo-2026')
@@ -355,7 +416,8 @@ describe('dados de demonstração: o que é gravado', () => {
       .query(periodo)
       .set('Authorization', bearer(admin.tokenAcesso))
     expect(resumo.status).toBe(200)
-    expect(resumo.body.data.total).toBe(avaliacoes.length)
+    expect(resumo.body.data.avaliacoes).toBe(avaliacoes.length)
+    expect(resumo.body.data.total).toBe(avaliacoes.filter(({ nps }) => nps !== null).length)
 
     const daGestora = await request(app)
       .get('/api/v1/dashboard/nps-por-setor')
@@ -398,7 +460,10 @@ describe('dados de demonstração: rodar de novo', () => {
       perguntaIds: [nova.id],
       dataAtendimento: HOJE,
     })
-    await prisma.setor.update({ where: { id: pronto.id }, data: { nome: 'PA', ativo: false } })
+    await prisma.setor.update({
+      where: { id: pronto.id },
+      data: { nome: 'PA', ativo: false, sugestoesDoComentario: { ELOGIO: ['Mudei pelo painel'] } },
+    })
     await prisma.usuario.update({
       where: { email: 'luana@fhdod.example' },
       data: { trocarSenha: false, senhaHash: 'trocada', ativo: false, setores: { deleteMany: {} } },

@@ -118,6 +118,9 @@ function linhasDa(planilha: ExcelJS.Worksheet): Celula[][] {
 /** As linhas de dados de uma tabela, sem o cabeçalho. */
 const dadosDa = (planilha: ExcelJS.Worksheet) => linhasDa(planilha).slice(1)
 
+/** O motivo da nota ruim da avaliação recente do cenário. */
+const MOTIVO = 'A recepção não me deu nenhuma informação.'
+
 const vazia = (linha: Celula[]) => linha.every((celula) => celula === null)
 
 /** A linha do Resumo que começa com o rótulo, e a célula do valor. */
@@ -236,6 +239,7 @@ async function cenario() {
     enviadoEm: '2026-11-11T02:30:00.000Z',
     nps: 3,
     nota: 2,
+    motivo: MOTIVO,
     classificacao: 'BAIXA',
     perguntaIds: [escala.id, simNao.id],
     comentario: { tipo: 'RECLAMACAO', texto: 'Esperei duas horas.' },
@@ -335,7 +339,7 @@ describe('escopo de setor', () => {
 
     const resumo = aba(livro, 'Resumo')
     expect(valorDoResumo(resumo, 'Setor')).toBe('Os seus setores: Pronto Atendimento')
-    expect(valorDoResumo(resumo, 'Respostas')).toBe(2)
+    expect(valorDoResumo(resumo, 'Avaliações')).toBe(2)
     // Um promotor (10) e um detrator (3): NPS 0.
     expect(tabelaDoResumo(resumo, 'NPS por setor').slice(1)).toEqual([['Pronto Atendimento', 0, 2]])
     expect(dadosDa(aba(livro, 'Respostas')).map(([codigo]) => codigo)).toEqual([recente.id, antiga.id])
@@ -355,7 +359,7 @@ describe('escopo de setor', () => {
 
     const resumo = aba(livro, 'Resumo')
     expect(valorDoResumo(resumo, 'Setor')).toBe('Os seus setores: Ambulatório, Pronto Atendimento')
-    expect(valorDoResumo(resumo, 'Respostas')).toBe(2)
+    expect(valorDoResumo(resumo, 'Avaliações')).toBe(2)
     expect(tabelaDoResumo(resumo, 'NPS por setor').slice(1)).toEqual([['Pronto Atendimento', 0, 2]])
     expect(conteudoDo(livro).some((texto) => texto.includes(pediatria.nome))).toBe(false)
   })
@@ -400,7 +404,11 @@ describe('GET /exportacoes/resumo.xlsx', () => {
       doDashboard('categorias'),
     ])
     expect(valorDoResumo(resumo, 'NPS')).toBe(indicadores.nps)
-    expect(valorDoResumo(resumo, 'Respostas')).toBe(indicadores.total)
+    expect(valorDoResumo(resumo, 'Avaliações')).toBe(indicadores.avaliacoes)
+    expect(valorDoResumo(resumo, 'Chegaram à nota de 0 a 10 (entram no NPS)')).toBe(indicadores.total)
+    expect(valorDoResumo(resumo, 'Pararam antes da nota de 0 a 10')).toBe(
+      indicadores.avaliacoes - indicadores.total,
+    )
     expect(valorDoResumo(resumo, 'Promotores (notas 9 e 10)')).toBe(indicadores.promotores)
     expect(valorDoResumo(resumo, 'Neutros (notas 7 e 8)')).toBe(indicadores.neutros)
     expect(valorDoResumo(resumo, 'Detratores (notas 0 a 6)')).toBe(indicadores.detratores)
@@ -410,7 +418,7 @@ describe('GET /exportacoes/resumo.xlsx', () => {
     expect(indicadores).toMatchObject({ nps: 0, total: 3, promotores: 1, neutros: 1, detratores: 1 })
 
     expect(tabelaDoResumo(resumo, 'NPS por setor')).toEqual([
-      ['Setor', 'NPS', 'Respostas'],
+      ['Setor', 'NPS', 'Notas de 0 a 10'],
       ...setores.map(({ setor, nps, total }: { setor: string; nps: number; total: number }) => [
         setor,
         nps,
@@ -444,7 +452,7 @@ describe('GET /exportacoes/resumo.xlsx', () => {
     const formatoDo = (rotulo: string, coluna = 2) => linhaDoResumo(resumo, rotulo).getCell(coluna).numFmt
     expect(formatoDo('Gerado em')).toBe('dd/mm/yyyy hh:mm')
     expect(formatoDo('NPS')).toBe('0')
-    expect(formatoDo('Respostas')).toBe('#,##0')
+    expect(formatoDo('Avaliações')).toBe('#,##0')
     expect(formatoDo('Média das notas de 1 a 5')).toBe('0.0')
     expect(formatoDo('Recepção', 2)).toBe('0.0')
     expect(formatoDo('Recepção', 3)).toBe('0%')
@@ -476,7 +484,7 @@ describe('GET /exportacoes/resumo.xlsx', () => {
     expect(valorDoResumo(resumo, 'Turno')).toBe('Noite')
     expect(valorDoResumo(resumo, 'Canal')).toBe('Totem')
     // Só a recente: enviada às 23h30 de 10/11 em Brasília, pelo totem, no turno da noite.
-    expect(valorDoResumo(resumo, 'Respostas')).toBe(1)
+    expect(valorDoResumo(resumo, 'Avaliações')).toBe(1)
   })
 
   it('sem filtros de setor, turno e canal, e com códigos que não existem', async () => {
@@ -504,9 +512,9 @@ describe('GET /exportacoes/resumo.xlsx', () => {
 
     const resumo = aba(livro, 'Resumo')
     expect(valorDoResumo(resumo, 'NPS')).toBe(SEM_DADOS)
-    expect(valorDoResumo(resumo, 'Respostas')).toBe(0)
+    expect(valorDoResumo(resumo, 'Avaliações')).toBe(0)
     expect(valorDoResumo(resumo, 'Média das notas de 1 a 5')).toBe(SEM_DADOS)
-    expect(tabelaDoResumo(resumo, 'NPS por setor').slice(1)).toEqual([['Nenhuma resposta no período.']])
+    expect(tabelaDoResumo(resumo, 'NPS por setor').slice(1)).toEqual([['Nenhuma nota de 0 a 10 no período.']])
     expect(tabelaDoResumo(resumo, 'Médias por categoria').slice(1)).toEqual([
       ['Nenhuma nota de 1 a 5 no período.'],
     ])
@@ -519,7 +527,7 @@ describe('GET /exportacoes/resumo.xlsx', () => {
     const resumo = aba((await abrir(RESUMO, NOVEMBRO, token)).livro, 'Resumo')
 
     expect(valorDoResumo(resumo, 'Setor')).toBe('Nenhum: a sua conta ainda não tem setores')
-    expect(valorDoResumo(resumo, 'Respostas')).toBe(0)
+    expect(valorDoResumo(resumo, 'Avaliações')).toBe(0)
   })
 })
 
@@ -534,7 +542,7 @@ describe('GET /exportacoes/respostas.xlsx', () => {
     )
     expect(resposta.headers['cache-control']).toBe('no-store')
     expect(livro.worksheets.map(({ name }) => name)).toEqual(['Resumo', 'Respostas', 'Itens', 'Comentários'])
-    expect(valorDoResumo(aba(livro, 'Resumo'), 'Respostas')).toBe(0)
+    expect(valorDoResumo(aba(livro, 'Resumo'), 'Avaliações')).toBe(0)
     expect(linhasDa(aba(livro, 'Itens'))).toEqual([
       [
         'Código da resposta',
@@ -545,6 +553,7 @@ describe('GET /exportacoes/respostas.xlsx', () => {
         'Tipo da pergunta',
         'Nota (1 a 5)',
         'Resposta',
+        'Motivo',
       ],
     ])
     expect(linhasDa(aba(livro, 'Comentários'))).toEqual([
@@ -576,6 +585,7 @@ describe('GET /exportacoes/respostas.xlsx', () => {
         'Canal',
         'Enviada em',
         'Nota de recomendação (0 a 10)',
+        'Concluída',
         'Classificação',
         'Tipo do comentário',
         'Pediu retorno',
@@ -589,6 +599,7 @@ describe('GET /exportacoes/respostas.xlsx', () => {
         'Totem',
         new Date('2026-11-10T23:30:00.000Z'),
         3,
+        'Sim',
         'Baixa',
         'Reclamação',
         'Sim',
@@ -602,6 +613,7 @@ describe('GET /exportacoes/respostas.xlsx', () => {
         'Celular ou computador',
         new Date('2026-11-08T09:00:00.000Z'),
         8,
+        'Sim',
         'Normal',
         null,
         'Não',
@@ -615,6 +627,7 @@ describe('GET /exportacoes/respostas.xlsx', () => {
         'Celular ou computador',
         new Date('2026-11-05T12:00:00.000Z'),
         10,
+        'Sim',
         'Normal',
         'Elogio',
         'Não',
@@ -625,7 +638,56 @@ describe('GET /exportacoes/respostas.xlsx', () => {
     expect(respostas.getRow(2).getCell(6).numFmt).toBe('dd/mm/yyyy hh:mm')
     expect(respostas.getRow(1).getCell(1).font?.bold).toBe(true)
     expect(respostas.views).toMatchObject([{ state: 'frozen', ySplit: 1 }])
-    expect(respostas.autoFilter).toBe('A1:K1')
+    expect(respostas.autoFilter).toBe('A1:L1')
+  })
+
+  it('a avaliação que parou antes da nota sai com a nota vazia e "Concluída" Não, e o resumo conta as duas', async () => {
+    const setor = await criarSetor({ nome: 'Pronto Atendimento' })
+    const categoria = await criarCategoria({ nome: 'Recepção' })
+    const turno = await criarTurno({ nome: 'Manhã' })
+    const pergunta = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id })
+    const interrompida = await criarResposta({
+      setorId: setor.id,
+      turnoId: turno.id,
+      dataAtendimento: '2026-11-12',
+      enviadoEm: '2026-11-12T13:00:00.000Z',
+      nps: null,
+      nota: 2,
+      perguntaIds: [pergunta.id],
+      classificacao: 'BAIXA',
+    })
+    await criarResposta({
+      setorId: setor.id,
+      turnoId: turno.id,
+      dataAtendimento: '2026-11-11',
+      enviadoEm: '2026-11-11T12:00:00.000Z',
+      nps: 9,
+    })
+    const token = await tokenDe({ perfil: 'OUVIDORIA' })
+
+    const { livro } = await abrir(RESPOSTAS, NOVEMBRO, token)
+
+    expect(dadosDa(aba(livro, 'Respostas'))[0]).toEqual([
+      interrompida.id,
+      'Pronto Atendimento',
+      dia('2026-11-12'),
+      'Manhã',
+      'Celular ou computador',
+      new Date('2026-11-12T10:00:00.000Z'),
+      null,
+      'Não',
+      'Baixa',
+      null,
+      'Não',
+      null,
+    ])
+    const resumo = aba(livro, 'Resumo')
+    expect(valorDoResumo(resumo, 'Avaliações')).toBe(2)
+    expect(valorDoResumo(resumo, 'Chegaram à nota de 0 a 10 (entram no NPS)')).toBe(1)
+    expect(valorDoResumo(resumo, 'Pararam antes da nota de 0 a 10')).toBe(1)
+    expect(valorDoResumo(resumo, 'NPS')).toBe(100)
+    expect(valorDoResumo(resumo, 'Avaliações com nota baixa ou baixíssima')).toBe(1)
+    expect(valorDoResumo(resumo, 'Média das notas de 1 a 5')).toBe(2)
   })
 
   it('Itens: uma linha por pergunta respondida, na ordem em que o paciente viu, com a nota ou o texto', async () => {
@@ -635,70 +697,73 @@ describe('GET /exportacoes/respostas.xlsx', () => {
     const { livro } = await abrir(RESPOSTAS, NOVEMBRO, token)
 
     const pronto = (data: string, ...resto: Celula[]) => ['Pronto Atendimento', dia(data), ...resto]
-    expect(dadosDa(aba(livro, 'Itens'))).toEqual([
+    // Só a nota 2 da recepção, na avaliação recente, tem o motivo; a coluna fica vazia nas outras linhas.
+    expect(dadosDa(aba(livro, 'Itens'))).toEqual(
       [
-        recente.id,
-        ...pronto('2026-11-10', 'Como você avalia a recepção?', 'Recepção', 'Rostinhos (1 a 5)', 2, null),
-      ],
-      [
-        recente.id,
-        ...pronto(
-          '2026-11-10',
-          'Você foi atendido no horário?',
-          'Tempo de espera',
-          'Sim ou não',
-          null,
-          'Não',
-        ),
-      ],
-      [
-        daPediatria.id,
-        'Pediatria',
-        dia('2026-11-08'),
-        'Como você avalia o atendimento?',
-        'Recepção',
-        'Rostinhos (1 a 5)',
-        4,
-        null,
-      ],
-      [
-        antiga.id,
-        ...pronto('2026-11-05', 'Como você avalia a recepção?', 'Recepção', 'Rostinhos (1 a 5)', 5, null),
-      ],
-      [
-        antiga.id,
-        ...pronto(
-          '2026-11-05',
-          'Você foi atendido no horário?',
-          'Tempo de espera',
-          'Sim ou não',
-          null,
-          'Sim',
-        ),
-      ],
-      [
-        antiga.id,
-        ...pronto(
-          '2026-11-05',
-          'Quanto tempo você esperou?',
-          'Tempo de espera',
-          'Múltipla escolha',
-          null,
-          'Menos de 30 minutos',
-        ),
-      ],
-      [
-        antiga.id,
-        ...pronto(
-          '2026-11-05',
-          'O que podemos melhorar?',
+        [
+          recente.id,
+          ...pronto('2026-11-10', 'Como você avalia a recepção?', 'Recepção', 'Rostinhos (1 a 5)', 2, null),
+        ],
+        [
+          recente.id,
+          ...pronto(
+            '2026-11-10',
+            'Você foi atendido no horário?',
+            'Tempo de espera',
+            'Sim ou não',
+            null,
+            'Não',
+          ),
+        ],
+        [
+          daPediatria.id,
+          'Pediatria',
+          dia('2026-11-08'),
+          'Como você avalia o atendimento?',
           'Recepção',
-          'Texto livre',
+          'Rostinhos (1 a 5)',
+          4,
           null,
-          'Mais cadeiras na sala de espera.',
-        ),
-      ],
-    ])
+        ],
+        [
+          antiga.id,
+          ...pronto('2026-11-05', 'Como você avalia a recepção?', 'Recepção', 'Rostinhos (1 a 5)', 5, null),
+        ],
+        [
+          antiga.id,
+          ...pronto(
+            '2026-11-05',
+            'Você foi atendido no horário?',
+            'Tempo de espera',
+            'Sim ou não',
+            null,
+            'Sim',
+          ),
+        ],
+        [
+          antiga.id,
+          ...pronto(
+            '2026-11-05',
+            'Quanto tempo você esperou?',
+            'Tempo de espera',
+            'Múltipla escolha',
+            null,
+            'Menos de 30 minutos',
+          ),
+        ],
+        [
+          antiga.id,
+          ...pronto(
+            '2026-11-05',
+            'O que podemos melhorar?',
+            'Recepção',
+            'Texto livre',
+            null,
+            'Mais cadeiras na sala de espera.',
+          ),
+        ],
+      ].map((linha, indice) => [...linha, indice === 0 ? MOTIVO : null]),
+    )
   })
 
   it('Itens: o texto, o tipo e a categoria são os do momento da resposta', async () => {

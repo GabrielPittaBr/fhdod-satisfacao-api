@@ -38,6 +38,7 @@ describe('lerEnv', () => {
       REFRESH_TOKEN_TTL_DAYS: 7,
       ENCRYPTION_KEY: validas.ENCRYPTION_KEY,
       RATE_LIMIT_ALLOWLIST: [],
+      DEMO_LOGIN_ENABLED: false,
     })
   })
 

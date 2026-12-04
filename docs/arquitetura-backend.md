@@ -39,7 +39,7 @@ flowchart LR
 | [`src/routes.ts`](../src/routes.ts) | Junta os roteadores dos módulos em `/api/v1` |
 | [`src/config/`](../src/config/) | `env.ts` (variáveis validadas com Zod ao iniciar), `logger.ts` (pino), `openapi.ts` (o documento OpenAPI) |
 | [`src/middlewares/`](../src/middlewares/) | `request-id`, `http-logger`, `rate-limit`, `authenticate`, `tv-token`, `authorize`, `setor-scope`, `validate`, `not-found`, `error-handler` |
-| [`src/modules/`](../src/modules/) | 14 módulos: `auth`, `categorias`, `contatos`, `dashboard`, `docs`, `exportacao`, `health`, `perguntas`, `pesquisa`, `respostas`, `setores`, `turnos`, `tv-wall`, `usuarios` |
+| [`src/modules/`](../src/modules/) | 16 módulos: `auditoria`, `auth`, `categorias`, `contatos`, `dashboard`, `docs`, `escalas`, `exportacao`, `health`, `perguntas`, `pesquisa`, `respostas`, `setores`, `turnos`, `tv-wall`, `usuarios` |
 | [`src/shared/`](../src/shared/) | `constants/` (perfis, permissões, configurações), `errors/` (`AppError`), `http/` (paginação, filtros, download), `rules/` (NPS, classificação, médias, ranking, calendário), `security/` (cifra, senha, tokens, escopo) |
 | [`src/database/`](../src/database/) | O cliente Prisma único e os auxiliares de banco |
 | `src/generated/prisma/` | Cliente gerado pelo Prisma; não se edita |
@@ -88,7 +88,7 @@ No Express 5, um erro lançado numa função `async` chega sozinho ao `error-han
 | Padrão | Onde está | Problema que resolve | Ponto de vista |
 | --- | --- | --- | --- |
 | **Arquitetura em camadas** (Controller → Service → Repository) | Todo módulo | A regra fica testável sem HTTP e sem banco, e o mesmo service atende outro canal (o WhatsApp, na fase 3) | Manutenibilidade, escala |
-| **Repository** | `src/modules/*/*.repository.ts` (13) | Isola o Prisma e o SQL; trocar uma consulta não mexe na regra | Manutenibilidade |
+| **Repository** | `src/modules/*/*.repository.ts` (15) | Isola o Prisma e o SQL; trocar uma consulta não mexe na regra | Manutenibilidade |
 | **Service Layer** | `*.service.ts` | Regras, transações e auditoria num lugar só | Manutenibilidade |
 | **Cadeia de responsabilidade** (middlewares) | `src/middlewares/`, ordem em `createApp()` | Autenticação, autorização, escopo e validação compostos rota a rota, cada um podendo encerrar a requisição | Segurança, legibilidade |
 | **Factory** | `createApp()` em [`src/app.ts`](../src/app.ts); `criarAuthRoutes()`, `criarPesquisaRoutes()`, `criarLimiteDeLogin()` | Cada chamada monta uma aplicação (ou um limite) nova e independente: os testes criam a sua com o Supertest, com o contador de tentativas zerado | Testabilidade |
@@ -96,7 +96,7 @@ No Express 5, um erro lançado numa função `async` chega sozinho ao `error-han
 | **Schema como fonte única** (validação + documentação) | `*.schemas.ts`, `validate.ts`, `*.docs.ts`, `openapi.json` | O schema que valida é o que documenta: a documentação não fica desatualizada, e o front recebe os tipos | Segurança, manutenibilidade |
 | **Tratamento centralizado de erros** | `AppError` ([`app-error.ts`](../src/shared/errors/app-error.ts)), [`error-handler.ts`](../src/middlewares/error-handler.ts), `traduzirErroDoPrisma` | Um formato de erro; detalhe interno nunca vaza (500 com mensagem genérica, detalhe só no log) | Segurança |
 | **Chave de idempotência** | `respostas.chave_idempotencia`, `pesquisa.service.ts` | Clique duplo ou rede instável não duplicam a avaliação | Confiabilidade |
-| **Token de uso único com expiração** | Complemento da pesquisa, `pesquisaRepository.complementar` | Só quem acabou de responder anexa comentário e telefone, uma vez, em 30 minutos | Segurança |
+| **Token com expiração deslizante, gasto no último uso** | Token da avaliação: `pesquisaRepository.mudar` (cada resposta e a nota) e `complementar` | Só quem está respondendo grava as respostas seguintes, a nota e, uma vez, o comentário e o telefone, até 30 minutos depois da última gravação | Segurança |
 | **Access token + refresh token rotativo** | Módulo `auth`, [`tokens.ts`](../src/shared/security/tokens.ts) | Sessão curta e revogável, sem guardar o token no banco (só o hash) | Segurança |
 | **Configuração validada ao iniciar** (fail-fast) | [`src/config/env.ts`](../src/config/env.ts) | Sem uma variável, a API nem sobe: o erro aparece na hora, não em produção | Confiabilidade |
 | **Regras puras** | [`src/shared/rules/`](../src/shared/rules/) | NPS, classificação e médias sem dependência de banco ou HTTP, cada uma com teste unitário | Manutenibilidade |
@@ -123,7 +123,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Token de acesso (JWT) | Memória do navegador, enviado em `Authorization: Bearer` | 15 min | Se vazar, expira logo; leva só o ID do usuário |
 | Refresh token | Cookie `HttpOnly`, `Secure` e `SameSite=Strict`, só em `/api/v1/auth`; no banco, só o hash SHA-256 | 7 dias, trocado a cada uso | O JavaScript não lê o cookie, e o banco permite revogar na hora |
 | Token da TV | No link da tela, depois do `#` (nunca chega aos logs); no banco, só o hash | Até a tela ser desativada | A TV não tem quem digite senha e só lê números agregados |
-| Token do complemento | Devolvido no envio da pesquisa; no banco, só o hash | 30 min, uso único | Só quem acabou de responder anexa comentário e telefone |
+| Token da avaliação (o antigo token do complemento) | Devolvido na criação da avaliação, na primeira resposta; no banco, só o hash | 30 min depois da última gravação; o complemento o gasta | Só quem está respondendo grava as respostas seguintes, a nota, o comentário e o telefone |
 
 - Senhas com **argon2id** (`@node-rs/argon2`), mínimo de 10 caracteres com letras e números; a conta nasce com senha provisória e troca obrigatória.
 - **Logout, desativação da conta e troca de senha revogam todas as sessões** da pessoa.
@@ -159,7 +159,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | --- | --- |
 | Telefone cifrado com AES-256-GCM, mascarado nas telas, revelado só com `contatos:ver` e sempre auditado | [`crypto.ts`](../src/shared/security/crypto.ts), módulo `contatos` |
 | Logs sem dados sensíveis: `authorization`, `cookie`, tokens, senhas e `telefone` são trocados por `[oculto]` em qualquer nível do objeto | [`src/config/logger.ts`](../src/config/logger.ts) |
-| Auditoria de login, troca e redefinição de senha, criação e mudança de usuários e perguntas, exportações e telefones revelados | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria` |
+| Auditoria de login, troca e redefinição de senha, mudanças em usuários, perguntas, sugestões do comentário, setores, categorias, turnos e telas de TV, exportações e telefones revelados, com o registro só para leitura: o Super Admin vê tudo, com o IP, e o Gestor, as ações das pessoas dos seus setores, sem o IP | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria`, módulo `auditoria` |
 | HTTPS no Caddy; `helmet` com os cabeçalhos de segurança; `x-powered-by` desligado; CORS só para a origem configurada | Infra, [`src/app.ts`](../src/app.ts) |
 | TV sem dados pessoais: o endpoint da TV nem devolve comentários | Módulo `tv-wall` |
 | IP do paciente nunca gravado | Modelo de dados |
@@ -171,7 +171,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Login, refresh rotativo, logout, sessão revogada, limite de tentativas | `tests/integration/auth.test.ts`, `src/shared/security/tokens.test.ts`, `password.test.ts` |
 | Permissão por perfil e escopo de setor (401, 403, listas sem outro setor) | `tests/integration/permissoes.test.ts`, `src/shared/constants/permissoes.test.ts` e o teste de cada módulo |
 | Cadeia de middlewares, formato do erro, 404, corpo grande | `tests/integration/middlewares.test.ts`, `respostas-e-erros.test.ts` |
-| Limite de envios, isca, idempotência, token do complemento | `tests/integration/pesquisa.test.ts`, `pesquisa-geral.test.ts`, `complemento.test.ts` |
+| Limite de envios, isca, idempotência, token da avaliação e do complemento | `tests/integration/pesquisa.test.ts`, `pesquisa-geral.test.ts`, `complemento.test.ts`, `gravacao-de-cada-resposta.test.ts` |
 | Cifra do telefone e revelação auditada | `src/shared/security/crypto.test.ts`, `tests/integration/contatos.test.ts` |
 | Entrada maliciosa tratada como dado | `tests/integration/injecao.test.ts` |
 
@@ -196,7 +196,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Exportações geradas na própria requisição | Volume baixo | Uma fila de geração, como a dos e-mails da fase 2 |
 | Painel e TV por consulta periódica | Indicadores mudam devagar | SSE (fase 3), avisando quando chega uma resposta |
 
-**Próximos módulos, já previstos no plano:** `ouvidoria/`, `notificacoes/` e `escalas/`, com `src/worker.ts` (fase 2); `integracoes/whatsapp/` (fase 3).
+**Próximos módulos, já previstos no plano:** `ouvidoria/` e `notificacoes/`, com `src/worker.ts` (fase 2); `integracoes/whatsapp/` (fase 3). O `escalas/` veio antes, no ticket 25.
 
 ## 8. Configuração e ambientes
 

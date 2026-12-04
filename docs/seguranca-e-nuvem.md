@@ -131,7 +131,7 @@ Os scripts ficam em [`infra/backup/`](../infra/backup/). No plano gratuito do Su
 ## 9. LGPD
 
 - **Coleta mínima:** a pesquisa é anônima. O único dado pessoal é o telefone, opcional, com consentimento explícito e a hora do consentimento.
-- **O IP do paciente nunca é gravado.** A auditoria guarda só o IP de quem usa o painel.
+- **O IP do paciente nunca é gravado.** A auditoria guarda só o IP de quem usa o painel, e só o Super Admin o vê no registro de ações; o Gestor vê as ações da equipe sem ele.
 - **Logs sem dados pessoais:** senha, tokens, cookies e telefone viram `[oculto]` em qualquer nível do log.
 - **Telefone revelado só com permissão**, e cada revelação vai para a auditoria.
 - **TV e exportações** sem dados pessoais para quem não tem permissão.

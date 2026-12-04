@@ -1,9 +1,11 @@
 import { OpenApiGeneratorV31, OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import pacote from '../../package.json' with { type: 'json' }
+import { documentarAuditoria } from '../modules/auditoria/auditoria.docs'
 import { documentarAuth } from '../modules/auth/auth.docs'
 import { documentarCategorias } from '../modules/categorias/categorias.docs'
 import { documentarContatos } from '../modules/contatos/contatos.docs'
 import { documentarDashboard } from '../modules/dashboard/dashboard.docs'
+import { documentarEscalas } from '../modules/escalas/escalas.docs'
 import { documentarExportacao } from '../modules/exportacao/exportacao.docs'
 import { documentarHealth } from '../modules/health/health.docs'
 import { documentarPerguntas } from '../modules/perguntas/perguntas.docs'
@@ -39,6 +41,8 @@ const MODULOS: ((registry: OpenAPIRegistry) => void)[] = [
   documentarDashboard,
   documentarExportacao,
   documentarTvWall,
+  documentarAuditoria,
+  documentarEscalas,
 ]
 
 /**

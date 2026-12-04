@@ -1,3 +1,4 @@
+import { linhaDeAuditoria, type Autor } from '../../database/auditoria'
 import { prisma } from '../../database/prisma'
 
 /** Um refresh token novo: o hash vai para o banco; o token em claro, só para o cookie. */
@@ -11,11 +12,21 @@ export interface NovoRefresh {
 const ENTIDADE_USUARIO = 'usuarios'
 
 export const authRepository = {
-  /** O necessário para conferir um login. O e-mail chega em minúsculas, como é gravado. */
+  /**
+   * O necessário para conferir um login e registrá-lo: o perfil e os setores dizem os setores de quem entrou, que
+   * a auditoria guarda. O e-mail chega em minúsculas, como é gravado.
+   */
   buscarParaLogin(email: string) {
     return prisma.usuario.findUnique({
       where: { email },
-      select: { id: true, senhaHash: true, ativo: true },
+      select: {
+        id: true,
+        senhaHash: true,
+        ativo: true,
+        perfil: true,
+        trocarSenha: true,
+        setores: { select: { setorId: true }, orderBy: { setorId: 'asc' } },
+      },
     })
   },
 
@@ -53,13 +64,18 @@ export const authRepository = {
    * Login com sucesso, tudo ou nada: grava a sessão, o último login e a linha da auditoria. O último login
    * entra por SQL para não mexer no `atualizado_em`, que marca a última mudança no cadastro, não o acesso.
    */
-  async registrarLogin(refresh: NovoRefresh, ip: string | null): Promise<void> {
+  async registrarLogin(refresh: NovoRefresh, autor: Autor): Promise<void> {
     const { usuarioId } = refresh
     await prisma.$transaction([
       prisma.refreshToken.create({ data: refresh }),
       prisma.$executeRaw`UPDATE usuarios SET ultimo_login_em = ${new Date()} WHERE id = ${usuarioId}`,
       prisma.auditoria.create({
-        data: { usuarioId, acao: 'login', entidade: ENTIDADE_USUARIO, entidadeId: String(usuarioId), ip },
+        data: linhaDeAuditoria(autor, {
+          acao: 'login',
+          entidade: ENTIDADE_USUARIO,
+          entidadeId: usuarioId,
+          setores: [],
+        }),
       }),
     ])
   },
@@ -72,7 +88,7 @@ export const authRepository = {
         usuarioId: true,
         expiraEm: true,
         revogadoEm: true,
-        usuario: { select: { ativo: true } },
+        usuario: { select: { ativo: true, trocarSenha: true } },
       },
     })
   },
@@ -96,6 +112,38 @@ export const authRepository = {
     })
   },
 
+  /**
+   * As contas da entrada de demonstração que existem, pelos e-mails, com os setores. Quem decide quais aparecem
+   * (ativas e com o perfil certo) e a ordem dos setores é o service.
+   */
+  buscarContasDeDemonstracao(emails: readonly string[]) {
+    return prisma.usuario.findMany({
+      where: { email: { in: [...emails] } },
+      select: {
+        email: true,
+        nome: true,
+        perfil: true,
+        ativo: true,
+        trocarSenha: true,
+        setores: { select: { setor: { select: { id: true, nome: true } } } },
+      },
+    })
+  },
+
+  /** O e-mail da pessoa, para o logout saber se ela é uma conta de demonstração. */
+  async buscarEmail(usuarioId: number): Promise<string | undefined> {
+    const usuario = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { email: true } })
+    return usuario?.email
+  },
+
+  /** Revoga uma sessão só, a do refresh deste hash, se ainda estiver aberta. */
+  async revogarSessao(tokenHash: string): Promise<void> {
+    await prisma.refreshToken.updateMany({
+      where: { tokenHash, revogadoEm: null },
+      data: { revogadoEm: new Date() },
+    })
+  },
+
   /** Revoga todas as sessões ainda abertas da pessoa. */
   async revogarSessoes(usuarioId: number): Promise<void> {
     await prisma.refreshToken.updateMany({
@@ -106,9 +154,14 @@ export const authRepository = {
 
   /**
    * Troca de senha, tudo ou nada: grava o hash novo, desliga a obrigação de trocar, revoga todas as sessões,
-   * abre a sessão nova de quem trocou e registra na auditoria.
+   * abre a sessão nova de quem trocou e registra na auditoria, dizendo se a troca veio sem a senha atual.
    */
-  async trocarSenha(senhaHash: string, refresh: NovoRefresh, ip: string | null): Promise<void> {
+  async trocarSenha(
+    senhaHash: string,
+    refresh: NovoRefresh,
+    autor: Autor,
+    dados: { semSenhaAtual: boolean },
+  ): Promise<void> {
     const { usuarioId } = refresh
     await prisma.$transaction([
       prisma.usuario.update({ where: { id: usuarioId }, data: { senhaHash, trocarSenha: false } }),
@@ -118,13 +171,13 @@ export const authRepository = {
       }),
       prisma.refreshToken.create({ data: refresh }),
       prisma.auditoria.create({
-        data: {
-          usuarioId,
+        data: linhaDeAuditoria(autor, {
           acao: 'troca_de_senha',
           entidade: ENTIDADE_USUARIO,
-          entidadeId: String(usuarioId),
-          ip,
-        },
+          entidadeId: usuarioId,
+          dados,
+          setores: [],
+        }),
       }),
     ])
   },

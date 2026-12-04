@@ -3,6 +3,7 @@ import request from 'supertest'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
+import { MENSAGENS_DOS_ITENS } from '../../src/modules/pesquisa/pesquisa.schemas'
 import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
 import { decifrar } from '../../src/shared/security/crypto'
 import { hashDoToken } from '../../src/shared/security/tokens'
@@ -21,6 +22,8 @@ const LIMITE = 'Muitas avaliações enviadas desta rede. Espere alguns minutos e
 const IP_DO_PACIENTE = '198.51.100.7'
 /** Um telefone inventado, com a máscara do front. */
 const TELEFONE = '(51) 99876-5432'
+/** O setor que nunca escolheu as sugestões do comentário. */
+const SEM_SUGESTOES_DO_COMENTARIO = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
 
 beforeEach(async () => {
   await limparBanco()
@@ -103,10 +106,26 @@ describe('GET /publico/pesquisa', () => {
     const categoria = await criarCategoria()
     // A ordem é a do português: "Ética" fica entre "Enfermaria" e "Farmácia".
     const farmacia = await criarSetor({ nome: 'Farmácia', slug: 'farmacia' })
-    const etica = await criarSetor({ nome: 'Ética', slug: 'etica', descricao: 'Comissão de ética' })
+    const sugestoesDaEtica = {
+      ELOGIO: ['A equipe foi muito atenciosa'],
+      RECLAMACAO: ['Faltou informação'],
+      SUGESTAO: [],
+      OUTRO: [],
+    }
+    const etica = await criarSetor({
+      nome: 'Ética',
+      slug: 'etica',
+      descricao: 'Comissão de ética',
+      sugestoesDoComentario: sugestoesDaEtica,
+    })
     const enfermaria = await criarSetor({ nome: 'Enfermaria', slug: 'enfermaria', descricao: 'Quartos' })
     const desativado = await criarSetor({ nome: 'Almoxarifado', slug: 'almoxarifado', ativo: false })
-    const segunda = await criarPergunta({ setorId: enfermaria.id, categoriaId: categoria.id, ordem: 2 })
+    const segunda = await criarPergunta({
+      setorId: enfermaria.id,
+      categoriaId: categoria.id,
+      sugestoes: ['Demorou para trazer o remédio'],
+      ordem: 2,
+    })
     const primeira = await criarPergunta({
       setorId: enfermaria.id,
       categoriaId: categoria.id,
@@ -136,19 +155,42 @@ describe('GET /publico/pesquisa', () => {
             slug: 'enfermaria',
             descricao: 'Quartos',
             perguntas: [
-              { id: primeira.id, texto: primeira.texto, tipo: 'SIM_NAO', opcoes: null },
-              { id: segunda.id, texto: segunda.texto, tipo: 'ESCALA_1_5', opcoes: null },
+              { id: primeira.id, texto: primeira.texto, tipo: 'SIM_NAO', opcoes: null, motivo: null },
+              {
+                id: segunda.id,
+                texto: segunda.texto,
+                tipo: 'ESCALA_1_5',
+                opcoes: null,
+                motivo: {
+                  ateNota: CONFIGURACOES_PADRAO.escala_motivo_ate_nota,
+                  sugestoes: ['Demorou para trazer o remédio'],
+                },
+              },
             ],
+            sugestoesDoComentario: SEM_SUGESTOES_DO_COMENTARIO,
           },
           {
             nome: 'Ética',
             slug: 'etica',
             descricao: 'Comissão de ética',
             perguntas: [
-              { id: multipla.id, texto: multipla.texto, tipo: 'MULTIPLA_ESCOLHA', opcoes: ['Sim', 'Não'] },
+              {
+                id: multipla.id,
+                texto: multipla.texto,
+                tipo: 'MULTIPLA_ESCOLHA',
+                opcoes: ['Sim', 'Não'],
+                motivo: null,
+              },
             ],
+            sugestoesDoComentario: sugestoesDaEtica,
           },
-          { nome: 'Farmácia', slug: farmacia.slug, descricao: null, perguntas: [] },
+          {
+            nome: 'Farmácia',
+            slug: farmacia.slug,
+            descricao: null,
+            perguntas: [],
+            sugestoesDoComentario: SEM_SUGESTOES_DO_COMENTARIO,
+          },
         ],
         turnos: [{ id: turno.id, nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' }],
         npsTexto: 'De 0 a 10, você indicaria?',
@@ -207,6 +249,7 @@ describe('POST /publico/respostas', () => {
         slug: 'raio-x',
         id: expect.any(Number) as number,
         classificacao: 'BAIXA',
+        concluida: true,
         tokenComplemento: expect.stringMatching(/^[\w-]{43}$/) as string,
         expiraEm: expect.any(String) as string,
       },
@@ -214,6 +257,7 @@ describe('POST /publico/respostas', () => {
         slug: 'pronto-atendimento',
         id: expect.any(Number) as number,
         classificacao: 'NORMAL',
+        concluida: true,
         tokenComplemento: expect.stringMatching(/^[\w-]{43}$/) as string,
         expiraEm: expect.any(String) as string,
       },
@@ -311,6 +355,45 @@ describe('POST /publico/respostas', () => {
       { campo: 'setores.1.itens.1', mensagem: 'Esta pergunta não faz parte da pesquisa' },
     ])
     expect(await prisma.resposta.count()).toBe(0)
+  })
+
+  it('o motivo da nota ruim vai no item de cada setor, e o motivo errado dá 400 no caminho do setor', async () => {
+    const { pronto, raioX, turno, categoria } = await cenario()
+    const doPronto = await criarPergunta({ setorId: pronto.id, categoriaId: categoria.id })
+    const doRaioX = await criarPergunta({ setorId: raioX.id, categoriaId: categoria.id })
+    const setores = (motivoDoRaioX: string) => [
+      {
+        slug: 'pronto-atendimento',
+        itens: [{ perguntaId: doPronto.id, valorNumero: 1, motivo: 'Fui mal atendido.' }],
+      },
+      { slug: 'raio-x', itens: [{ perguntaId: doRaioX.id, valorNumero: 4, motivo: motivoDoRaioX }] },
+    ]
+
+    const recusada = await enviarGeral(envioGeral(turno.id, setores('Demorou.')))
+    expect(recusada.status).toBe(400)
+    expect(erroDe(recusada).detalhes).toEqual([
+      {
+        campo: 'setores.1.itens.0.motivo',
+        mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(CONFIGURACOES_PADRAO.escala_motivo_ate_nota),
+      },
+    ])
+    expect(await prisma.resposta.count()).toBe(0)
+
+    const gravada = await enviarGeral(
+      envioGeral(turno.id, [
+        setores('')[0]!,
+        { slug: 'raio-x', itens: [{ perguntaId: doRaioX.id, valorNumero: 4 }] },
+      ]),
+    )
+    expect(gravada.status).toBe(201)
+    const motivos = await prisma.respostaItem.findMany({
+      orderBy: { perguntaId: 'asc' },
+      select: { perguntaId: true, motivo: true },
+    })
+    expect(motivos).toEqual([
+      { perguntaId: doPronto.id, motivo: 'Fui mal atendido.' },
+      { perguntaId: doRaioX.id, motivo: null },
+    ])
   })
 
   it('setor inexistente ou desativado: 400 no setor da posição, sem gravar os outros', async () => {

@@ -1,15 +1,23 @@
 import type { OpenAPIRegistry, ResponseConfig } from '@asteasolutions/zod-to-openapi'
+import {
+  MENSAGEM_CONTA_DE_DEMONSTRACAO,
+  MENSAGEM_DEMONSTRACAO_DESLIGADA,
+  MENSAGEM_SEM_CONTA_DE_DEMONSTRACAO,
+} from '../../shared/constants/demonstracao'
 import { documentarRota, EXIGE_LOGIN, respostaJson } from '../../shared/http/documentacao'
 import { envelope } from '../../shared/http/respond'
 import {
   CAMINHO_DO_COOKIE,
+  contasDeDemonstracaoSchema,
   COOKIE_DO_REFRESH,
+  entrarNaDemonstracao,
   login,
   MENSAGEM_LOGIN_INVALIDO,
   MENSAGEM_SENHA_ATUAL_ERRADA,
   sessaoSchema,
   tokenDeAcessoSchema,
   trocarSenha,
+  type ContaDeDemonstracao,
   type Sessao,
 } from './auth.schemas'
 
@@ -38,6 +46,25 @@ const SESSAO_DE_EXEMPLO: Sessao = {
   setores: [{ id: 3, nome: 'Pronto Atendimento' }],
   todosSetores: false,
 }
+
+const CONTAS_DE_EXEMPLO: ContaDeDemonstracao[] = [
+  { perfil: 'SUPER_ADMIN', nome: 'Paulo Klein', email: 'admin@fhdod.example', setores: [] },
+  {
+    perfil: 'GESTOR',
+    nome: 'Marta Schneider',
+    email: 'marta@fhdod.example',
+    setores: [
+      { id: 2, nome: 'Internação' },
+      { id: 1, nome: 'Pronto Atendimento' },
+    ],
+  },
+]
+
+const DEMONSTRACAO_DESLIGADA = {
+  codigo: 'NAO_ENCONTRADO',
+  quando: 'a entrada de demonstração não está ligada no servidor (DEMO_LOGIN_ENABLED).',
+  mensagem: MENSAGEM_DEMONSTRACAO_DESLIGADA,
+} as const
 
 const COOKIE_GRAVADO: NonNullable<ResponseConfig['headers']> = {
   'Set-Cookie': {
@@ -69,7 +96,8 @@ export function documentarAuth(registry: OpenAPIRegistry) {
     name: COOKIE_DO_REFRESH,
     description:
       `Refresh token de 7 dias, gravado pelo login num cookie HttpOnly, Secure e SameSite=Strict, que o ` +
-      `navegador envia só às rotas de \`${CAMINHO_DO_COOKIE}\`. Cada uso troca o token por um novo.`,
+      `navegador envia só às rotas de \`${CAMINHO_DO_COOKIE}\`. Cada uso troca o token por um novo. Com a ` +
+      'senha provisória, vale 30 minutos, e a troca não estica o prazo.',
   })
 
   documentarRota(registry, {
@@ -78,7 +106,8 @@ export function documentarAuth(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Entra com e-mail e senha',
     description:
-      'Devolve o token de acesso no corpo e grava o refresh no cookie. Cada login com sucesso vai para a ' +
+      'Devolve o token de acesso no corpo e grava o refresh no cookie; com a senha provisória, a sessão dura ' +
+      '30 minutos, só para criar a senha. Cada login com sucesso vai para a ' +
       'auditoria. Depois de 5 tentativas erradas em 15 minutos para o mesmo IP e e-mail, a próxima recebe ' +
       '429, mesmo com a senha certa, até a janela acabar; o `Retry-After` diz quantos segundos faltam.',
     requisicao: login,
@@ -94,6 +123,52 @@ export function documentarAuth(registry: OpenAPIRegistry) {
         mensagem: MENSAGEM_LOGIN_INVALIDO,
       },
       { codigo: 'LIMITE_ATINGIDO', mensagem: 'Muitas tentativas. Espere 15 minutos e tente de novo.' },
+    ],
+  })
+
+  documentarRota(registry, {
+    method: 'get',
+    path: '/api/v1/auth/demonstracao',
+    tags: TAGS,
+    summary: 'Contas da entrada de demonstração',
+    description:
+      'Só na demonstração pública, com o DEMO_LOGIN_ENABLED ligado: as contas em que se entra sem a senha, uma ' +
+      'por perfil, na ordem dos perfis, para o login mostrar um botão para cada. Só vêm as que existem, estão ' +
+      'ativas e têm o perfil do botão; a lista pode vir vazia, sem os dados de demonstração. Desligada, 404.',
+    respostas: {
+      200: respostaJson('As contas de demonstração.', envelope(contasDeDemonstracaoSchema), {
+        data: CONTAS_DE_EXEMPLO,
+      }),
+    },
+    erros: [DEMONSTRACAO_DESLIGADA],
+  })
+
+  documentarRota(registry, {
+    method: 'post',
+    path: '/api/v1/auth/demonstracao',
+    tags: TAGS,
+    summary: 'Entra numa conta de demonstração, sem a senha',
+    description:
+      'Só na demonstração pública, com o DEMO_LOGIN_ENABLED ligado: entra na conta de demonstração do perfil ' +
+      'e abre a sessão como o login, com o token de acesso no corpo, o refresh no cookie e a linha `login` na ' +
+      'auditoria. Com a entrada ligada, as contas de demonstração não mudam (409 na edição, nos setores, na ' +
+      'situação, na senha redefinida e na troca da senha), e sair encerra só a sessão de quem saiu. Até 100 ' +
+      'entradas a cada 15 minutos por IP; a seguinte recebe 429.',
+    requisicao: entrarNaDemonstracao,
+    respostas: { 200: respostaComToken('Entrou na conta de demonstração.') },
+    erros: [
+      { codigo: 'VALIDACAO', detalhes: [{ campo: 'perfil', mensagem: 'Escolha um perfil' }] },
+      {
+        codigo: 'NAO_ENCONTRADO',
+        quando:
+          'a entrada de demonstração não está ligada, ou a conta do perfil não está disponível (não existe, ' +
+          'foi desativada, mudou de perfil ou está com a senha provisória).',
+        mensagem: MENSAGEM_SEM_CONTA_DE_DEMONSTRACAO,
+      },
+      {
+        codigo: 'LIMITE_ATINGIDO',
+        mensagem: 'Muitas entradas de demonstração desta rede. Espere alguns minutos e tente de novo.',
+      },
     ],
   })
 
@@ -117,7 +192,9 @@ export function documentarAuth(registry: OpenAPIRegistry) {
     summary: 'Sai e encerra todas as sessões',
     description:
       'Revoga todos os refresh tokens da pessoa e apaga o cookie. A pessoa é a do token de acesso ou, se ' +
-      'ele já venceu, a do cookie de refresh. Responde 204 mesmo sem sessão válida.',
+      'ele já venceu, a do cookie de refresh. Responde 204 mesmo sem sessão válida. Com a entrada de ' +
+      'demonstração ligada, a conta de demonstração encerra só a sessão do cookie, porque a mesma conta está ' +
+      'aberta para todos que testam o perfil.',
     security: [...EXIGE_LOGIN, { [ESQUEMA_DO_COOKIE]: [] }, {}],
     respostas: { 204: { description: 'Sessões encerradas e cookie apagado.' } },
   })
@@ -143,9 +220,12 @@ export function documentarAuth(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Troca a própria senha',
     description:
-      'Obrigatória no primeiro acesso, com a senha provisória. Encerra as outras sessões e grava um refresh ' +
-      'novo no cookie, para quem trocou continuar logado. Senha atual errada volta em `senhaAtual`, e senha ' +
-      'nova fora da regra, em `novaSenha`.',
+      'Obrigatória no primeiro acesso, com a senha provisória. Enquanto a conta está com a senha provisória ' +
+      '(`trocarSenha: true`), o `senhaAtual` pode faltar: a pessoa acabou de digitá-la no login, e a sessão ' +
+      'aberta com ela dura 30 minutos, sem a renovação esticar o prazo. Nas outras contas, o `senhaAtual` é ' +
+      'obrigatório. Encerra as outras sessões e grava um refresh novo, de duração normal, no cookie, para ' +
+      'quem trocou continuar logado. Senha atual errada ou faltando volta em `senhaAtual`, e senha nova fora ' +
+      'da regra ou igual à gravada, em `novaSenha`.',
     security: EXIGE_LOGIN,
     requisicao: trocarSenha,
     respostas: { 204: { description: 'Senha trocada.', headers: COOKIE_GRAVADO } },
@@ -153,10 +233,16 @@ export function documentarAuth(registry: OpenAPIRegistry) {
       {
         codigo: 'VALIDACAO',
         quando:
-          'senha atual errada (em `senhaAtual`) ou senha nova fora da regra ou igual à atual (em `novaSenha`).',
+          'senha atual errada, ou faltando numa conta sem a senha provisória (em `senhaAtual`), ou senha nova ' +
+          'fora da regra ou igual à atual ou à provisória (em `novaSenha`).',
         detalhes: [{ campo: 'senhaAtual', mensagem: MENSAGEM_SENHA_ATUAL_ERRADA }],
       },
       'NAO_AUTENTICADO',
+      {
+        codigo: 'CONFLITO',
+        quando: 'a conta é uma das da entrada de demonstração, com ela ligada no servidor.',
+        mensagem: MENSAGEM_CONTA_DE_DEMONSTRACAO,
+      },
     ],
   })
 }

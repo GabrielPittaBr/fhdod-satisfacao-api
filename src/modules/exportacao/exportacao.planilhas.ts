@@ -218,8 +218,10 @@ function tabelaDasRespostas(comTelefones: boolean): Tabela<RespostaDaPlanilha> {
       titulo: 'Nota de recomendação (0 a 10)',
       largura: 16,
       formato: FORMATOS.inteiro,
+      // Vazia na avaliação que parou antes da nota.
       valor: (resposta) => resposta.nps,
     },
+    { titulo: 'Concluída', largura: 11, valor: (resposta) => (resposta.concluida ? 'Sim' : 'Não') },
     {
       titulo: 'Classificação',
       largura: 14,
@@ -256,6 +258,7 @@ const TABELA_DOS_ITENS: Tabela<ItemExportado> = {
     { titulo: 'Tipo da pergunta', largura: 18, valor: (item) => ROTULO_TIPO_PERGUNTA[item.tipo] },
     { titulo: 'Nota (1 a 5)', largura: 11, formato: FORMATOS.inteiro, valor: (item) => item.valorNumero },
     { titulo: 'Resposta', largura: 50, quebrarTexto: true, valor: textoDaResposta },
+    { titulo: 'Motivo', largura: 50, quebrarTexto: true, valor: (item) => item.motivo },
   ],
 }
 

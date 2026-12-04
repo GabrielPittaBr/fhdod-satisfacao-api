@@ -17,11 +17,17 @@ export type OrdenacaoDasRespostas = (typeof ORDENACOES_DAS_RESPOSTAS)[number]
 
 export const ORDENS = ['asc', 'desc'] as const
 
+/** A avaliação chegou à nota de 0 a 10 ou parou antes dela. */
+export const SITUACOES_DA_AVALIACAO = ['CONCLUIDA', 'INTERROMPIDA'] as const
+
+export type SituacaoDaAvaliacao = (typeof SITUACOES_DA_AVALIACAO)[number]
+
 export type Ordem = (typeof ORDENS)[number]
 
 export const MENSAGENS_DA_LISTA = {
   ordenarPor: 'Ordene pela data do atendimento, pela data do envio ou pelo NPS',
   ordem: 'Escolha a ordem crescente ou decrescente',
+  situacao: 'Escolha concluídas ou interrompidas',
 } as const
 
 // ---------- Respostas ----------
@@ -47,7 +53,11 @@ export const comentarioDaRespostaSchema = z.object({
 
 const dataAtendimentoSchema = z.iso.date().meta({ description: 'O dia do atendimento, em AAAA-MM-DD.' })
 
-const npsDaRespostaSchema = z.number().int().meta({ description: 'A nota de 0 a 10.', example: 9 })
+const npsDaRespostaSchema = z
+  .number()
+  .int()
+  .nullable()
+  .meta({ description: 'A nota de 0 a 10; `null` na avaliação que parou antes dela.', example: 9 })
 
 const CAMPOS_DO_RESUMO = {
   id: z.number().int(),
@@ -58,8 +68,28 @@ const CAMPOS_DO_RESUMO = {
   turno: z.string().meta({ description: 'O nome do turno do atendimento.' }),
   nps: npsDaRespostaSchema,
   classificacao: classificacaoSchema,
-  enviadoEm: z.iso.datetime().meta({ description: 'O instante do envio da avaliação, em UTC.' }),
+  enviadoEm: z.iso.datetime().meta({
+    description:
+      'O instante da primeira resposta da avaliação, em UTC: desde o ticket 30, cada resposta é gravada na ' +
+      'hora, e a avaliação nasce na primeira.',
+  }),
+  concluida: z
+    .boolean()
+    .optional()
+    .meta({
+      description:
+        'A pessoa chegou à nota de 0 a 10. `false` na avaliação interrompida, que tem só as respostas dadas ' +
+        'até ali. A API sempre o manda; é opcional no contrato só para não quebrar quem já usava a lista.',
+    }),
   temComentario: z.boolean().meta({ description: 'O paciente deixou um comentário.' }),
+  temMotivo: z
+    .boolean()
+    .optional()
+    .meta({
+      description:
+        'O paciente contou o motivo de pelo menos uma nota ruim de 1 a 5. A API sempre o manda; é opcional no ' +
+        'contrato só para não quebrar quem já usava a lista.',
+    }),
   pediuRetorno: z.boolean().meta({ description: 'O paciente deixou o telefone para o hospital ligar.' }),
 }
 
@@ -95,10 +125,54 @@ export const itemRespostaSchema = z
         'A da nota de 1 a 5, com os limites da escala das configurações (no padrão, 1 é baixíssima e 2 e 3 ' +
         'são baixas); `null` nos outros tipos.',
     }),
+    motivo: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          'O que não foi bom, na nota de 1 a 5 até o limite do motivo, escrito pelo paciente; `null` quando ' +
+          'ele pulou ou nos outros tipos. A API sempre o manda.',
+      }),
   })
   .meta({ id: 'ItemResposta', description: 'Uma pergunta respondida, como o paciente a viu.' })
 
 export type ItemResposta = z.output<typeof itemRespostaSchema>
+
+const equipeDoPlantaoSchema = z
+  .object({
+    status: z.enum(['VINCULADA_EQUIPE', 'NAO_VINCULADA']).meta({
+      description:
+        '`VINCULADA_EQUIPE`: a escala tinha alguém no setor, no dia e no turno. `NAO_VINCULADA`: a escala cobre o ' +
+        'dia, e o turno estava vazio.',
+    }),
+    profissionais: z
+      .array(
+        z.object({
+          nome: z.string().meta({ example: 'Rodrigo Pires' }),
+          funcao: z
+            .string()
+            .nullable()
+            .meta({ description: 'A função no plantão.', example: 'Médico plantonista' }),
+          inicio: z.string().meta({ description: 'O início do plantão, em HH:mm.', example: '19:00' }),
+          fim: z.string().meta({ description: 'O fim do plantão, em HH:mm.', example: '07:00' }),
+          daVespera: z.boolean().meta({
+            description: 'O plantão da noite da véspera, que pega a madrugada do dia do atendimento.',
+          }),
+        }),
+      )
+      .meta({ description: 'Quem estava escalado: os da véspera primeiro, e depois em ordem alfabética.' }),
+  })
+  .meta({
+    id: 'EquipeDoPlantao',
+    description:
+      'Quem estava no plantão do setor, no dia e no turno do atendimento, pela escala importada. A avaliação fica ' +
+      'ligada à equipe, nunca a um profissional sozinho: a pesquisa não pergunta quem atendeu. No detalhe da ' +
+      'avaliação, `equipe` é `null` quando nenhuma escala importada cobre o dia do atendimento; a API sempre manda ' +
+      'o campo.',
+  })
+
+export type EquipeDoPlantao = z.output<typeof equipeDoPlantaoSchema>
 
 export const respostaDetalheSchema = z
   .object({
@@ -115,10 +189,14 @@ export const respostaDetalheSchema = z
       })
       .nullable()
       .meta({ description: 'O pedido de retorno, se o paciente deixou o telefone; o número vem mascarado.' }),
+    // Sem `.meta()` próprio: com a descrição no campo, o gerador do OpenAPI repete o objeto no lugar do `$ref`.
+    // Opcional só no contrato, para os tipos novos não quebrarem o front: a API sempre manda o campo.
+    equipe: equipeDoPlantaoSchema.nullable().optional(),
   })
   .meta({
     id: 'RespostaDetalhe',
-    description: 'Uma avaliação inteira: o resumo, as perguntas, o comentário e o pedido de retorno.',
+    description:
+      'Uma avaliação inteira: o resumo, as perguntas, o comentário, o pedido de retorno e quem estava no plantão.',
   })
 
 export type RespostaDetalhe = z.output<typeof respostaDetalheSchema>
@@ -129,6 +207,14 @@ const listaQuery = z
   .object({
     ...CAMPOS_DOS_FILTROS_DO_PAINEL,
     classificacao: classificacaoSchema.optional(),
+    situacao: z
+      .enum(SITUACOES_DA_AVALIACAO, { error: MENSAGENS_DA_LISTA.situacao })
+      .optional()
+      .meta({
+        description:
+          '`CONCLUIDA`: só as avaliações que chegaram à nota de 0 a 10; `INTERROMPIDA`: só as que pararam antes. ' +
+          'Sem ele, todas.',
+      }),
     comComentario: simOuNaoNaQuery.optional().meta({
       description: '`true`: só as avaliações com comentário; `false`: só as sem. Sem ele, todas.',
     }),
@@ -143,7 +229,7 @@ const listaQuery = z
       .meta({
         description:
           'O dia do atendimento, o instante do envio ou o NPS. No empate, a de ID maior primeiro na ordem ' +
-          '`desc` e a de ID menor na `asc`.',
+          '`desc` e a de ID menor na `asc`. Pelo NPS, as avaliações sem a nota vêm no fim, nas duas ordens.',
       }),
     ordem: z
       .enum(ORDENS, { error: MENSAGENS_DA_LISTA.ordem })

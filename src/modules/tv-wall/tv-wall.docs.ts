@@ -6,6 +6,7 @@ import {
   alterarStatusDaTela,
   CABECALHO_DA_TELA,
   criarTela,
+  excluirTela,
   indicadoresTvSchema,
   MENSAGEM_TELA_INATIVA,
   MENSAGEM_TELA_NAO_ENCONTRADA,
@@ -117,7 +118,7 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
       'A tela nasce ativa. O `token` só aparece nesta resposta, que não fica em cache (`Cache-Control: ' +
       'no-store`): o banco guarda o hash, e o link não pode ser mostrado de novo. O front monta o link ' +
       '`/tv#<token>`, com o token depois do `#`, a parte da URL que o navegador não envia ao servidor. Perdido o ' +
-      'link, a tela é desativada e outra é criada.',
+      'link, a tela é excluída (ou desativada) e outra é criada.',
     security: EXIGE_LOGIN,
     requisicao: criarTela,
     respostas: {
@@ -142,7 +143,7 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
     summary: 'Ativa ou desativa uma tela',
     description:
       'Desativada, a tela para de abrir na consulta seguinte da TV, em até 30 s: o link recebe 401. Ativada de ' +
-      'novo, o mesmo link volta a abrir. Nada é apagado.',
+      'novo, o mesmo link volta a abrir. Nada é apagado: para tirar a tela da lista, use o `DELETE`.',
     security: EXIGE_LOGIN,
     requisicao: alterarStatusDaTela,
     respostas: { 204: { description: 'Situação da tela atualizada.' } },
@@ -152,6 +153,23 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
       SEM_PERMISSAO_PARA_GERENCIAR,
       TELA_INEXISTENTE,
     ],
+  })
+
+  documentarRota(registry, {
+    method: 'delete',
+    path: '/api/v1/tv-telas/{id}',
+    tags: TAGS,
+    summary: 'Exclui uma tela',
+    description:
+      'Apaga a tela de verdade, ativa ou desativada, e ela sai da lista. O link para na consulta seguinte da TV, ' +
+      'em até 30 s, com o mesmo 401 da tela desativada. A tela de TV é a única coisa que sai do banco: setores, ' +
+      'perguntas, categorias e usuários são só desativados, porque o histórico das respostas aponta para eles. ' +
+      'A exclusão vai para a auditoria com o nome, a situação, a criação e o último acesso da tela, e não se ' +
+      'desfaz: para voltar, crie outra tela, com um link novo.',
+    security: EXIGE_LOGIN,
+    requisicao: excluirTela,
+    respostas: { 204: { description: 'Tela excluída.' } },
+    erros: ['NAO_AUTENTICADO', SEM_PERMISSAO_PARA_GERENCIAR, TELA_INEXISTENTE],
   })
 
   documentarRota(registry, {
@@ -171,7 +189,8 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
     erros: [
       {
         codigo: 'NAO_AUTENTICADO',
-        quando: 'sem o token, com um que não existe ou com o de uma tela desativada.',
+        quando:
+          'sem o token, com um que não existe (também o de uma tela excluída) ou com o de uma tela desativada.',
         mensagem: MENSAGEM_TELA_INATIVA,
       },
     ],

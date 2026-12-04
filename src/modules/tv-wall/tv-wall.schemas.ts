@@ -12,7 +12,10 @@ import {
 /** O cabeçalho em que a TV manda o token do link, o que vem depois do `#` em `/tv#<token>`. */
 export const CABECALHO_DA_TELA = 'X-Tv-Token'
 
-/** O 401 da TV, sem o token, com um que não existe ou de uma tela desativada: a mesma mensagem nos três. */
+/**
+ * O 401 da TV, sem o token, com um que não existe (também o de uma tela excluída) ou de uma tela desativada: a
+ * mesma mensagem em todos.
+ */
 export const MENSAGEM_TELA_INATIVA = 'Esta tela não está ativa.'
 
 export const MENSAGEM_TELA_NAO_ENCONTRADA = 'Tela não encontrada.'
@@ -26,8 +29,8 @@ export const MINUTOS_ENTRE_ACESSOS = 5
 /** Semanas da evolução da TV, contando a atual. */
 export const SEMANAS_DA_EVOLUCAO = 12
 
-/** Dias dos destaques da TV, contando hoje. */
-export const DIAS_DOS_DESTAQUES = 30
+/** Dias do resumo, do NPS por setor e dos destaques da TV, contando hoje. */
+export const DIAS_DOS_INDICADORES = 30
 
 const NOME_MINIMO = 2
 const NOME_MAXIMO = 100
@@ -59,7 +62,7 @@ export const telaTvCriadaSchema = z.object({
   token: z.string().meta({
     description:
       'Aleatório e mostrado só nesta resposta: o banco guarda o hash. O front monta o link `/tv#<token>`, e a TV ' +
-      'o manda no cabeçalho `X-Tv-Token`. Perdido o link, a tela é desativada e outra é criada.',
+      'o manda no cabeçalho `X-Tv-Token`. Perdido o link, a tela é excluída (ou desativada) e outra é criada.',
     example: 'jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs',
   }),
 })
@@ -95,33 +98,49 @@ const alterarStatusBody = z.object({
 
 export const alterarStatusDaTela = { params: idParams, body: alterarStatusBody }
 
+// ---------- DELETE /tv-telas/:id ----------
+
+export const excluirTela = { params: idParams }
+
 // ---------- GET /tv/indicadores ----------
 
 const mesSchema = z
   .object({
     nps: npsSchema,
-    total: z.number().int().meta({ description: 'Respostas do mês.' }),
-    promotores: z.number().int().meta({ description: 'Respostas do mês com NPS 9 ou 10.' }),
-    neutros: z.number().int().meta({ description: 'Respostas do mês com NPS 7 ou 8.' }),
-    detratores: z.number().int().meta({ description: 'Respostas do mês com NPS de 0 a 6.' }),
+    total: z
+      .number()
+      .int()
+      .meta({
+        description: `Avaliações dos últimos ${DIAS_DOS_INDICADORES} dias com a nota de 0 a 10, as do NPS.`,
+      }),
+    promotores: z.number().int().meta({ description: 'Respostas do período com NPS 9 ou 10.' }),
+    neutros: z.number().int().meta({ description: 'Respostas do período com NPS 7 ou 8.' }),
+    detratores: z.number().int().meta({ description: 'Respostas do período com NPS de 0 a 6.' }),
     mediaEscala: z
       .number()
       .nullable()
       .meta({
         description:
-          'Média das notas de 1 a 5 de todas as perguntas de escala respondidas no mês, com uma casa decimal; ' +
+          'Média das notas de 1 a 5 de todas as perguntas de escala respondidas no período, com uma casa decimal; ' +
           '`null` sem nenhuma nota.',
         example: 4.3,
       }),
   })
   .meta({
-    description: 'O mês corrente, do dia 1 até hoje no horário de Brasília, pela data do atendimento.',
+    description:
+      `Os últimos ${DIAS_DOS_INDICADORES} dias, contando hoje no horário de Brasília, pela data do atendimento. ` +
+      'O nome `mes` ficou do contrato antigo, em que o período era o mês corrente.',
   })
 
 const npsDoSetorSchema = z.object({
   setor: z.string().meta({ description: 'O nome do setor, também se ele estiver desativado.' }),
   nps: npsSchema,
-  total: z.number().int().meta({ description: 'Respostas do setor no mês.' }),
+  total: z
+    .number()
+    .int()
+    .meta({
+      description: `Avaliações do setor nos últimos ${DIAS_DOS_INDICADORES} dias com a nota de 0 a 10, as do NPS.`,
+    }),
 })
 
 const destaqueSchema = z.object({
@@ -140,8 +159,8 @@ export const indicadoresTvSchema = z
     mes: mesSchema,
     npsPorSetor: z.array(npsDoSetorSchema).meta({
       description:
-        'O NPS de cada setor com respostas no mês, do maior para o menor; no empate, o de mais respostas e ' +
-        'depois a ordem alfabética.',
+        `O NPS de cada setor com notas de 0 a 10 nos últimos ${DIAS_DOS_INDICADORES} dias, do maior para o ` +
+        'menor; no empate, o de mais notas e depois a ordem alfabética.',
     }),
     evolucao: z.array(pontoEvolucaoSchema).meta({
       description:
@@ -151,7 +170,7 @@ export const indicadoresTvSchema = z
     destaques: z.array(destaqueSchema).meta({
       description:
         `O ponto (um setor numa categoria) mais bem avaliado de até ${SETORES_NOS_DESTAQUES} setores ` +
-        `diferentes, nos últimos ${DIAS_DOS_DESTAQUES} dias contando hoje, pela data do atendimento, só com os ` +
+        `diferentes, nos últimos ${DIAS_DOS_INDICADORES} dias contando hoje, pela data do atendimento, só com os ` +
         `pontos com ${MINIMO_DE_NOTAS_DO_PONTO} notas de 1 a 5 ou mais. A ordem é a da maior média, depois a do ` +
         `maior % de notas ${NOTA_BOA_A_PARTIR_DE} e 5; com poucos pontos, a lista fica curta ou vazia.`,
     }),

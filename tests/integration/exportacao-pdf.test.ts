@@ -97,13 +97,25 @@ async function cenario() {
   const turno = await criarTurno({ nome: 'Manhã' })
   const doPronto = await criarPergunta({ setorId: pronto.id, categoriaId: recepcao.id })
   const daPediatria = await criarPergunta({ setorId: pediatria.id, categoriaId: limpeza.id })
+  // O envio fica no dia do atendimento, à tarde em Brasília: com a base do envio, as respostas continuam em
+  // novembro em qualquer dia em que o teste rodar.
+  const enviadoNoDia = (dataAtendimento: string) => `${dataAtendimento}T15:00:00.000Z`
   const responder = (
     setorId: number,
     perguntaId: number,
     nps: number,
     nota: number,
     dataAtendimento: string,
-  ) => criarResposta({ setorId, turnoId: turno.id, perguntaIds: [perguntaId], nps, nota, dataAtendimento })
+  ) =>
+    criarResposta({
+      setorId,
+      turnoId: turno.id,
+      perguntaIds: [perguntaId],
+      nps,
+      nota,
+      dataAtendimento,
+      enviadoEm: enviadoNoDia(dataAtendimento),
+    })
   await responder(pronto.id, doPronto.id, 10, 5, '2026-11-03')
   await responder(pronto.id, doPronto.id, 3, 2, '2026-11-10')
   await responder(pronto.id, doPronto.id, 8, 4, '2026-11-12')
@@ -115,6 +127,7 @@ async function cenario() {
     nps: 6,
     nota: 3,
     dataAtendimento: '2026-11-20',
+    enviadoEm: enviadoNoDia('2026-11-20'),
     comentario: { tipo: 'RECLAMACAO', texto: 'Texto do paciente que não vai para o PDF.' },
     contato: { telefone: '(51) 99999-0042' },
   })
@@ -284,7 +297,7 @@ describe('GET /exportacoes/resumo.pdf: o arquivo', () => {
     const pdf = await abrirPdf(NOVEMBRO, token)
 
     expect(valorAoLado(pdf, 'Setor')).toBe('Os seus setores: Pronto Atendimento')
-    expect(valorAoLado(pdf, 'Respostas')).toBe('3')
+    expect(valorAoLado(pdf, 'Avaliações')).toBe('3')
     expect(pdf.linhas.flat()).not.toContain('Pediatria')
   })
 })
