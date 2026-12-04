@@ -1,4 +1,5 @@
 import { linhaDeAuditoria, type Autor } from '../../database/auditoria'
+import { lerConfiguracoes } from '../../database/configuracoes'
 import { prisma } from '../../database/prisma'
 import type { Prisma } from '../../generated/prisma/client'
 import { CHAVE_DAS_SUGESTOES_DO_COMENTARIO } from '../../shared/constants/configuracoes'
@@ -7,13 +8,15 @@ import {
   sugestoesDoComentarioGravadas,
   type ConteudoDaPergunta,
   type Pergunta,
+  type PerguntaNps,
   type SugestoesDoComentario,
 } from './perguntas.schemas'
 
 // Linhas da auditoria: as mudanças nas perguntas são ações sensíveis ("Modelo de dados", no plano).
 const ENTIDADE = 'perguntas'
-// As sugestões do comentário valem para todos os setores: a linha fica nas configurações, sem setor na ação.
-const ENTIDADE_DAS_SUGESTOES_DO_COMENTARIO = 'configuracoes'
+// As sugestões do comentário e a pergunta de 0 a 10 valem para todos os setores: a linha fica nas configurações,
+// sem setor na ação.
+const ENTIDADE_DAS_CONFIGURACOES = 'configuracoes'
 
 /** O setor das perguntas: `null` nas gerais, que valem para todos. */
 export type SetorDasPerguntas = number | null
@@ -210,7 +213,33 @@ export const perguntasRepository = {
       prisma.auditoria.create({
         data: linhaDeAuditoria(autor, {
           acao: 'edicao_de_sugestoes_do_comentario',
-          entidade: ENTIDADE_DAS_SUGESTOES_DO_COMENTARIO,
+          entidade: ENTIDADE_DAS_CONFIGURACOES,
+          entidadeId: null,
+          setores: [],
+          dados: { antes, depois },
+        }),
+      }),
+    ])
+  },
+
+  /** O texto da pergunta de 0 a 10, o das configurações (sem a linha, o padrão). */
+  async perguntaNps(): Promise<PerguntaNps> {
+    return { texto: (await lerConfiguracoes()).nps_texto }
+  },
+
+  /** Grava o texto da pergunta de 0 a 10, com o antes e o depois na auditoria. */
+  async trocarPerguntaNps(antes: string, depois: string, autor: Autor): Promise<void> {
+    const gravacao = { valor: depois, atualizadoPorId: autor.usuarioId }
+    await prisma.$transaction([
+      prisma.configuracao.upsert({
+        where: { chave: 'nps_texto' },
+        create: { chave: 'nps_texto', ...gravacao },
+        update: gravacao,
+      }),
+      prisma.auditoria.create({
+        data: linhaDeAuditoria(autor, {
+          acao: 'edicao_da_pergunta_nps',
+          entidade: ENTIDADE_DAS_CONFIGURACOES,
           entidadeId: null,
           setores: [],
           dados: { antes, depois },

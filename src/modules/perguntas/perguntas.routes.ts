@@ -12,6 +12,7 @@ import {
   listarPerguntas,
   ordenarPerguntas,
   ordenarPerguntasGerais,
+  trocarPerguntaNps,
   trocarSugestoesDoComentario,
 } from './perguntas.schemas'
 
@@ -80,6 +81,19 @@ router.put(
   authorize('perguntas:gerenciar'),
   validate(trocarSugestoesDoComentario),
   perguntasController.trocarSugestoesDoComentario,
+)
+router.get(
+  '/pergunta-nps',
+  authenticate,
+  authorize('perguntas:gerenciar'),
+  perguntasController.lerPerguntaNps,
+)
+router.put(
+  '/pergunta-nps',
+  authenticate,
+  authorize('perguntas:gerenciar'),
+  validate(trocarPerguntaNps),
+  perguntasController.trocarPerguntaNps,
 )
 router.patch(
   '/perguntas/:id',
