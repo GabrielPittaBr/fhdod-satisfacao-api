@@ -3,10 +3,13 @@ import { validados } from '../../middlewares/validate'
 import { responder, responderSemConteudo } from '../../shared/http/respond'
 import {
   abrirPesquisa,
+  apagarRespostaDaPergunta,
   CABECALHO_DO_COMPLEMENTO,
   complementarResposta,
   enviarResposta,
   enviarRespostasGerais,
+  gravarNota,
+  gravarRespostaDaPergunta,
 } from './pesquisa.schemas'
 import { pesquisaService } from './pesquisa.service'
 
@@ -34,6 +37,23 @@ export const pesquisaController = {
     // Os tokens de complemento só aparecem nesta resposta, que não fica em cache.
     res.set('Cache-Control', 'no-store')
     responder(res, criadas, 201)
+  },
+
+  async gravarResposta(req: Request, res: Response) {
+    const { params, body } = validados(req, gravarRespostaDaPergunta)
+    const token = req.get(CABECALHO_DO_COMPLEMENTO)
+    responder(res, await pesquisaService.gravarResposta(params.id, params.perguntaId, token, body))
+  },
+
+  async apagarResposta(req: Request, res: Response) {
+    const { params } = validados(req, apagarRespostaDaPergunta)
+    const token = req.get(CABECALHO_DO_COMPLEMENTO)
+    responder(res, await pesquisaService.apagarResposta(params.id, params.perguntaId, token))
+  },
+
+  async concluir(req: Request, res: Response) {
+    const { params, body } = validados(req, gravarNota)
+    responder(res, await pesquisaService.concluir(params.id, req.get(CABECALHO_DO_COMPLEMENTO), body.nps))
   },
 
   async complementar(req: Request, res: Response) {

@@ -41,6 +41,7 @@ const FILTROS =
 const RESUMO: Resumo = {
   nps: 42,
   total: 134,
+  avaliacoes: 151,
   promotores: 78,
   neutros: 34,
   detratores: 22,

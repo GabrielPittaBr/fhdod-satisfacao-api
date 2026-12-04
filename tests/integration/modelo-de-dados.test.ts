@@ -38,7 +38,11 @@ async function criarCadastros() {
 
 type Cadastros = Awaited<ReturnType<typeof criarCadastros>>
 
-function gravarResposta({ setor, turno }: Cadastros, nps: number) {
+function gravarResposta(
+  { setor, turno }: Cadastros,
+  nps: number | null,
+  concluidaEm: Date | null = nps === null ? null : new Date(),
+) {
   return prisma.resposta.create({
     data: {
       setorId: setor.id,
@@ -46,6 +50,7 @@ function gravarResposta({ setor, turno }: Cadastros, nps: number) {
       dataAtendimento: new Date('2026-11-10'),
       turnoId: turno.id,
       nps,
+      concluidaEm,
       classificacao: 'NORMAL',
       chaveIdempotencia: randomUUID(),
     },
@@ -82,13 +87,17 @@ describe('restrições do banco', () => {
       await expect(gravarResposta(cadastros, nps)).rejects.toThrow(/respostas_nps_check/)
     })
 
-    it('recusa a resposta sem NPS', async () => {
-      const { setor, turno } = await criarCadastros()
+    it('aceita a avaliação interrompida, sem o NPS nem a conclusão (ticket 30)', async () => {
+      const cadastros = await criarCadastros()
 
-      await expect(prisma.$executeRaw`
-        INSERT INTO respostas (setor_id, canal, data_atendimento, turno_id, classificacao, chave_idempotencia)
-        VALUES (${setor.id}, 'WEB', '2026-11-10', ${turno.id}, 'NORMAL', ${randomUUID()}::uuid)
-      `).rejects.toThrow(/null value in column "nps"/)
+      await expect(gravarResposta(cadastros, null)).resolves.toMatchObject({ nps: null, concluidaEm: null })
+    })
+
+    it('recusa o NPS sem a conclusão e a conclusão sem o NPS', async () => {
+      const cadastros = await criarCadastros()
+
+      await expect(gravarResposta(cadastros, 7, null)).rejects.toThrow(/respostas_conclusao_check/)
+      await expect(gravarResposta(cadastros, null, new Date())).rejects.toThrow(/respostas_conclusao_check/)
     })
   })
 

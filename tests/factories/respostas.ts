@@ -9,7 +9,8 @@ export interface DadosDaResposta {
   setorId: number
   /** Sem turno, a factory cria um. */
   turnoId?: number
-  nps?: number
+  /** Padrão: 9. `null` cria a avaliação interrompida, que parou antes da nota de 0 a 10. */
+  nps?: number | null
   /** As perguntas respondidas: cada uma vira um item, com o texto, o tipo e a categoria copiados dela. */
   perguntaIds?: number[]
   /** A nota dos itens de escala de 1 a 5. Padrão: 4. */
@@ -49,7 +50,8 @@ function pedidoDeRetorno(
 /**
  * Cria uma resposta de teste enviada pela web, com um item para cada pergunta, como a pesquisa grava: a nota
  * 4 (ou a `nota` pedida) na escala de 1 a 5, a primeira opção na múltipla escolha, `SIM` no sim ou não e "Sim"
- * no texto livre. A classificação é a pedida, ou `NORMAL`, sem passar pelo `classificarNota`.
+ * no texto livre. A classificação é a pedida, ou `NORMAL`, sem passar pelo `classificarNota`. Com a nota de 0
+ * a 10, a avaliação é concluída no instante do envio; com `nps: null`, fica interrompida.
  */
 export async function criarResposta({
   setorId,
@@ -66,6 +68,7 @@ export async function criarResposta({
   contato,
 }: DadosDaResposta) {
   const perguntas = await prisma.pergunta.findMany({ where: { id: { in: perguntaIds } } })
+  const instanteDoEnvio = enviadoEm === undefined ? new Date() : new Date(enviadoEm)
   return prisma.resposta.create({
     data: {
       setorId,
@@ -74,7 +77,8 @@ export async function criarResposta({
       turnoId: turnoId ?? (await criarTurno()).id,
       nps,
       classificacao,
-      ...(enviadoEm !== undefined && { enviadoEm: new Date(enviadoEm) }),
+      enviadoEm: instanteDoEnvio,
+      concluidaEm: nps === null ? null : instanteDoEnvio,
       ...(comentario !== undefined && { comentario: { create: comentario } }),
       ...(contato !== undefined && { contato: { create: pedidoDeRetorno(contato, enviadoEm) } }),
       chaveIdempotencia: randomUUID(),

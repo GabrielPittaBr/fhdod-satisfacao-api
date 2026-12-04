@@ -9,7 +9,7 @@ import { dashboardService } from '../dashboard/dashboard.service'
 import { enviarPdf, gerarPdfDoResumo } from './exportacao.pdf'
 import { escreverPlanilhaDasRespostas, escreverPlanilhaDoResumo } from './exportacao.planilhas'
 import { exportacaoRepository } from './exportacao.repository'
-import type { DadosDoResumo, FiltrosDoArquivo } from './exportacao.resumo'
+import { avaliacoesDoResumo, type DadosDoResumo, type FiltrosDoArquivo } from './exportacao.resumo'
 import { nomeDoArquivo, TIPO_PDF, TIPO_XLSX } from './exportacao.schemas'
 
 /** Respostas lidas do banco de cada vez nas abas do arquivo detalhado: a memória não cresce com o período. */
@@ -122,7 +122,11 @@ export const exportacaoService = {
       autorDe(usuario, ip),
       ACOES_DA_EXPORTACAO.resumo,
       await setoresDoArquivo(filtros, usuario.setorIds),
-      { filtros: filtrosDaAuditoria(filtros), respostas: resumo.indicadores.total, comTelefones: false },
+      {
+        filtros: filtrosDaAuditoria(filtros),
+        respostas: avaliacoesDoResumo(resumo.indicadores),
+        comTelefones: false,
+      },
     )
     return {
       nome: nomeDoArquivo('resumo', filtros, 'xlsx'),
@@ -146,7 +150,11 @@ export const exportacaoService = {
       autorDe(usuario, ip),
       ACOES_DA_EXPORTACAO.resumoEmPdf,
       await setoresDoArquivo(filtros, usuario.setorIds),
-      { filtros: filtrosDaAuditoria(filtros), respostas: resumo.indicadores.total, comTelefones: false },
+      {
+        filtros: filtrosDaAuditoria(filtros),
+        respostas: avaliacoesDoResumo(resumo.indicadores),
+        comTelefones: false,
+      },
     )
     return {
       nome: nomeDoArquivo('resumo', filtros, 'pdf'),

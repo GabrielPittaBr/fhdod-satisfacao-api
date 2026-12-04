@@ -212,17 +212,25 @@ model Pergunta {
 
 // ---------- Pesquisa ----------
 
-/// Um envio de pesquisa. O NPS é coluna obrigatória, de 0 a 10 (CHECK na migration).
+/// Uma avaliação: nasce na primeira resposta da pesquisa e termina na nota de 0 a 10 (ticket 30). O NPS vai de
+/// 0 a 10 (CHECK na migration) e fica nulo enquanto a pessoa não chega à nota; ele e o `concluidaEm` andam
+/// juntos (outro CHECK). A classificação é refeita a cada gravação, com o que a avaliação tem.
 model Resposta {
   id                       Int           @id @default(autoincrement())
   setorId                  Int           @map("setor_id")
   canal                    Canal
   dataAtendimento          DateTime      @map("data_atendimento") @db.Date
   turnoId                  Int           @map("turno_id")
-  nps                      Int           @db.SmallInt
+  nps                      Int?          @db.SmallInt
   classificacao            Classificacao
+  /// O instante da primeira resposta: o da criação da avaliação.
   enviadoEm                DateTime      @default(now()) @map("enviado_em") @db.Timestamptz(3)
+  /// O instante da nota de 0 a 10; nulo na avaliação interrompida.
+  concluidaEm              DateTime?     @map("concluida_em") @db.Timestamptz(3)
+  atualizadoEm             DateTime      @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
   chaveIdempotencia        String        @unique @map("chave_idempotencia") @db.Uuid
+  /// O token da avaliação (só o hash): vale para as respostas, a nota e o complemento, até 30 minutos depois
+  /// da última gravação. O complemento o usa e o apaga. O nome vem de quando ele só servia ao complemento.
   tokenComplementoHash     String?       @map("token_complemento_hash") @db.VarChar(64)
   tokenComplementoExpiraEm DateTime?     @map("token_complemento_expira_em") @db.Timestamptz(3)
 

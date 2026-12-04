@@ -36,35 +36,59 @@ export const MENSAGENS_DE_PONTOS_DEMAIS: Record<Granularidade, string> = {
 
 // ---------- Respostas ----------
 
-export const npsSchema = z.number().int().nullable().meta({
-  description:
-    '% de promotores (9 e 10) menos % de detratores (0 a 6), arredondado, de -100 a 100; `null` sem respostas.',
-  example: 42,
-})
+export const npsSchema = z
+  .number()
+  .int()
+  .nullable()
+  .meta({
+    description:
+      '% de promotores (9 e 10) menos % de detratores (0 a 6), arredondado, de -100 a 100, só com as avaliações ' +
+      'que chegaram à nota de 0 a 10; `null` sem nenhuma.',
+    example: 42,
+  })
 
 export const resumoSchema = z
   .object({
     nps: npsSchema,
-    total: z.number().int().meta({ description: 'Respostas no período.' }),
-    promotores: z.number().int().meta({ description: 'Respostas com NPS 9 ou 10.' }),
-    neutros: z.number().int().meta({ description: 'Respostas com NPS 7 ou 8.' }),
-    detratores: z.number().int().meta({ description: 'Respostas com NPS de 0 a 6.' }),
+    total: z
+      .number()
+      .int()
+      .meta({
+        description:
+          'Avaliações que chegaram à nota de 0 a 10 no período: as que entram no NPS. As que pararam antes são ' +
+          '`avaliacoes` menos `total`.',
+      }),
+    avaliacoes: z
+      .number()
+      .int()
+      .optional()
+      .meta({
+        description:
+          'Todas as avaliações no período, concluídas ou interrompidas antes da nota de 0 a 10. A API sempre o ' +
+          'manda; é opcional no contrato só para não quebrar quem já usava o resumo.',
+      }),
+    promotores: z.number().int().meta({ description: 'Avaliações com NPS 9 ou 10.' }),
+    neutros: z.number().int().meta({ description: 'Avaliações com NPS 7 ou 8.' }),
+    detratores: z.number().int().meta({ description: 'Avaliações com NPS de 0 a 6.' }),
     notasBaixas: z
       .number()
       .int()
       .meta({
         description:
-          'Respostas com classificação baixa ou baixíssima: a pior entre o NPS e as notas de 1 a 5, com os ' +
-          'limites das configurações do momento do envio.',
+          'Avaliações com classificação baixa ou baixíssima, concluídas ou não: a pior entre o NPS, se houver, e ' +
+          'as notas de 1 a 5, com os limites das configurações do momento da última gravação.',
       }),
-    baixissimas: z.number().int().meta({ description: 'Respostas com classificação baixíssima.' }),
+    baixissimas: z
+      .number()
+      .int()
+      .meta({ description: 'Avaliações com classificação baixíssima, concluídas ou não.' }),
     mediaEscala: z
       .number()
       .nullable()
       .meta({
         description:
-          'Média das notas de 1 a 5 de todas as perguntas de escala respondidas, com uma casa decimal; ' +
-          '`null` sem nenhuma nota.',
+          'Média das notas de 1 a 5 de todas as perguntas de escala respondidas, também nas avaliações que ' +
+          'pararam antes da nota de 0 a 10, com uma casa decimal; `null` sem nenhuma nota.',
         example: 4.3,
       }),
   })
@@ -77,9 +101,15 @@ export const npsSetorSchema = z
     setorId: z.number().int(),
     setor: z.string().meta({ description: 'O nome do setor, também se ele estiver desativado.' }),
     nps: npsSchema,
-    total: z.number().int().meta({ description: 'Respostas do setor no período.' }),
+    total: z
+      .number()
+      .int()
+      .meta({ description: 'Avaliações do setor no período com a nota de 0 a 10, as que entram no NPS.' }),
   })
-  .meta({ id: 'NpsSetor', description: 'O NPS de um setor no período, com o número de respostas.' })
+  .meta({
+    id: 'NpsSetor',
+    description: 'O NPS de um setor no período, com o número de avaliações que chegaram à nota de 0 a 10.',
+  })
 
 export type NpsSetor = z.output<typeof npsSetorSchema>
 
@@ -91,7 +121,10 @@ export const pontoEvolucaoSchema = z
       example: '2026-11-02',
     }),
     nps: npsSchema,
-    total: z.number().int().meta({ description: 'Respostas no período; 0 no período sem resposta.' }),
+    total: z.number().int().meta({
+      description:
+        'Avaliações com a nota de 0 a 10 no período, as que entram no NPS; 0 no período sem nenhuma.',
+    }),
   })
   .meta({ id: 'PontoEvolucao', description: 'Um ponto da evolução do NPS.' })
 

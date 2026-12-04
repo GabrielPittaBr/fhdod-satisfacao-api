@@ -44,6 +44,7 @@ export const dashboardService = {
     return {
       nps: calcularNps(contagem),
       total: contagem.total,
+      avaliacoes: contagem.avaliacoes,
       promotores: contagem.promotores,
       neutros: contagem.neutros,
       detratores: contagem.detratores,
@@ -53,7 +54,7 @@ export const dashboardService = {
     }
   },
 
-  /** Só os setores com respostas no período: um setor sem nenhuma não tem NPS para mostrar. */
+  /** Só os setores com notas de 0 a 10 no período: um setor sem nenhuma não tem NPS para mostrar. */
   async npsPorSetor(filtros: FiltrosDoDashboard, setorIds: readonly number[] | null): Promise<NpsSetor[]> {
     const setores = await dashboardRepository.npsPorSetor(filtros, setorIds)
     return setores

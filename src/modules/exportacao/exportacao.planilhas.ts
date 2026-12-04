@@ -218,8 +218,10 @@ function tabelaDasRespostas(comTelefones: boolean): Tabela<RespostaDaPlanilha> {
       titulo: 'Nota de recomendação (0 a 10)',
       largura: 16,
       formato: FORMATOS.inteiro,
+      // Vazia na avaliação que parou antes da nota.
       valor: (resposta) => resposta.nps,
     },
+    { titulo: 'Concluída', largura: 11, valor: (resposta) => (resposta.concluida ? 'Sim' : 'Não') },
     {
       titulo: 'Classificação',
       largura: 14,
