@@ -63,7 +63,7 @@ O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem,
 
 <table>
   <tr>
-    <td width="33%"><b>📱 Pesquisa sem login</b><br><sub>Pelo QR Code do setor ou pelo link geral, em que a pessoa escolhe os setores. NPS de 0 a 10 e as perguntas de cada setor, com comentário e pedido de retorno. O IP do paciente não é gravado.</sub></td>
+    <td width="33%"><b>📱 Pesquisa sem login</b><br><sub>Pelo QR Code do setor ou pelo link geral, em que a pessoa escolhe os setores. NPS de 0 a 10 e as perguntas de cada setor, cada resposta gravada na hora, com comentário e pedido de retorno. O IP do paciente não é gravado.</sub></td>
     <td width="33%"><b>📊 Indicadores</b><br><sub>NPS, médias de 1 a 5, evolução, categorias, ranking e comentários, com filtros de período, setor, turno e canal.</sub></td>
     <td width="33%"><b>🔐 Perfis e setores</b><br><sub>Super Admin, Gestor, Ouvidoria e Visualizador, com a permissão e o setor conferidos em cada rota. O registro de ações mostra quem fez o quê: tudo para o Super Admin, a equipe para o Gestor.</sub></td>
   </tr>
@@ -139,7 +139,7 @@ O primeiro Super Admin entra com o `SEED_ADMIN_EMAIL` e o `SEED_ADMIN_PASSWORD` 
 
 ### 🎭 Dados de demonstração
 
-O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV e cerca de quatro meses de avaliações até hoje, com comentários e pedidos de retorno. **Tudo é inventado.** Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
+O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV e cerca de quatro meses de avaliações até hoje, com comentários, pedidos de retorno e algumas avaliações interrompidas antes da nota de 0 a 10. **Tudo é inventado.** Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
 
 | Conta | Perfil | Senha na sua máquina |
 | --- | --- | --- |
