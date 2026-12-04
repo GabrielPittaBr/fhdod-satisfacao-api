@@ -694,6 +694,8 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | POST | `/auth/logout` | Logado | Revoga o refresh e apaga o cookie | MVP |
 | GET | `/auth/me` | Logado | Usuário, perfil, permissões e setores | MVP |
 | PATCH | `/auth/senha` | Logado | Troca a própria senha | MVP |
+| GET | `/auth/demonstracao` | Público, só com `DEMO_LOGIN_ENABLED` | As contas da demonstração pública, uma por perfil; desligada, 404 | Demonstração |
+| POST | `/auth/demonstracao` | Público, com limite, só com `DEMO_LOGIN_ENABLED` | Entra na conta de demonstração do perfil, sem a senha, como o login; desligada, 404 | Demonstração |
 | GET | `/publico/setores/:slug/pesquisa` | Público | Setor, perguntas ativas em ordem, turnos, texto do NPS, limites e tempos do totem | MVP |
 | POST | `/publico/setores/:slug/respostas` | Público, com limite | Cria a avaliação na primeira resposta, sem o NPS, ou grava tudo de uma vez, com o NPS; devolve a classificação, se ficou concluída e o token da avaliação | MVP |
 | PUT | `/publico/respostas/:id/itens/:perguntaId` | Token da avaliação | Grava ou troca a resposta de uma pergunta; devolve a classificação até ali | MVP |

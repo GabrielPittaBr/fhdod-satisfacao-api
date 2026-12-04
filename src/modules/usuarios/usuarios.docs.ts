@@ -1,6 +1,7 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
 import { documentarRota, EXIGE_LOGIN, respostaJson, type ErroDaRota } from '../../shared/http/documentacao'
+import { MENSAGEM_CONTA_DE_DEMONSTRACAO } from '../../shared/constants/demonstracao'
 import { envelope } from '../../shared/http/respond'
 import {
   alterarStatusDoUsuario,
@@ -66,6 +67,15 @@ const USUARIO_INEXISTENTE: ErroDaRota = {
   codigo: 'NAO_ENCONTRADO',
   quando: 'não existe usuário com este ID.',
   mensagem: MENSAGEM_USUARIO_NAO_ENCONTRADO,
+}
+
+/** Com a entrada de demonstração ligada (DEMO_LOGIN_ENABLED), as contas dela não mudam. */
+const CONTA_DE_DEMONSTRACAO = 'a conta é uma das da entrada de demonstração, com ela ligada no servidor.'
+
+const DEMONSTRACAO: ErroDaRota = {
+  codigo: 'CONFLITO',
+  quando: CONTA_DE_DEMONSTRACAO,
+  mensagem: MENSAGEM_CONTA_DE_DEMONSTRACAO,
 }
 
 export function documentarUsuarios(registry: OpenAPIRegistry) {
@@ -140,7 +150,7 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
       USUARIO_INEXISTENTE,
       {
         codigo: 'CONFLITO',
-        quando: 'a pessoa tenta mudar o próprio perfil.',
+        quando: `a pessoa tenta mudar o próprio perfil, ou ${CONTA_DE_DEMONSTRACAO}`,
         mensagem: MENSAGEM_MUDAR_O_PROPRIO_PERFIL,
       },
     ],
@@ -166,6 +176,7 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
       'NAO_AUTENTICADO',
       SEM_PERMISSAO,
       USUARIO_INEXISTENTE,
+      DEMONSTRACAO,
     ],
   })
 
@@ -187,7 +198,7 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
       USUARIO_INEXISTENTE,
       {
         codigo: 'CONFLITO',
-        quando: 'a pessoa tenta desativar a própria conta.',
+        quando: `a pessoa tenta desativar a própria conta, ou ${CONTA_DE_DEMONSTRACAO}`,
         mensagem: MENSAGEM_DESATIVAR_A_PROPRIA_CONTA,
       },
     ],
@@ -209,6 +220,6 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
         data: { senhaProvisoria: 'Wr4t-hN8c-Zm2p' },
       }),
     },
-    erros: ['NAO_AUTENTICADO', SEM_PERMISSAO, USUARIO_INEXISTENTE],
+    erros: ['NAO_AUTENTICADO', SEM_PERMISSAO, USUARIO_INEXISTENTE, DEMONSTRACAO],
   })
 }

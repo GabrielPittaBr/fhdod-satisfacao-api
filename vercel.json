@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm exec prisma generate && pnpm exec tsup --config tsup.vercel.config.ts && cp -r node_modules/pdfmake/fonts/Roboto dist-vercel/Roboto && cp node_modules/.pnpm/unicode-properties@*/node_modules/unicode-properties/data.trie dist-vercel/",
+  "outputDirectory": "public",
+  "regions": ["gru1"],
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "dist-vercel/**"
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+}

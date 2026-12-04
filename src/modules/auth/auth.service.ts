@@ -1,10 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import { env } from '../../config/env'
 import { autorDe } from '../../database/auditoria'
-import { enxergaTodosOsSetores } from '../../shared/constants/perfis'
+import {
+  CONTAS_DE_DEMONSTRACAO,
+  ehContaDeDemonstracao,
+  MENSAGEM_SEM_CONTA_DE_DEMONSTRACAO,
+} from '../../shared/constants/demonstracao'
+import { enxergaTodosOsSetores, PERFIS, type Perfil } from '../../shared/constants/perfis'
 import { permissoesDoPerfil } from '../../shared/constants/permissoes'
 import { AppError } from '../../shared/errors/app-error'
+import { porNome } from '../../shared/rules/ordem-alfabetica'
 import type { UsuarioAutenticado } from '../../shared/security/acesso'
+import {
+  demonstracaoLigada,
+  exigirDemonstracaoLigada,
+  protegerContaDeDemonstracao,
+} from '../../shared/security/demonstracao'
 import { gerarHashDaSenha, senhaConfere } from '../../shared/security/password'
 import {
   emitirTokenDeAcesso,
@@ -20,6 +31,7 @@ import {
   MENSAGEM_SENHA_IGUAL_A_ATUAL,
   MENSAGEM_SENHA_IGUAL_A_PROVISORIA,
   VALIDADE_DA_SESSAO_PROVISORIA_MS,
+  type ContaDeDemonstracao,
   type DadosDaTrocaDeSenha,
   type DadosDeLogin,
   type Sessao,
@@ -62,21 +74,57 @@ function hashParaEmailInexistente(): Promise<string> {
   return hashFicticio
 }
 
+/** O que o login lê da conta para abrir a sessão. */
+type ContaDoLogin = NonNullable<Awaited<ReturnType<typeof authRepository.buscarParaLogin>>>
+
+/** Abre a sessão de quem entrou: o refresh, o último login e a linha da auditoria, e o token de acesso. */
+async function abrirSessao(usuario: ContaDoLogin, ip: string | null): Promise<Credenciais> {
+  // Com a senha provisória, a sessão só serve para criar a senha, e dura pouco.
+  const { emitido, registro } = novoRefresh(
+    usuario.id,
+    usuario.trocarSenha ? new Date(Date.now() + VALIDADE_DA_SESSAO_PROVISORIA_MS) : undefined,
+  )
+  const setores = enxergaTodosOsSetores(usuario.perfil) ? [] : usuario.setores.map(({ setorId }) => setorId)
+  await authRepository.registrarLogin(registro, { usuarioId: usuario.id, ip, setores })
+  return { tokenAcesso: await emitirTokenDeAcesso(usuario.id), refresh: emitido }
+}
+
 export const authService = {
   /** Confere e-mail e senha e abre uma sessão. E-mail ou senha errados, ou usuário inativo, dão o mesmo 401. */
   async entrar({ email, senha }: DadosDeLogin, ip: string | null): Promise<Credenciais> {
     const usuario = await authRepository.buscarParaLogin(email.toLowerCase())
     const confere = await senhaConfere(usuario?.senhaHash ?? (await hashParaEmailInexistente()), senha)
     if (!usuario || !usuario.ativo || !confere) throw AppError.naoAutenticado(MENSAGEM_LOGIN_INVALIDO)
+    return abrirSessao(usuario, ip)
+  },
 
-    // Com a senha provisória, a sessão só serve para criar a senha, e dura pouco.
-    const { emitido, registro } = novoRefresh(
-      usuario.id,
-      usuario.trocarSenha ? new Date(Date.now() + VALIDADE_DA_SESSAO_PROVISORIA_MS) : undefined,
-    )
-    const setores = enxergaTodosOsSetores(usuario.perfil) ? [] : usuario.setores.map(({ setorId }) => setorId)
-    await authRepository.registrarLogin(registro, { usuarioId: usuario.id, ip, setores })
-    return { tokenAcesso: await emitirTokenDeAcesso(usuario.id), refresh: emitido }
+  /**
+   * As contas da entrada de demonstração, na ordem dos perfis: só as que existem, estão ativas, têm o perfil do
+   * botão e já trocaram a senha provisória. Com a entrada desligada, 404.
+   */
+  async contasDeDemonstracao(): Promise<ContaDeDemonstracao[]> {
+    exigirDemonstracaoLigada()
+    const contas = await authRepository.buscarContasDeDemonstracao(Object.values(CONTAS_DE_DEMONSTRACAO))
+    return PERFIS.flatMap((perfil) => {
+      const conta = contas.find(({ email }) => email === CONTAS_DE_DEMONSTRACAO[perfil])
+      if (!conta || !conta.ativo || conta.perfil !== perfil || conta.trocarSenha) return []
+      const setores = conta.setores.map(({ setor }) => setor).sort(porNome)
+      return [{ perfil, nome: conta.nome, email: conta.email, setores }]
+    })
+  },
+
+  /**
+   * Entra na conta de demonstração do perfil, sem a senha, e abre a sessão como o login: o mesmo refresh no
+   * cookie e a mesma linha `login` na auditoria. Com a entrada desligada, 404; sem a conta disponível (ela não
+   * existe, foi desativada ou mudou de perfil), 404 também.
+   */
+  async entrarNaDemonstracao(perfil: Perfil, ip: string | null): Promise<Credenciais> {
+    exigirDemonstracaoLigada()
+    const usuario = await authRepository.buscarParaLogin(CONTAS_DE_DEMONSTRACAO[perfil])
+    if (!usuario || !usuario.ativo || usuario.perfil !== perfil || usuario.trocarSenha) {
+      throw AppError.naoEncontrado(MENSAGEM_SEM_CONTA_DE_DEMONSTRACAO)
+    }
+    return abrirSessao(usuario, ip)
   },
 
   /**
@@ -101,6 +149,9 @@ export const authService = {
   /**
    * Encerra todas as sessões de quem sai. A pessoa é a do token de acesso ou, se ele já venceu, a do refresh
    * do cookie, que o navegador envia ao /auth/logout. Sem nenhum dos dois válido, não há o que revogar.
+   *
+   * Com a entrada de demonstração ligada, a conta de demonstração encerra só a sessão do cookie: a mesma conta
+   * está aberta para todos que testam o perfil, e um não derruba os outros ao sair.
    */
   async sair({ tokenAcesso, refreshToken }: { tokenAcesso?: string; refreshToken?: string }): Promise<void> {
     let usuarioId = tokenAcesso ? await lerTokenDeAcesso(tokenAcesso) : null
@@ -108,7 +159,12 @@ export const authService = {
       const refresh = await authRepository.buscarRefresh(hashDoToken(refreshToken))
       if (refresh && !refresh.revogadoEm && refresh.expiraEm > new Date()) usuarioId = refresh.usuarioId
     }
-    if (usuarioId !== null) await authRepository.revogarSessoes(usuarioId)
+    if (usuarioId === null) return
+    if (demonstracaoLigada() && ehContaDeDemonstracao((await authRepository.buscarEmail(usuarioId)) ?? '')) {
+      if (refreshToken) await authRepository.revogarSessao(hashDoToken(refreshToken))
+      return
+    }
+    await authRepository.revogarSessoes(usuarioId)
   },
 
   /** Revoga todas as sessões da pessoa: logout, troca de senha e, no ticket 09, desativação. */
@@ -153,13 +209,15 @@ export const authService = {
    * senha provisória: a pessoa acabou de digitá-la no login, e a sessão dela dura 30 minutos. A nova senha é
    * conferida contra a gravada, porque o front não tem mais a provisória para comparar. Desliga a obrigação de
    * trocar e encerra todas as sessões, mas abre uma nova, normal, para quem trocou continuar logado: o refresh
-   * devolvido vai para o cookie.
+   * devolvido vai para o cookie. Com a entrada de demonstração ligada, a conta de demonstração não troca a senha
+   * (409).
    */
   async trocarSenha(
     usuario: UsuarioAutenticado,
     { senhaAtual, novaSenha }: DadosDaTrocaDeSenha,
     ip: string | null,
   ): Promise<RefreshEmitido> {
+    protegerContaDeDemonstracao(usuario.email)
     if (senhaAtual === undefined && !usuario.trocarSenha) {
       throw AppError.validacao([{ campo: 'senhaAtual', mensagem: MENSAGEM_SENHA_ATUAL_FALTANDO }])
     }

@@ -158,6 +158,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-AUT-03 | Sair. **Aceite:** o logout revoga a sessão e apaga o cookie | E | Segurança | `POST /auth/logout` | `auth.test.ts` |
 | RF-AUT-04 | Saber quem está logado, com perfil, permissões e setores. **Aceite:** o menu mostra só o que o perfil pode usar | E | B-07 | `GET /auth/me` | `auth.test.ts`; front `menu.test.ts` |
 | RF-AUT-05 | Trocar a própria senha, obrigatório no primeiro acesso. **Aceite:** mínimo de 10 caracteres, com letras e números; a troca encerra as outras sessões; com a senha provisória, a troca não pede a senha atual, a nova precisa ser diferente da provisória e a sessão provisória dura 30 minutos | E | Segurança | `PATCH /auth/senha` | `auth.test.ts`, `senha.test.ts` |
+| RF-AUT-06 | Entrar na demonstração pública sem a senha, escolhendo o perfil. **Aceite:** só com `DEMO_LOGIN_ENABLED=true` (sem ela, 404); um botão por perfil entra na conta de demonstração dele; as contas de demonstração não mudam (409); sair encerra só a sessão de quem saiu; a auditoria não grava o IP | E | Apresentação | `GET` e `POST /auth/demonstracao` · `/login` | `entrada-de-demonstracao.test.ts`; front `auth/api.test.ts` |
 
 #### Cadastros
 
