@@ -34,6 +34,7 @@ export function temPermissao(usuario: UsuarioAutenticado, permissao: Permissao):
   return usuario.permissoes.includes(permissao)
 }
 
-export function podeAcessarSetor(usuario: UsuarioAutenticado, setorId: number): boolean {
-  return usuario.setorIds === null || usuario.setorIds.includes(setorId)
+/** O setor `null` é o do que vale para todos, como a pergunta geral: só passa quem enxerga todos os setores. */
+export function podeAcessarSetor(usuario: UsuarioAutenticado, setorId: number | null): boolean {
+  return usuario.setorIds === null || (setorId !== null && usuario.setorIds.includes(setorId))
 }

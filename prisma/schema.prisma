@@ -162,16 +162,13 @@ model RefreshToken {
 
 /// Unidades com pesquisa própria. O slug forma os endereços /s/:slug e /totem/:slug.
 model Setor {
-  id                    Int      @id @default(autoincrement())
-  nome                  String
-  slug                  String   @unique
-  descricao             String?
-  ativo                 Boolean  @default(true)
-  /// As frases prontas do comentário no fim da pesquisa, uma lista por tipo (ELOGIO, RECLAMACAO, SUGESTAO e
-  /// OUTRO), até 5 em cada. Em JSONB porque não entram em conta nenhuma; o tipo que falta vale a lista vazia.
-  sugestoesDoComentario Json     @default("{}") @map("sugestoes_do_comentario") @db.JsonB
-  criadoEm              DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
-  atualizadoEm          DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  id           Int      @id @default(autoincrement())
+  nome         String
+  slug         String   @unique
+  descricao    String?
+  ativo        Boolean  @default(true)
+  criadoEm     DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  atualizadoEm DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
   usuarios  UsuarioSetor[]
   perguntas Pergunta[]
@@ -216,9 +213,10 @@ model Turno {
 }
 
 /// Perguntas de cada setor. Nunca são apagadas: a desativada sai da pesquisa e continua no histórico.
+/// A pergunta sem setor é geral: entra na pesquisa de todos os setores, depois das perguntas do setor.
 model Pergunta {
   id           Int          @id @default(autoincrement())
-  setorId      Int          @map("setor_id")
+  setorId      Int?         @map("setor_id")
   categoriaId  Int          @map("categoria_id")
   texto        String
   tipo         TipoPergunta
@@ -231,7 +229,8 @@ model Pergunta {
   criadoEm     DateTime     @default(now()) @map("criado_em") @db.Timestamptz(3)
   atualizadoEm DateTime     @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
 
-  setor     Setor          @relation(fields: [setorId], references: [id])
+  // Sem setor, a relação é opcional, mas o setor continua sem poder sair enquanto tiver perguntas.
+  setor     Setor?         @relation(fields: [setorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   categoria Categoria      @relation(fields: [categoriaId], references: [id])
   itens     RespostaItem[]
 
@@ -450,7 +449,8 @@ model TvTela {
 }
 
 /// Parâmetros do sistema: limites de nota, tempos do totem e texto do NPS. As chaves e os valores padrão
-/// estão em src/shared/constants/configuracoes.ts.
+/// estão em src/shared/constants/configuracoes.ts. A chave `sugestoes_do_comentario` guarda as frases prontas do
+/// comentário no fim da pesquisa, que valem para todos os setores (módulo de perguntas).
 model Configuracao {
   chave           String   @id
   valor           Json     @db.JsonB

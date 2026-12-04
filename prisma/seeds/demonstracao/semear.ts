@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { lerConfiguracoes } from '../../../src/database/configuracoes'
 import { refazerVinculos } from '../../../src/database/vinculos'
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client'
+import { CHAVE_DAS_SUGESTOES_DO_COMENTARIO } from '../../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../../src/shared/rules/calendario'
 import { MENSAGEM_SENHA_FRACA, senhaSegueARegra } from '../../../src/shared/rules/senha'
 import { finalDoTelefone } from '../../../src/shared/rules/telefone'
@@ -14,6 +15,7 @@ import {
   ESCALA_DE_DEMONSTRACAO,
   PROFISSIONAIS_DE_DEMONSTRACAO,
   SETORES_DE_DEMONSTRACAO,
+  SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO,
   TELAS_DE_DEMONSTRACAO,
   USUARIOS_DE_DEMONSTRACAO,
   type NomeDaCategoria,
@@ -174,17 +176,25 @@ export async function semearDemonstracao(
       }
       const limites = await lerConfiguracoes(tx)
 
-      // Setores: achados pelo slug, com o mesmo ID de antes e as sugestões do comentário de dados.ts.
+      // Setores: achados pelo slug, com o mesmo ID de antes.
       const setores = new Map<string, number>()
-      for (const { nome, slug, descricao, ativo, sugestoesDoComentario = {} } of SETORES_DE_DEMONSTRACAO) {
+      for (const { nome, slug, descricao, ativo } of SETORES_DE_DEMONSTRACAO) {
         const { id } = await tx.setor.upsert({
           where: { slug },
-          create: { nome, slug, descricao, ativo, sugestoesDoComentario },
-          update: { nome, descricao, ativo, sugestoesDoComentario },
+          create: { nome, slug, descricao, ativo },
+          update: { nome, descricao, ativo },
           select: { id: true },
         })
         setores.set(slug, id)
       }
+
+      // As sugestões do comentário, de todos os setores, voltam às de dados.ts.
+      const sugestoesDoComentario = { valor: SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO, atualizadoPorId: null }
+      await tx.configuracao.upsert({
+        where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO },
+        create: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO, ...sugestoesDoComentario },
+        update: sugestoesDoComentario,
+      })
       const setorIds = [...setores.values()]
 
       // As avaliações e as perguntas dos setores saem e voltam do zero (os itens, os comentários e os pedidos de

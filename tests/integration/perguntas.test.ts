@@ -22,6 +22,8 @@ const MENSAGEM_FORA_DO_SETOR = 'Você não tem acesso a este setor.'
 const MENSAGEM_TIPO_TRAVADO =
   'Esta pergunta já tem respostas, então o tipo não pode mudar. Crie outra pergunta e desative esta.'
 const MENSAGEM_LISTA_INCOMPLETA = 'A lista precisa ter todas as perguntas do setor'
+const MENSAGEM_SO_TODOS_OS_SETORES =
+  'Isto vale para todos os setores: só quem cuida de todos eles pode mudar.'
 const MENSAGEM_CATEGORIA = 'Escolha uma categoria'
 const MENSAGEM_CATEGORIA_INATIVA = 'Esta categoria está desativada. Escolha outra.'
 const MENSAGEM_QUANTIDADE_DE_OPCOES = 'Escreva de 2 a 5 opções'
@@ -1117,7 +1119,124 @@ describe('PATCH /perguntas/:id/status', () => {
   })
 })
 
-describe('GET e PUT /setores/:setorId/sugestoes-do-comentario', () => {
+describe('perguntas gerais, de todos os setores', () => {
+  const NOVA = { texto: 'O hospital estava limpo?', tipo: 'SIM_NAO' }
+
+  it('sem login: 401; Ouvidoria e Visualizador: 403', async () => {
+    await cenario()
+
+    for (const [metodo, caminho] of [
+      ['get', '/perguntas-gerais'],
+      ['post', '/perguntas-gerais'],
+      ['put', '/perguntas-gerais/ordem'],
+    ] as const) {
+      expect((await pedir(metodo, caminho)).status, caminho).toBe(401)
+      for (const perfil of SEM_A_PERMISSAO) {
+        const { token } = await logado({ perfil })
+        const resposta = await pedir(metodo, caminho, token).send({})
+        expect(resposta.status, `${metodo} ${caminho} ${perfil}`).toBe(403)
+      }
+    }
+  })
+
+  it('o Super Admin cria, edita, ordena e desativa; o antes e o depois vão para a auditoria, sem setor', async () => {
+    const { setor, categoria, admin } = await cenario()
+    await criarPergunta({ setorId: setor.id, categoriaId: categoria.id })
+
+    const primeira = dadosDe<Pergunta>(
+      await pedir('post', '/perguntas-gerais', admin.token).send({ ...NOVA, categoriaId: categoria.id }),
+    )
+    const criada = await pedir('post', '/perguntas-gerais', admin.token).send({
+      texto: 'Você foi bem tratado em todos os lugares?',
+      tipo: 'ESCALA_1_5',
+      categoriaId: categoria.id,
+    })
+    expect(criada.status).toBe(201)
+    const segunda = dadosDe<Pergunta>(criada)
+    expect(primeira).toMatchObject({ setorId: null, ordem: 1, ativa: true, temRespostas: false })
+    expect(segunda).toMatchObject({ setorId: null, ordem: 2 })
+
+    const editada = await pedir('patch', `/perguntas/${primeira.id}`, admin.token).send({
+      ...NOVA,
+      texto: 'O hospital estava limpo e organizado?',
+      categoriaId: categoria.id,
+    })
+    expect(editada.status).toBe(200)
+    const ordem = await pedir('put', '/perguntas-gerais/ordem', admin.token).send({
+      ids: [segunda.id, primeira.id],
+    })
+    expect(ordem.status).toBe(204)
+    const status = await pedir('patch', `/perguntas/${segunda.id}/status`, admin.token).send({ ativa: false })
+    expect(status.status).toBe(204)
+
+    // Só as gerais na lista delas; as do setor continuam na do setor.
+    const lista = dadosDe<Pergunta[]>(await pedir('get', '/perguntas-gerais', admin.token))
+    expect(lista.map(({ id, ordem: posicao, ativa }) => ({ id, posicao, ativa }))).toEqual([
+      { id: segunda.id, posicao: 1, ativa: false },
+      { id: primeira.id, posicao: 2, ativa: true },
+    ])
+    expect(
+      dadosDe<Pergunta[]>(await pedir('get', `/setores/${setor.id}/perguntas`, admin.token)),
+    ).toHaveLength(1)
+
+    const linhas = await auditoria()
+    expect(linhas.map(({ acao }) => acao)).toEqual([
+      'criacao_de_pergunta',
+      'criacao_de_pergunta',
+      'edicao_de_pergunta',
+      'reordenacao_de_perguntas',
+      'alteracao_de_status_de_pergunta',
+    ])
+    for (const linha of linhas) expect(linha).toMatchObject({ setoresDaAcao: [], dados: { setorId: null } })
+  })
+
+  it('o gestor lê as gerais, mas não cria, não edita, não ordena nem desativa: 403, sem mudar nada', async () => {
+    const { categoria, gestor } = await cenario()
+    const geral = await criarPergunta({ setorId: null, categoriaId: categoria.id })
+
+    const lista = await pedir('get', '/perguntas-gerais', gestor.token)
+    expect(lista.status).toBe(200)
+    expect(dadosDe<Pergunta[]>(lista).map(({ id }) => id)).toEqual([geral.id])
+
+    const proibido = { codigo: 'SEM_PERMISSAO', mensagem: MENSAGEM_SO_TODOS_OS_SETORES }
+    const criacao = await pedir('post', '/perguntas-gerais', gestor.token).send({
+      ...NOVA,
+      categoriaId: categoria.id,
+    })
+    const ordem = await pedir('put', '/perguntas-gerais/ordem', gestor.token).send({ ids: [geral.id] })
+    const edicao = await pedir('patch', `/perguntas/${geral.id}`, gestor.token).send({
+      ...NOVA,
+      categoriaId: categoria.id,
+    })
+    const status = await pedir('patch', `/perguntas/${geral.id}/status`, gestor.token).send({ ativa: false })
+    for (const resposta of [criacao, ordem, edicao, status]) {
+      expect(resposta.status).toBe(403)
+      expect(erroDe(resposta)).toMatchObject(proibido)
+    }
+
+    expect(await prisma.pergunta.count()).toBe(1)
+    expect(await noBanco(geral.id)).toMatchObject({ texto: geral.texto, ativa: true })
+    expect(await prisma.auditoria.count()).toBe(0)
+  })
+
+  it('a ordem precisa ter todas as gerais, e só elas: 400 em `ids`', async () => {
+    const { setor, categoria, admin } = await cenario()
+    const geral = await criarPergunta({ setorId: null, categoriaId: categoria.id })
+    const doSetor = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id })
+
+    for (const ids of [[], [geral.id, doSetor.id], [geral.id, geral.id]]) {
+      const resposta = await pedir('put', '/perguntas-gerais/ordem', admin.token).send({ ids })
+
+      expect(resposta.status, JSON.stringify(ids)).toBe(400)
+      expect(erroDe(resposta).detalhes).toEqual([
+        { campo: 'ids', mensagem: 'A lista precisa ter todas as perguntas gerais' },
+      ])
+    }
+  })
+})
+
+describe('GET e PUT /sugestoes-do-comentario', () => {
+  const CAMINHO = '/sugestoes-do-comentario'
   const VAZIAS = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
   const SUGESTOES = {
     ELOGIO: ['A equipe foi muito atenciosa', 'O atendimento foi rápido'],
@@ -1126,27 +1245,22 @@ describe('GET e PUT /setores/:setorId/sugestoes-do-comentario', () => {
     OUTRO: [],
   }
 
-  function caminho(setorId: number | string) {
-    return `/setores/${setorId}/sugestoes-do-comentario`
+  async function gravadas() {
+    const linha = await prisma.configuracao.findUnique({ where: { chave: 'sugestoes_do_comentario' } })
+    return linha?.valor
   }
 
-  function gravadasNoSetor(setorId: number) {
-    return prisma.setor
-      .findUniqueOrThrow({ where: { id: setorId }, select: { sugestoesDoComentario: true } })
-      .then(({ sugestoesDoComentario }) => sugestoesDoComentario)
-  }
-
-  it('sem login: 401; Ouvidoria e Visualizador: 403; o gestor fora dos seus setores: 403, sem mudar nada', async () => {
-    const { setor, outroSetor, gestor } = await cenario()
+  it('sem login: 401; Ouvidoria e Visualizador: 403; o gestor lê, mas não troca: 403, sem mudar nada', async () => {
+    const { setor, gestor } = await cenario()
 
     for (const metodo of ['get', 'put'] as const) {
-      const semLogin = await pedir(metodo, caminho(setor.id)).send(SUGESTOES)
+      const semLogin = await pedir(metodo, CAMINHO).send(SUGESTOES)
       expect(semLogin.status, metodo).toBe(401)
 
       for (const perfil of SEM_A_PERMISSAO) {
         const { token } = await logado({ perfil, setorIds: [setor.id] })
 
-        const resposta = await pedir(metodo, caminho(setor.id), token).send(SUGESTOES)
+        const resposta = await pedir(metodo, CAMINHO, token).send(SUGESTOES)
 
         expect(resposta.status, `${metodo} ${perfil}`).toBe(403)
         expect(erroDe(resposta), `${metodo} ${perfil}`).toMatchObject({
@@ -1154,93 +1268,61 @@ describe('GET e PUT /setores/:setorId/sugestoes-do-comentario', () => {
           mensagem: MENSAGEM_SEM_PERMISSAO,
         })
       }
-
-      // O setor de outra pessoa, existente ou não: o gestor não descobre quais existem.
-      for (const setorId of [outroSetor.id, 999]) {
-        const deOutro = await pedir(metodo, caminho(setorId), gestor.token).send(SUGESTOES)
-
-        expect(deOutro.status, `${metodo} ${setorId}`).toBe(403)
-        expect(erroDe(deOutro)).toMatchObject({ codigo: 'SEM_PERMISSAO', mensagem: MENSAGEM_FORA_DO_SETOR })
-      }
     }
-    expect(await gravadasNoSetor(setor.id)).toEqual({})
-    expect(await gravadasNoSetor(outroSetor.id)).toEqual({})
+
+    const leitura = await pedir('get', CAMINHO, gestor.token)
+    expect(leitura.status).toBe(200)
+    expect(leitura.body).toEqual({ data: VAZIAS })
+
+    const troca = await pedir('put', CAMINHO, gestor.token).send(SUGESTOES)
+    expect(troca.status).toBe(403)
+    expect(erroDe(troca)).toMatchObject({ codigo: 'SEM_PERMISSAO', mensagem: MENSAGEM_SO_TODOS_OS_SETORES })
+
+    expect(await gravadas()).toBeUndefined()
     expect(await prisma.auditoria.count()).toBe(0)
   })
 
-  it('o setor que nunca escolheu vem com as quatro listas vazias; setor inexistente: 404; ID inválido: 400', async () => {
-    const { setor, gestor, admin } = await cenario()
+  it('o Super Admin troca as de todos os setores: 200 com as listas sem os espaços das pontas; o antes e o depois vão para a auditoria', async () => {
+    const { gestor, admin } = await cenario()
 
-    const resposta = await pedir('get', caminho(setor.id), gestor.token)
-    expect(resposta.status).toBe(200)
-    expect(resposta.body).toEqual({ data: VAZIAS })
-
-    for (const metodo of ['get', 'put'] as const) {
-      const inexistente = await pedir(metodo, caminho(999), admin.token).send(SUGESTOES)
-      expect(inexistente.status, metodo).toBe(404)
-      expect(erroDe(inexistente)).toMatchObject({
-        codigo: 'NAO_ENCONTRADO',
-        mensagem: 'Setor não encontrado.',
-      })
-
-      const invalido = await pedir(metodo, caminho('abc'), admin.token).send(SUGESTOES)
-      expect(invalido.status, metodo).toBe(400)
-      expect(erroDe(invalido).detalhes).toEqual([{ campo: 'setorId', mensagem: MENSAGEM_ID }])
-    }
-  })
-
-  it('o gestor troca as do seu setor: 200 com as listas sem os espaços das pontas; o antes e o depois vão para a auditoria', async () => {
-    const { setor, outroSetor, gestor } = await cenario()
-
-    const resposta = await pedir('put', caminho(setor.id), gestor.token)
+    const resposta = await pedir('put', CAMINHO, admin.token)
       .set('X-Forwarded-For', '198.51.100.7')
       .send({ ...SUGESTOES, ELOGIO: [' A equipe foi muito atenciosa ', 'O atendimento foi rápido'] })
 
     expect(resposta.status).toBe(200)
     expect(resposta.body).toEqual({ data: SUGESTOES })
-    expect(await gravadasNoSetor(setor.id)).toEqual(SUGESTOES)
-    expect((await pedir('get', caminho(setor.id), gestor.token)).body).toEqual({ data: SUGESTOES })
-    // As do outro setor não mudam.
-    expect(await gravadasNoSetor(outroSetor.id)).toEqual({})
+    expect(await gravadas()).toEqual(SUGESTOES)
+    // O gestor de qualquer setor lê as mesmas.
+    expect((await pedir('get', CAMINHO, gestor.token)).body).toEqual({ data: SUGESTOES })
 
     // Tirar as do elogio e trocar as da reclamação.
     const depois = { ...SUGESTOES, ELOGIO: [], RECLAMACAO: ['Esperei muito tempo', 'Faltou informação'] }
-    expect((await pedir('put', caminho(setor.id), gestor.token).send(depois)).status).toBe(200)
+    expect((await pedir('put', CAMINHO, admin.token).send(depois)).status).toBe(200)
     // O mesmo pedido de novo: nada muda, nada vai para a auditoria.
-    expect((await pedir('put', caminho(setor.id), gestor.token).send(depois)).body).toEqual({ data: depois })
+    expect((await pedir('put', CAMINHO, admin.token).send(depois)).body).toEqual({ data: depois })
 
     const linha = {
-      usuarioId: gestor.usuarioId,
+      usuarioId: admin.usuarioId,
       acao: 'edicao_de_sugestoes_do_comentario',
-      entidade: 'setores',
-      entidadeId: String(setor.id),
-      setoresDaAcao: [setor.id],
-      setoresDoAutor: [setor.id],
+      entidade: 'configuracoes',
+      entidadeId: null,
+      setoresDaAcao: [],
+      setoresDoAutor: [],
     }
     expect(await auditoria()).toEqual([
-      { ...linha, dados: { setorId: setor.id, antes: VAZIAS, depois: SUGESTOES } },
-      { ...linha, dados: { setorId: setor.id, antes: SUGESTOES, depois } },
+      { ...linha, dados: { antes: VAZIAS, depois: SUGESTOES } },
+      { ...linha, dados: { antes: SUGESTOES, depois } },
     ])
   })
 
-  it('o Super Admin troca as de qualquer setor, mesmo inativo', async () => {
-    const { outroSetor, admin } = await cenario()
-    await prisma.setor.update({ where: { id: outroSetor.id }, data: { ativo: false } })
-
-    const resposta = await pedir('put', caminho(outroSetor.id), admin.token).send(SUGESTOES)
-
-    expect(resposta.status).toBe(200)
-    expect(await gravadasNoSetor(outroSetor.id)).toEqual(SUGESTOES)
-  })
-
   it('até 5 frases em cada lista, até 80 caracteres, sem vazia e sem repetir; as quatro listas são obrigatórias', async () => {
-    const { setor, gestor } = await cenario()
+    const { admin } = await cenario()
     const noLimite = { ...VAZIAS, SUGESTAO: ['1', '2', '3', '4', 'S'.repeat(80)] }
 
-    const cabe = await pedir('put', caminho(setor.id), gestor.token).send(noLimite)
+    const cabe = await pedir('put', CAMINHO, admin.token).send(noLimite)
     expect(cabe.status).toBe(200)
 
-    const resposta = await pedir('put', caminho(setor.id), gestor.token).send({
+    const resposta = await pedir('put', CAMINHO, admin.token).send({
       ELOGIO: ['1', '2', '3', '4', '5', '6'],
       RECLAMACAO: ['Demorou', '  '],
       SUGESTAO: ['S'.repeat(81)],
@@ -1255,29 +1337,24 @@ describe('GET e PUT /setores/:setorId/sugestoes-do-comentario', () => {
     ])
 
     // O pedido substitui as quatro listas: uma que falta não vira a lista vazia, é erro.
-    const faltando = await pedir('put', caminho(setor.id), gestor.token).send({ ELOGIO: ['Gostei'] })
+    const faltando = await pedir('put', CAMINHO, admin.token).send({ ELOGIO: ['Gostei'] })
     expect(faltando.status).toBe(400)
     expect(erroDe(faltando).detalhes.map(({ campo }) => campo)).toEqual(['RECLAMACAO', 'SUGESTAO', 'OUTRO'])
 
-    expect(await gravadasNoSetor(setor.id)).toEqual(noLimite)
+    expect(await gravadas()).toEqual(noLimite)
     expect(await prisma.auditoria.count()).toBe(1)
   })
 
-  it('o que está gravado no setor é lido sem confiar no formato', async () => {
-    const { setor, gestor } = await cenario()
-    await prisma.setor.update({
-      where: { id: setor.id },
+  it('o que está gravado nas configurações é lido sem confiar no formato', async () => {
+    const { gestor } = await cenario()
+    await prisma.configuracao.create({
       data: {
-        sugestoesDoComentario: {
-          ELOGIO: 'Gostei',
-          RECLAMACAO: ['Demorou', 3, null],
-          OUTRO: [],
-          extra: ['x'],
-        },
+        chave: 'sugestoes_do_comentario',
+        valor: { ELOGIO: 'Gostei', RECLAMACAO: ['Demorou', 3, null], OUTRO: [], extra: ['x'] },
       },
     })
 
-    const resposta = await pedir('get', caminho(setor.id), gestor.token)
+    const resposta = await pedir('get', CAMINHO, gestor.token)
 
     expect(resposta.body).toEqual({ data: { ...VAZIAS, RECLAMACAO: ['Demorou'] } })
   })

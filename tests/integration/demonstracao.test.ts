@@ -7,7 +7,7 @@ import path from 'node:path'
 import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ErroDoSeed, semearBase } from '../../prisma/seeds/base'
-import { SETORES_DE_DEMONSTRACAO } from '../../prisma/seeds/demonstracao/dados'
+import { SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO } from '../../prisma/seeds/demonstracao/dados'
 import { semearDemonstracao, type OpcoesDaDemonstracao } from '../../prisma/seeds/demonstracao/semear'
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
@@ -16,7 +16,10 @@ import {
   sugestoesDoComentarioGravadas,
   trocarSugestoesDoComentario,
 } from '../../src/modules/perguntas/perguntas.schemas'
-import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
+import {
+  CHAVE_DAS_SUGESTOES_DO_COMENTARIO,
+  CONFIGURACOES_PADRAO,
+} from '../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../src/shared/rules/calendario'
 import { classificarNota, type LimitesDeNota } from '../../src/shared/rules/classificar-nota'
 import { telefoneValido } from '../../src/shared/rules/telefone'
@@ -207,7 +210,7 @@ describe('dados de demonstração: o que é gravado', () => {
     }
   })
 
-  it('sugestões em algumas perguntas de 1 a 5 e no comentário do Pronto Atendimento, dentro das regras da API', async () => {
+  it('sugestões em algumas perguntas de 1 a 5 e no comentário de todos os setores, dentro das regras da API', async () => {
     const setores = await prisma.setor.findMany({ orderBy: { id: 'asc' }, include: { perguntas: true } })
     const perguntas = setores.flatMap(({ perguntas: doSetor }) => doSetor)
 
@@ -219,12 +222,11 @@ describe('dados de demonstração: o que é gravado', () => {
       expect(criacaoDaPergunta.body.safeParse(corpo).error?.issues, texto).toBeUndefined()
     }
 
-    const [pronto, ...outros] = setores
-    expect(sugestoesDoComentarioGravadas(pronto!.sugestoesDoComentario)).toEqual(
-      SETORES_DE_DEMONSTRACAO[0]!.sugestoesDoComentario,
-    )
-    expect(trocarSugestoesDoComentario.body.safeParse(pronto!.sugestoesDoComentario).success).toBe(true)
-    for (const { sugestoesDoComentario } of outros) expect(sugestoesDoComentario).toEqual({})
+    const { valor } = await prisma.configuracao.findUniqueOrThrow({
+      where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO },
+    })
+    expect(sugestoesDoComentarioGravadas(valor)).toEqual(SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO)
+    expect(trocarSugestoesDoComentario.body.safeParse(valor).success).toBe(true)
   })
 
   it('as cinco contas, uma por perfil, com a senha só em hash, e todas entram pelo login da API', async () => {
@@ -460,9 +462,10 @@ describe('dados de demonstração: rodar de novo', () => {
       perguntaIds: [nova.id],
       dataAtendimento: HOJE,
     })
-    await prisma.setor.update({
-      where: { id: pronto.id },
-      data: { nome: 'PA', ativo: false, sugestoesDoComentario: { ELOGIO: ['Mudei pelo painel'] } },
+    await prisma.setor.update({ where: { id: pronto.id }, data: { nome: 'PA', ativo: false } })
+    await prisma.configuracao.update({
+      where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO },
+      data: { valor: { ELOGIO: ['Mudei pelo painel'] } },
     })
     await prisma.usuario.update({
       where: { email: 'luana@fhdod.example' },
@@ -487,6 +490,9 @@ describe('dados de demonstração: rodar de novo', () => {
     ).toEqual(antes.telas.map((tela) => ({ ...tela, ultimoAcessoEm: null })))
     await expect(prisma.pergunta.count()).resolves.toBe(antes.perguntas)
     expect((await lerAvaliacoes()).map(conteudo)).toEqual(antes.avaliacoes)
+    await expect(
+      prisma.configuracao.findUnique({ where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO } }),
+    ).resolves.toMatchObject({ valor: SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO })
 
     const luana = await prisma.usuario.findUniqueOrThrow({
       where: { email: 'luana@fhdod.example' },
@@ -536,10 +542,13 @@ describe('dados de demonstração: rodar de novo', () => {
     const resposta = await criarResposta({ setorId: setor.id, perguntaIds: [pergunta.id] })
     const usuario = await criarUsuario({ perfil: 'GESTOR', setorIds: [setor.id] })
     const { tela } = await criarTelaTv({ criadoPorId: usuario.id, ativa: false })
+    // As sugestões do comentário são da demonstração (ela as grava); as outras configurações, não.
+    const configuracoes = () =>
+      prisma.configuracao.findMany({ where: { chave: { not: CHAVE_DAS_SUGESTOES_DO_COMENTARIO } } })
     const antes = {
       categorias: await prisma.categoria.findMany(),
       turnos: await prisma.turno.findMany(),
-      configuracoes: await prisma.configuracao.findMany(),
+      configuracoes: await configuracoes(),
     }
 
     await semearDemonstracao(prisma, { agora: AGORA })
@@ -557,7 +566,7 @@ describe('dados de demonstração: rodar de novo', () => {
     expect({
       categorias: await prisma.categoria.findMany(),
       turnos: await prisma.turno.findMany(),
-      configuracoes: await prisma.configuracao.findMany(),
+      configuracoes: await configuracoes(),
     }).toEqual(antes)
   })
 
