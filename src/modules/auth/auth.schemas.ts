@@ -109,3 +109,31 @@ const trocarSenhaBody = z
 export const trocarSenha = { body: trocarSenhaBody }
 
 export type DadosDaTrocaDeSenha = z.output<typeof trocarSenhaBody>
+
+// ---------- GET e POST /auth/demonstracao ----------
+
+const entrarNaDemonstracaoBody = z.object({
+  perfil: perfilSchema.meta({ description: 'O perfil da conta de demonstração em que a pessoa entra.' }),
+})
+
+export const entrarNaDemonstracao = { body: entrarNaDemonstracaoBody }
+
+export type DadosDaEntradaNaDemonstracao = z.output<typeof entrarNaDemonstracaoBody>
+
+export const contaDeDemonstracaoSchema = z
+  .object({
+    perfil: perfilSchema,
+    nome: z.string(),
+    email: z.string(),
+    setores: z.array(z.object({ id: z.number().int(), nome: z.string() })).meta({
+      description: 'Setores da conta, em ordem alfabética. Vazio quando ela enxerga todos.',
+    }),
+  })
+  .meta({
+    id: 'ContaDeDemonstracao',
+    description: 'Uma conta da entrada de demonstração: a de um perfil, em que se entra sem a senha.',
+  })
+
+export const contasDeDemonstracaoSchema = z.array(contaDeDemonstracaoSchema)
+
+export type ContaDeDemonstracao = z.output<typeof contaDeDemonstracaoSchema>

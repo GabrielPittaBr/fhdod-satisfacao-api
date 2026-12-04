@@ -2,6 +2,7 @@ import { autorDe } from '../../database/auditoria'
 import { traduzirErroDoPrisma } from '../../database/erros'
 import { AppError } from '../../shared/errors/app-error'
 import type { UsuarioAutenticado } from '../../shared/security/acesso'
+import { protegerContaDeDemonstracao } from '../../shared/security/demonstracao'
 import { gerarHashDaSenha } from '../../shared/security/password'
 import { gerarSenhaProvisoria } from '../../shared/security/senha-provisoria'
 import { usuariosRepository } from './usuarios.repository'
@@ -20,6 +21,16 @@ import {
 async function buscarExistente(id: number): Promise<Usuario> {
   const usuario = await usuariosRepository.buscar(id)
   if (!usuario) throw AppError.naoEncontrado(MENSAGEM_USUARIO_NAO_ENCONTRADO)
+  return usuario
+}
+
+/**
+ * A conta que vai mudar. Com a entrada de demonstração ligada, as contas dela não mudam (409), para o botão de
+ * cada perfil entrar sempre na mesma conta, com os mesmos setores.
+ */
+async function buscarParaMudar(id: number): Promise<Usuario> {
+  const usuario = await buscarExistente(id)
+  protegerContaDeDemonstracao(usuario.email)
   return usuario
 }
 
@@ -71,7 +82,7 @@ export const usuariosService = {
     dados: DadosDaEdicaoDoUsuario,
     ip: string | null,
   ): Promise<Usuario> {
-    const atual = await buscarExistente(id)
+    const atual = await buscarParaMudar(id)
     const novo = { nome: dados.nome ?? atual.nome, perfil: dados.perfil ?? atual.perfil }
     if (id === usuario.id && novo.perfil !== atual.perfil) {
       throw AppError.conflito(MENSAGEM_MUDAR_O_PROPRIO_PERFIL)
@@ -90,7 +101,7 @@ export const usuariosService = {
     setorIds: number[],
     ip: string | null,
   ): Promise<void> {
-    const atual = await buscarExistente(id)
+    const atual = await buscarParaMudar(id)
     const novos = [...new Set(setorIds)].sort((a, b) => a - b)
     if (!(await usuariosRepository.setoresExistem(novos))) {
       throw AppError.validacao([{ campo: 'setorIds', mensagem: MENSAGEM_SETOR_INEXISTENTE }])
@@ -109,7 +120,7 @@ export const usuariosService = {
     ativo: boolean,
     ip: string | null,
   ): Promise<void> {
-    const atual = await buscarExistente(id)
+    const atual = await buscarParaMudar(id)
     if (!ativo && id === usuario.id) throw AppError.conflito(MENSAGEM_DESATIVAR_A_PROPRIA_CONTA)
     if (atual.ativo === ativo) return
     await usuariosRepository.alterarStatus(atual, ativo, autorDe(usuario, ip))
@@ -117,7 +128,7 @@ export const usuariosService = {
 
   /** Gera outra senha provisória, obriga a troca e derruba as sessões. Devolve a senha, que só aparece aqui. */
   async redefinirSenha(usuario: UsuarioAutenticado, id: number, ip: string | null): Promise<string> {
-    const atual = await buscarExistente(id)
+    const atual = await buscarParaMudar(id)
     const senhaProvisoria = gerarSenhaProvisoria()
     await usuariosRepository.redefinirSenha(
       atual,

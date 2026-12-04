@@ -112,6 +112,38 @@ export const authRepository = {
     })
   },
 
+  /**
+   * As contas da entrada de demonstração que existem, pelos e-mails, com os setores. Quem decide quais aparecem
+   * (ativas e com o perfil certo) e a ordem dos setores é o service.
+   */
+  buscarContasDeDemonstracao(emails: readonly string[]) {
+    return prisma.usuario.findMany({
+      where: { email: { in: [...emails] } },
+      select: {
+        email: true,
+        nome: true,
+        perfil: true,
+        ativo: true,
+        trocarSenha: true,
+        setores: { select: { setor: { select: { id: true, nome: true } } } },
+      },
+    })
+  },
+
+  /** O e-mail da pessoa, para o logout saber se ela é uma conta de demonstração. */
+  async buscarEmail(usuarioId: number): Promise<string | undefined> {
+    const usuario = await prisma.usuario.findUnique({ where: { id: usuarioId }, select: { email: true } })
+    return usuario?.email
+  },
+
+  /** Revoga uma sessão só, a do refresh deste hash, se ainda estiver aberta. */
+  async revogarSessao(tokenHash: string): Promise<void> {
+    await prisma.refreshToken.updateMany({
+      where: { tokenHash, revogadoEm: null },
+      data: { revogadoEm: new Date() },
+    })
+  },
+
   /** Revoga todas as sessões ainda abertas da pessoa. */
   async revogarSessoes(usuarioId: number): Promise<void> {
     await prisma.refreshToken.updateMany({

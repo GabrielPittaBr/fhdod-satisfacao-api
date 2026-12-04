@@ -3,7 +3,13 @@ import { tokenDoCabecalho, usuarioLogado } from '../../middlewares/authenticate'
 import { validados } from '../../middlewares/validate'
 import { ipDaRequisicao } from '../../shared/http/ip'
 import { responder, responderSemConteudo } from '../../shared/http/respond'
-import { CAMINHO_DO_COOKIE, COOKIE_DO_REFRESH, login, trocarSenha } from './auth.schemas'
+import {
+  CAMINHO_DO_COOKIE,
+  COOKIE_DO_REFRESH,
+  entrarNaDemonstracao,
+  login,
+  trocarSenha,
+} from './auth.schemas'
 import { authService, type RefreshEmitido } from './auth.service'
 
 /**
@@ -38,6 +44,20 @@ export const authController = {
   async entrar(req: Request, res: Response) {
     const { body } = validados(req, login)
     const { tokenAcesso, refresh } = await authService.entrar(body, ipDaRequisicao(req))
+    gravarCookieDoRefresh(res, refresh)
+    semCache(res)
+    responder(res, { tokenAcesso })
+  },
+
+  async contasDeDemonstracao(_req: Request, res: Response) {
+    const contas = await authService.contasDeDemonstracao()
+    semCache(res)
+    responder(res, contas)
+  },
+
+  async entrarNaDemonstracao(req: Request, res: Response) {
+    const { body } = validados(req, entrarNaDemonstracao)
+    const { tokenAcesso, refresh } = await authService.entrarNaDemonstracao(body.perfil, ipDaRequisicao(req))
     gravarCookieDoRefresh(res, refresh)
     semCache(res)
     responder(res, { tokenAcesso })

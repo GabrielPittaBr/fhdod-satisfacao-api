@@ -72,6 +72,20 @@ export function criarLimiteDeLogin(): RequestHandler {
   })
 }
 
+/**
+ * Entrada de demonstração: até 100 entradas a cada 15 minutos por IP; a seguinte recebe 429. Cada entrada grava
+ * uma sessão e uma linha na auditoria, e o limite segura um robô sem barrar uma turma que testa o sistema junta,
+ * atrás do mesmo IP da escola.
+ */
+export function criarLimiteDaDemonstracao(): RequestHandler {
+  return limitarTentativas({
+    janelaMs: QUINZE_MINUTOS_MS,
+    maximo: 100,
+    chave: (req) => ipKeyGenerator(req.ip ?? ''),
+    mensagem: 'Muitas entradas de demonstração desta rede. Espere alguns minutos e tente de novo.',
+  })
+}
+
 /** O IP como o Express o lê, sem o prefixo `::ffff:` do IPv4 escrito como IPv6. */
 function ipSemPrefixo(req: Request): string {
   return (req.ip ?? '').replace(/^::ffff:/, '')
