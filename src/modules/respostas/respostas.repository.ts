@@ -105,6 +105,23 @@ const PARTES_DO_DETALHE = {
   comentario: { select: { tipo: true, texto: true } },
   // Só os 4 últimos dígitos: o telefone cifrado não sai daqui.
   contato: { select: { id: true, telefoneFinal: true, status: true } },
+  // Quem estava no plantão: os vínculos com a escala, com o nome e a função de cada profissional.
+  vinculos: {
+    select: {
+      status: true,
+      plantao: {
+        select: {
+          inicio: true,
+          fim: true,
+          funcao: true,
+          diaDaSemana: true,
+          data: true,
+          profissional: { select: { nome: true } },
+        },
+      },
+    },
+    orderBy: { id: 'asc' },
+  },
 } satisfies Prisma.RespostaSelect
 
 export type PartesDoDetalhe = Prisma.RespostaGetPayload<{ select: typeof PARTES_DO_DETALHE }>
@@ -148,7 +165,7 @@ export const respostasRepository = {
     return resposta
   },
 
-  /** Os itens, o comentário e o pedido de retorno (sem o telefone cifrado) de uma resposta. */
+  /** Os itens, o comentário, o pedido de retorno (sem o telefone cifrado) e os vínculos de uma resposta. */
   partesDoDetalhe(id: number): Promise<PartesDoDetalhe | null> {
     return prisma.resposta.findUnique({ where: { id }, select: PARTES_DO_DETALHE })
   },

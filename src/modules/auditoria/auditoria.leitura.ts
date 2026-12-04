@@ -106,7 +106,9 @@ const DA_TELA = [campo('nome')]
 type Leitura =
   /**
    * Nada mudou num registro: o login, as senhas, a revelação do telefone. A exclusão de uma tela de TV também:
-   * o que a tela era fica em `dados`, e o nome dela, no alvo.
+   * o que a tela era fica em `dados`, e o nome dela, no alvo. Nas escalas, a importação e a confirmação guardam
+   * em `dados` o arquivo, o tipo, a data de início e as contagens, e os setores ficam nos setores da ação; as
+   * mudanças nos turnos e nos setores que a confirmação aplica têm as linhas delas.
    */
   | { tipo: 'nada' }
   /** `dados` traz o que foi criado, campo a campo; o que ficou vazio (`null` ou a lista vazia) não entra. */
@@ -154,6 +156,8 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   criacao_de_tela_de_tv: { tipo: 'criacao', campos: DA_TELA },
   alteracao_de_status_de_tela_de_tv: { tipo: 'situacao', campo: 'ativa' },
   exclusao_de_tela_de_tv: NADA,
+  importacao_de_escala: NADA,
+  confirmacao_de_escala: NADA,
 }
 
 function leituraDa(acao: string): Leitura {

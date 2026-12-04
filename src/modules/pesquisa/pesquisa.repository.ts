@@ -1,5 +1,6 @@
 import { lerConfiguracoes } from '../../database/configuracoes'
 import { prisma } from '../../database/prisma'
+import { refazerVinculos } from '../../database/vinculos'
 import type { Prisma } from '../../generated/prisma/client'
 
 /** O que a pesquisa usa de cada pergunta ativa: o que o paciente vê e a categoria que o item copia. */
@@ -150,27 +151,35 @@ export const pesquisaRepository = {
     })
   },
 
-  /** Grava a avaliação e os itens juntos. Lança o `P2002` do Prisma se a chave já foi usada. */
-  async criar({ itens, ...resposta }: NovaResposta): Promise<RespostaGravada> {
-    return prisma.resposta.create({
-      data: { ...resposta, itens: { create: itens } },
-      select: CAMPOS_DA_GRAVADA,
-    })
+  /**
+   * Grava a avaliação, os itens e o vínculo com a equipe do plantão, se houver escala para o dia (ver
+   * `refazerVinculos`). Lança o `P2002` do Prisma se a chave já foi usada.
+   */
+  async criar(resposta: NovaResposta): Promise<RespostaGravada> {
+    const [gravada] = await pesquisaRepository.criarVarias([resposta])
+    if (!gravada) throw new Error('A avaliação gravada não voltou da transação')
+    return gravada
   },
 
   /**
-   * Pesquisa geral: grava as avaliações de todos os setores, com os itens, numa transação só, e as devolve na
-   * mesma ordem. Se uma chave já foi usada, o `P2002` desfaz todas: ou o envio entra inteiro, ou nada entra.
+   * Pesquisa geral: grava as avaliações de todos os setores, com os itens e os vínculos, numa transação só, e as
+   * devolve na mesma ordem. Se uma chave já foi usada, o `P2002` desfaz todas: ou o envio entra inteiro, ou nada
+   * entra.
    */
   criarVarias(respostas: NovaResposta[]): Promise<RespostaGravada[]> {
-    return prisma.$transaction(
-      respostas.map(({ itens, ...resposta }) =>
-        prisma.resposta.create({
-          data: { ...resposta, itens: { create: itens } },
-          select: CAMPOS_DA_GRAVADA,
-        }),
-      ),
-    )
+    return prisma.$transaction(async (tx) => {
+      const gravadas: RespostaGravada[] = []
+      for (const { itens, ...resposta } of respostas) {
+        gravadas.push(
+          await tx.resposta.create({
+            data: { ...resposta, itens: { create: itens } },
+            select: CAMPOS_DA_GRAVADA,
+          }),
+        )
+      }
+      await refazerVinculos(tx, { respostaIds: gravadas.map(({ id }) => id) })
+      return gravadas
+    })
   },
 
   /**

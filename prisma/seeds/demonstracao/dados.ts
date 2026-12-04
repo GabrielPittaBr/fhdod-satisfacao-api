@@ -348,3 +348,113 @@ export const ELOGIOS_A_PROFISSIONAIS: readonly string[] = [
   'A enfermeira de cabelo curto que me acalmou.',
   'O médico que me atendeu no segundo dia.',
 ]
+
+// ---------- Escala ----------
+
+/** Um profissional da escala de demonstração: nome e registro inventados, como o exemplo de docs/escalas.md. */
+export interface ProfissionalDeDemonstracao {
+  nome: string
+  funcao: string
+  registro: string
+}
+
+export const PROFISSIONAIS_DE_DEMONSTRACAO = {
+  carla: { nome: 'Carla Menezes', funcao: 'Enfermeira', registro: 'COREN-RS 000101' },
+  tiago: { nome: 'Tiago Lemos', funcao: 'Técnico de enfermagem', registro: 'COREN-RS 000102' },
+  paula: { nome: 'Paula Rezende', funcao: 'Enfermeira', registro: 'COREN-RS 000103' },
+  sergio: { nome: 'Sérgio Damasceno', funcao: 'Enfermeiro', registro: 'COREN-RS 000104' },
+  rodrigo: { nome: 'Rodrigo Pires', funcao: 'Médico plantonista', registro: 'CRM-RS 000201' },
+  fernanda: { nome: 'Fernanda Kuhn', funcao: 'Médica plantonista', registro: 'CRM-RS 000202' },
+  bianca: { nome: 'Bianca Torres', funcao: 'Médica plantonista', registro: 'CRM-RS 000203' },
+} as const satisfies Record<string, ProfissionalDeDemonstracao>
+
+export type QuemDaEscala = keyof typeof PROFISSIONAIS_DE_DEMONSTRACAO
+
+/** Uma linha da escala semanal, já com os turnos que ela cobre: o plantão de 12 horas cobre a Manhã e a Tarde. */
+export interface PlantaoDeDemonstracao {
+  /** De 1 (segunda) a 7 (domingo). */
+  dias: readonly number[]
+  setor: 'internacao' | 'pronto-atendimento'
+  turnos: readonly ('Manhã' | 'Tarde' | 'Noite')[]
+  inicio: string
+  fim: string
+  quem: QuemDaEscala
+}
+
+const SEGUNDA_A_SEXTA = [1, 2, 3, 4, 5]
+const TODOS_OS_DIAS = [1, 2, 3, 4, 5, 6, 7]
+
+/** O nome do arquivo da escala de demonstração: rodar de novo apaga só a escala com este nome. */
+export const ARQUIVO_DA_ESCALA_DE_DEMONSTRACAO = 'escala-de-demonstracao.xlsx'
+
+/**
+ * A escala semanal da demonstração, a do exemplo de docs/escalas.md (seção 10) estendida à semana inteira, na
+ * Internação e no Pronto Atendimento. O Pronto Atendimento não tem ninguém de dia no sábado e no domingo, para o
+ * detalhe da resposta mostrar também o turno vazio.
+ */
+export const ESCALA_DE_DEMONSTRACAO: readonly PlantaoDeDemonstracao[] = [
+  {
+    dias: SEGUNDA_A_SEXTA,
+    setor: 'internacao',
+    turnos: ['Manhã'],
+    inicio: '07:00',
+    fim: '13:00',
+    quem: 'carla',
+  },
+  {
+    dias: TODOS_OS_DIAS,
+    setor: 'internacao',
+    turnos: ['Manhã'],
+    inicio: '07:00',
+    fim: '13:00',
+    quem: 'tiago',
+  },
+  {
+    dias: TODOS_OS_DIAS,
+    setor: 'internacao',
+    turnos: ['Tarde'],
+    inicio: '13:00',
+    fim: '19:00',
+    quem: 'paula',
+  },
+  {
+    dias: TODOS_OS_DIAS,
+    setor: 'internacao',
+    turnos: ['Noite'],
+    inicio: '19:00',
+    fim: '07:00',
+    quem: 'sergio',
+  },
+  {
+    dias: [1, 3, 5],
+    setor: 'pronto-atendimento',
+    turnos: ['Manhã', 'Tarde'],
+    inicio: '07:00',
+    fim: '19:00',
+    quem: 'rodrigo',
+  },
+  {
+    dias: [2, 4],
+    setor: 'pronto-atendimento',
+    turnos: ['Manhã', 'Tarde'],
+    inicio: '07:00',
+    fim: '19:00',
+    quem: 'bianca',
+  },
+  {
+    dias: [1, 3, 5, 7],
+    setor: 'pronto-atendimento',
+    turnos: ['Noite'],
+    inicio: '19:00',
+    fim: '07:00',
+    quem: 'fernanda',
+  },
+  {
+    dias: [2, 4, 6],
+    setor: 'pronto-atendimento',
+    turnos: ['Noite'],
+    inicio: '19:00',
+    fim: '07:00',
+    quem: 'rodrigo',
+  },
+]

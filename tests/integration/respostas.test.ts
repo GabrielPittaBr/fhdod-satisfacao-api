@@ -521,6 +521,8 @@ describe('GET /respostas/:id', () => {
         ],
         comentario: { tipo: 'RECLAMACAO', texto: 'Esperei mais de duas horas.' },
         contato: { id: contato.id, telefoneMascarado: '•••• 0042', status: 'NOVO' },
+        // Sem escala importada, a avaliação não tem a equipe do plantão.
+        equipe: null,
       },
     })
     expect(detalhe.text).not.toContain(DIGITOS)
@@ -535,7 +537,14 @@ describe('GET /respostas/:id', () => {
     const { body } = await pedirDetalhe(resposta.id, token).expect(200)
 
     expect(body).toMatchObject({
-      data: { temComentario: false, temMotivo: false, pediuRetorno: false, comentario: null, contato: null },
+      data: {
+        temComentario: false,
+        temMotivo: false,
+        pediuRetorno: false,
+        comentario: null,
+        contato: null,
+        equipe: null,
+      },
     })
   })
 
