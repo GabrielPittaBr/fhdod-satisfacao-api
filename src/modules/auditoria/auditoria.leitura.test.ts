@@ -111,7 +111,28 @@ describe('montarAcao', () => {
     })
   })
 
-  it('as sugestões do comentário são sobre o setor, só com as listas que mudaram', () => {
+  it('as sugestões do comentário valem para todos os setores: sem alvo e sem setor, só com as listas que mudaram', () => {
+    const vazias = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
+    const acao = montarAcao(
+      linha({
+        acao: 'edicao_de_sugestoes_do_comentario',
+        entidade: 'configuracoes',
+        entidadeId: null,
+        setoresDaAcao: [],
+        dados: { antes: vazias, depois: { ...vazias, RECLAMACAO: ['Esperei muito tempo'] } },
+      }),
+      NOMES,
+      { comIp: false },
+    )
+
+    expect(acao).toMatchObject({
+      alvo: null,
+      setores: [],
+      mudancas: [{ campo: 'sugestoesDeReclamacao', antes: [], depois: ['Esperei muito tempo'] }],
+    })
+  })
+
+  it('as sugestões do comentário gravadas antes, por setor, continuam sobre o setor', () => {
     const vazias = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
     const acao = montarAcao(
       linha({

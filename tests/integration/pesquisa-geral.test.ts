@@ -9,7 +9,7 @@ import { decifrar } from '../../src/shared/security/crypto'
 import { hashDoToken } from '../../src/shared/security/tokens'
 import { criarCategoria } from '../factories/categorias'
 import { criarPergunta } from '../factories/perguntas'
-import { criarSetor } from '../factories/setores'
+import { criarSetor, gravarSugestoesDoComentario } from '../factories/setores'
 import { criarTurno } from '../factories/turnos'
 import { limparBanco } from '../helpers/banco'
 
@@ -22,8 +22,6 @@ const LIMITE = 'Muitas avaliações enviadas desta rede. Espere alguns minutos e
 const IP_DO_PACIENTE = '198.51.100.7'
 /** Um telefone inventado, com a máscara do front. */
 const TELEFONE = '(51) 99876-5432'
-/** O setor que nunca escolheu as sugestões do comentário. */
-const SEM_SUGESTOES_DO_COMENTARIO = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
 
 beforeEach(async () => {
   await limparBanco()
@@ -102,22 +100,19 @@ async function cenario() {
 }
 
 describe('GET /publico/pesquisa', () => {
-  it('sem login: os setores ativos em ordem alfabética, cada um com as perguntas ativas na ordem, e os textos', async () => {
+  it('sem login: os setores ativos em ordem alfabética, cada um com as perguntas ativas e as gerais na ordem, e os textos', async () => {
     const categoria = await criarCategoria()
     // A ordem é a do português: "Ética" fica entre "Enfermaria" e "Farmácia".
     const farmacia = await criarSetor({ nome: 'Farmácia', slug: 'farmacia' })
-    const sugestoesDaEtica = {
+    // As sugestões do comentário e as perguntas gerais valem para todos os setores.
+    const sugestoesDoComentario = {
       ELOGIO: ['A equipe foi muito atenciosa'],
       RECLAMACAO: ['Faltou informação'],
       SUGESTAO: [],
       OUTRO: [],
     }
-    const etica = await criarSetor({
-      nome: 'Ética',
-      slug: 'etica',
-      descricao: 'Comissão de ética',
-      sugestoesDoComentario: sugestoesDaEtica,
-    })
+    await gravarSugestoesDoComentario(sugestoesDoComentario)
+    const etica = await criarSetor({ nome: 'Ética', slug: 'etica', descricao: 'Comissão de ética' })
     const enfermaria = await criarSetor({ nome: 'Enfermaria', slug: 'enfermaria', descricao: 'Quartos' })
     const desativado = await criarSetor({ nome: 'Almoxarifado', slug: 'almoxarifado', ativo: false })
     const segunda = await criarPergunta({
@@ -140,6 +135,9 @@ describe('GET /publico/pesquisa', () => {
       opcoes: ['Sim', 'Não'],
     })
     await criarPergunta({ setorId: desativado.id, categoriaId: categoria.id })
+    const geral = await criarPergunta({ setorId: null, categoriaId: categoria.id, tipo: 'SIM_NAO', ordem: 0 })
+    await criarPergunta({ setorId: null, categoriaId: categoria.id, ativa: false })
+    const daGeral = { id: geral.id, texto: geral.texto, tipo: 'SIM_NAO', opcoes: null, motivo: null }
     const turno = await criarTurno({ nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' })
     await prisma.configuracao.create({ data: { chave: 'nps_texto', valor: 'De 0 a 10, você indicaria?' } })
 
@@ -166,8 +164,9 @@ describe('GET /publico/pesquisa', () => {
                   sugestoes: ['Demorou para trazer o remédio'],
                 },
               },
+              daGeral,
             ],
-            sugestoesDoComentario: SEM_SUGESTOES_DO_COMENTARIO,
+            sugestoesDoComentario,
           },
           {
             nome: 'Ética',
@@ -181,15 +180,16 @@ describe('GET /publico/pesquisa', () => {
                 opcoes: ['Sim', 'Não'],
                 motivo: null,
               },
+              daGeral,
             ],
-            sugestoesDoComentario: sugestoesDaEtica,
+            sugestoesDoComentario,
           },
           {
             nome: 'Farmácia',
             slug: farmacia.slug,
             descricao: null,
-            perguntas: [],
-            sugestoesDoComentario: SEM_SUGESTOES_DO_COMENTARIO,
+            perguntas: [daGeral],
+            sugestoesDoComentario,
           },
         ],
         turnos: [{ id: turno.id, nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' }],

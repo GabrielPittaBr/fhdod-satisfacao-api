@@ -2,6 +2,7 @@ import { lerConfiguracoes } from '../../database/configuracoes'
 import { prisma } from '../../database/prisma'
 import { refazerVinculos } from '../../database/vinculos'
 import type { Prisma } from '../../generated/prisma/client'
+import { CHAVE_DAS_SUGESTOES_DO_COMENTARIO } from '../../shared/constants/configuracoes'
 import type { Classificacao } from '../../shared/rules/classificar-nota'
 
 /** O que a pesquisa usa de cada pergunta ativa: o que o paciente vê e a categoria que o item copia. */
@@ -45,11 +46,22 @@ const CAMPOS_DA_AVALIACAO_DO_TOKEN = {
 
 export type AvaliacaoDoToken = Prisma.RespostaGetPayload<{ select: typeof CAMPOS_DA_AVALIACAO_DO_TOKEN }>
 
-/** A ordem das perguntas na pesquisa; no empate, a mais antiga primeiro. */
+/**
+ * A ordem das perguntas na pesquisa: as do setor e depois as gerais (sem setor), cada grupo na ordem dele; no
+ * empate, a mais antiga primeiro.
+ */
 const ORDEM_DAS_PERGUNTAS = [
+  { setorId: { sort: 'asc', nulls: 'last' } },
   { ordem: 'asc' },
   { id: 'asc' },
 ] as const satisfies Prisma.PerguntaOrderByWithRelationInput[]
+
+/** As perguntas ativas destes setores e as gerais, que entram na pesquisa de todos. */
+const ativasDosSetores = (setorIds: number[]) =>
+  ({
+    OR: [{ setorId: { in: setorIds } }, { setorId: null }],
+    ativa: true,
+  }) satisfies Prisma.PerguntaWhereInput
 
 /** O token novo de uma avaliação já gravada, no reenvio. */
 export interface TrocaDeToken {
@@ -159,13 +171,43 @@ async function completarNa(
   return reclassificar(tx, id, classificar)
 }
 
+/**
+ * As perguntas ativas de cada setor, na ordem da pesquisa, numa consulta só. As gerais vêm por último, então
+ * entram no fim da lista de todos os setores.
+ */
+async function perguntasAtivasDosSetores(setorIds: number[]): Promise<Map<number, PerguntaDaPesquisa[]>> {
+  const perguntas = await prisma.pergunta.findMany({
+    where: ativasDosSetores(setorIds),
+    select: { ...CAMPOS_DA_PERGUNTA, setorId: true },
+    orderBy: [...ORDEM_DAS_PERGUNTAS],
+  })
+  const porSetor = new Map<number, PerguntaDaPesquisa[]>(setorIds.map((id) => [id, []]))
+  for (const { setorId, ...pergunta } of perguntas) {
+    if (setorId === null) for (const lista of porSetor.values()) lista.push(pergunta)
+    else porSetor.get(setorId)?.push(pergunta)
+  }
+  return porSetor
+}
+
 export const pesquisaRepository = {
-  /** O setor do endereço, com as sugestões do comentário gravadas, que a abertura da pesquisa entrega. */
+  /** O setor do endereço. */
   buscarSetor(slug: string) {
     return prisma.setor.findUnique({
       where: { slug },
-      select: { id: true, nome: true, slug: true, ativo: true, sugestoesDoComentario: true },
+      select: { id: true, nome: true, slug: true, ativo: true },
     })
+  },
+
+  /**
+   * As sugestões do comentário como estão gravadas nas configurações, as mesmas em todos os setores; `undefined`
+   * sem a linha. Quem confere o formato é o `sugestoesDoComentarioGravadas`.
+   */
+  async sugestoesDoComentario(): Promise<unknown> {
+    const linha = await prisma.configuracao.findUnique({
+      where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO },
+      select: { valor: true },
+    })
+    return linha?.valor
   },
 
   /**
@@ -175,31 +217,23 @@ export const pesquisaRepository = {
    */
   lerConfiguracoes,
 
-  /** As perguntas ativas do setor, na ordem; no empate, a mais antiga primeiro. */
+  /** As perguntas ativas do setor e as gerais, na ordem da pesquisa. */
   perguntasAtivas(setorId: number): Promise<PerguntaDaPesquisa[]> {
     return prisma.pergunta.findMany({
-      where: { setorId, ativa: true },
+      where: ativasDosSetores([setorId]),
       select: CAMPOS_DA_PERGUNTA,
       orderBy: [...ORDEM_DAS_PERGUNTAS],
     })
   },
 
-  /**
-   * Pesquisa geral: os setores ativos, sem ordem, cada um com as sugestões do comentário gravadas e as perguntas
-   * ativas na ordem da pesquisa.
-   */
-  setoresAtivosComPerguntas() {
-    return prisma.setor.findMany({
+  /** Pesquisa geral: os setores ativos, sem ordem, cada um com as perguntas ativas e as gerais, na ordem. */
+  async setoresAtivosComPerguntas() {
+    const setores = await prisma.setor.findMany({
       where: { ativo: true },
-      select: {
-        id: true,
-        nome: true,
-        slug: true,
-        descricao: true,
-        sugestoesDoComentario: true,
-        perguntas: { where: { ativa: true }, select: CAMPOS_DA_PERGUNTA, orderBy: [...ORDEM_DAS_PERGUNTAS] },
-      },
+      select: { id: true, nome: true, slug: true, descricao: true },
     })
+    const perguntas = await perguntasAtivasDosSetores(setores.map(({ id }) => id))
+    return setores.map((setor) => ({ ...setor, perguntas: perguntas.get(setor.id) ?? [] }))
   },
 
   /** Os setores destes endereços, ativos ou não; o que não existe simplesmente não vem. */
@@ -210,17 +244,8 @@ export const pesquisaRepository = {
     })
   },
 
-  /** As perguntas ativas de cada setor, na ordem da pesquisa, numa consulta só. */
-  async perguntasAtivasDosSetores(setorIds: number[]): Promise<Map<number, PerguntaDaPesquisa[]>> {
-    const perguntas = await prisma.pergunta.findMany({
-      where: { setorId: { in: setorIds }, ativa: true },
-      select: { ...CAMPOS_DA_PERGUNTA, setorId: true },
-      orderBy: [...ORDEM_DAS_PERGUNTAS],
-    })
-    const porSetor = new Map<number, PerguntaDaPesquisa[]>(setorIds.map((id) => [id, []]))
-    for (const { setorId, ...pergunta } of perguntas) porSetor.get(setorId)?.push(pergunta)
-    return porSetor
-  },
+  /** As perguntas ativas de cada setor, com as gerais no fim, na ordem da pesquisa, numa consulta só. */
+  perguntasAtivasDosSetores,
 
   /** Todos os turnos, na ordem definida, sem a posição. */
   turnos() {

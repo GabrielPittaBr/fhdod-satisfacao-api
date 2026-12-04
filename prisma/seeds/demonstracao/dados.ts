@@ -31,8 +31,6 @@ export interface SetorDeDemonstracao {
   ativo: boolean
   /** Na ordem da jornada do paciente: é a ordem em que a pesquisa as mostra. */
   perguntas: PerguntaDeDemonstracao[]
-  /** As frases prontas do comentário no fim da pesquisa, por tipo (ticket 28). Padrão: nenhuma. */
-  sugestoesDoComentario?: Record<TipoComentario, string[]>
 }
 
 const escala = (categoria: NomeDaCategoria, texto: string): PerguntaDeDemonstracao => ({
@@ -49,9 +47,9 @@ const simOuNao = (categoria: NomeDaCategoria, texto: string): PerguntaDeDemonstr
 /**
  * Os seis setores do mock. A Maternidade está desativada ("em reforma"), com as perguntas, para o painel mostrar
  * um setor inativo. A Internação tem nove perguntas ativas, uma a mais que o limite do aviso de pesquisa longa
- * (8), e uma desativada. As sugestões de resposta (ticket 28) ficam em algumas perguntas de 1 a 5 do Pronto
- * Atendimento e da Internação e no comentário do Pronto Atendimento; as frases são curtas, na voz do paciente e
- * sem marcar gênero, como as do catálogo do front.
+ * (8), e uma desativada. As sugestões do motivo (ticket 28) ficam em algumas perguntas de 1 a 5 do Pronto
+ * Atendimento e da Internação; as frases são curtas, na voz do paciente e sem marcar gênero, como as do catálogo
+ * do front.
  */
 export const SETORES_DE_DEMONSTRACAO: readonly SetorDeDemonstracao[] = [
   {
@@ -80,16 +78,6 @@ export const SETORES_DE_DEMONSTRACAO: readonly SetorDeDemonstracao[] = [
       escala('Médico', 'Como foi a consulta com o médico?'),
       simOuNao('Médico', 'O médico explicou o seu caso de um jeito fácil de entender?'),
     ],
-    sugestoesDoComentario: {
-      ELOGIO: ['A equipe foi muito atenciosa', 'O atendimento foi rápido', 'Explicaram tudo com paciência'],
-      RECLAMACAO: [
-        'Esperei muito tempo',
-        'Faltou informação sobre o atendimento',
-        'A sala de espera estava cheia',
-      ],
-      SUGESTAO: ['Avisar quanto tempo falta para ser chamado', 'Mais cadeiras na sala de espera'],
-      OUTRO: [],
-    },
   },
   {
     nome: 'Internação',
@@ -458,3 +446,18 @@ export const ESCALA_DE_DEMONSTRACAO: readonly PlantaoDeDemonstracao[] = [
     quem: 'rodrigo',
   },
 ]
+
+/**
+ * As frases prontas do comentário no fim da pesquisa, por tipo (ticket 28), as mesmas em todos os setores. Ficam
+ * nas configurações, como o painel as grava.
+ */
+export const SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO: Readonly<Record<TipoComentario, string[]>> = {
+  ELOGIO: ['A equipe foi muito atenciosa', 'O atendimento foi rápido', 'Explicaram tudo com paciência'],
+  RECLAMACAO: [
+    'Esperei muito tempo',
+    'Faltou informação sobre o atendimento',
+    'A sala de espera estava cheia',
+  ],
+  SUGESTAO: ['Avisar quanto tempo falta para ser chamado', 'Mais cadeiras na sala de espera'],
+  OUTRO: [],
+}

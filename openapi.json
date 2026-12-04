@@ -1542,7 +1542,11 @@
             "type": "integer"
           },
           "setorId": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "O setor da pergunta; `null` na pergunta geral, que entra na pesquisa de todos os setores, depois das perguntas de cada um."
           },
           "categoriaId": {
             "type": "integer"
@@ -1576,7 +1580,7 @@
           },
           "ordem": {
             "type": "integer",
-            "description": "Posição na pesquisa do setor: o paciente vê as ativas nesta ordem. A nova entra no fim."
+            "description": "Posição entre as perguntas do setor, ou entre as gerais: o paciente vê as ativas nesta ordem. A nova entra no fim."
           },
           "ativa": {
             "type": "boolean",
@@ -1598,7 +1602,7 @@
           "ativa",
           "temRespostas"
         ],
-        "description": "Pergunta da pesquisa de um setor."
+        "description": "Pergunta da pesquisa de um setor, ou geral, de todos os setores."
       },
       "PerguntaPublica": {
         "type": "object",
@@ -2962,7 +2966,7 @@
           "SUGESTAO",
           "OUTRO"
         ],
-        "description": "As frases prontas do comentário no fim da pesquisa, uma lista para cada tipo de comentário (elogio, reclamação, sugestão e outro), escolhidas para o setor. A frase escolhida vai para a caixa de texto, onde a pessoa pode mudá-la: o comentário continua texto livre. Nas pesquisas públicas, vêm no setor; o campo é opcional lá só para não quebrar quem já usava a pesquisa, e a API sempre o manda."
+        "description": "As frases prontas do comentário no fim da pesquisa, uma lista para cada tipo de comentário (elogio, reclamação, sugestão e outro). São as mesmas em todos os setores, como a nota de 0 a 10. A frase escolhida vai para a caixa de texto, onde a pessoa pode mudá-la: o comentário continua texto livre. Nas pesquisas públicas, vêm no setor; o campo é opcional lá só para não quebrar quem já usava a pesquisa, e a API sempre o manda."
       },
       "TelaTv": {
         "type": "object",
@@ -3991,7 +3995,7 @@
           "Pesquisa pública"
         ],
         "summary": "Abre a pesquisa do setor",
-        "description": "Sem login. O nome do setor, as perguntas ativas na ordem, os turnos e os textos e tempos que a tela usa, lidos das configurações. As sugestões de resposta vêm prontas: as do motivo, em cada pergunta de 1 a 5 (`motivo.sugestoes`), e as do comentário, por tipo, no setor (`setor.sugestoesDoComentario`).",
+        "description": "Sem login. O nome do setor, as perguntas ativas na ordem (as do setor e depois as gerais, que valem para todos os setores), os turnos e os textos e tempos que a tela usa, lidos das configurações. As sugestões de resposta vêm prontas: as do motivo, em cada pergunta de 1 a 5 (`motivo.sugestoes`), e as do comentário, por tipo, no setor (`setor.sugestoesDoComentario`), as mesmas em todos os setores.",
         "parameters": [
           {
             "schema": {
@@ -4172,7 +4176,7 @@
           "Pesquisa pública"
         ],
         "summary": "Abre a pesquisa geral",
-        "description": "Sem login. A pesquisa do link geral (`/avaliar`), em que a pessoa escolhe um ou mais setores e responde só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ativas na ordem, os turnos e os textos que a tela usa. Cada setor traz as sugestões do comentário, e cada pergunta de 1 a 5, as do motivo. Sem setores ativos, a lista vem vazia.",
+        "description": "Sem login. A pesquisa do link geral (`/avaliar`), em que a pessoa escolhe um ou mais setores e responde só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ativas na ordem (as do setor e depois as gerais, que se repetem em todos), os turnos e os textos que a tela usa. Cada setor traz as sugestões do comentário, as mesmas em todos, e cada pergunta de 1 a 5, as do motivo. Sem setores ativos, a lista vem vazia.",
         "responses": {
           "200": {
             "description": "A pesquisa geral.",
@@ -6740,7 +6744,7 @@
           "Perguntas"
         ],
         "summary": "Perguntas do setor, na ordem",
-        "description": "Ativas e inativas, na ordem da pesquisa e sem paginação. O Gestor só lê as dos seus setores; o Super Admin, as de qualquer um.",
+        "description": "Ativas e inativas, na ordem da pesquisa e sem paginação. O Gestor só lê as dos seus setores; o Super Admin, as de qualquer um. As perguntas gerais, que a pesquisa mostra depois destas, vêm em `GET /perguntas-gerais`.",
         "security": [
           {
             "tokenAcesso": []
@@ -7300,13 +7304,427 @@
         }
       }
     },
+    "/api/v1/perguntas-gerais": {
+      "get": {
+        "tags": [
+          "Perguntas"
+        ],
+        "summary": "Perguntas gerais, de todos os setores, na ordem",
+        "description": "Ativas e inativas, na ordem e sem paginação. A pesquisa de cada setor mostra as ativas depois das perguntas do setor. O Gestor também lê, para saber o que a pesquisa dos seus setores pergunta.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As perguntas gerais, na ordem.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": [
+                    {
+                      "id": 20,
+                      "setorId": null,
+                      "categoriaId": 9,
+                      "texto": "O hospital estava limpo?",
+                      "tipo": "ESCALA_1_5",
+                      "opcoes": null,
+                      "sugestoes": [],
+                      "ordem": 1,
+                      "ativa": true,
+                      "temRespostas": true
+                    }
+                  ]
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Pergunta"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Perguntas"
+        ],
+        "summary": "Cria uma pergunta geral, de todos os setores",
+        "description": "A pergunta nasce ativa, entra no fim da ordem das gerais e passa a aparecer na pesquisa de todos os setores. Só quem enxerga todos os setores cria. A criação vai para a auditoria.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "texto": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 140,
+                    "description": "De 5 a 140 caracteres; os espaços das pontas saem.",
+                    "example": "Como foi o atendimento na recepção?"
+                  },
+                  "categoriaId": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 2147483647,
+                    "description": "Uma categoria ativa. Na edição, vale também a categoria que a pergunta já tem, mesmo desativada.",
+                    "example": 1
+                  },
+                  "tipo": {
+                    "$ref": "#/components/schemas/TipoPergunta"
+                  },
+                  "opcoes": {
+                    "type": [
+                      "array",
+                      "null"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Só na múltipla escolha, e nela obrigatórias: de 2 a 5 opções, cada uma com até 80 caracteres, sem repetir (nem com maiúsculas diferentes); os espaços das pontas saem. Nos outros tipos, `null`, a lista vazia ou nada.",
+                    "example": [
+                      "Sim, e entendi tudo",
+                      "Sim, mas fiquei com dúvidas",
+                      "Não"
+                    ]
+                  },
+                  "sugestoes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Só na escala de 1 a 5: as frases prontas do motivo da nota ruim, que a pesquisa mostra como botões. Até 5 frases, cada uma com até 80 caracteres, sem repetir (nem com maiúsculas diferentes); os espaços das pontas saem. A lista vazia tira as sugestões. Sem o campo, a criação fica sem sugestões e a edição mantém as que a pergunta já tem; nos outros tipos, a lista vazia ou nada.",
+                    "example": [
+                      "Esperei muito tempo",
+                      "Faltou informação"
+                    ]
+                  }
+                },
+                "required": [
+                  "texto",
+                  "categoriaId",
+                  "tipo"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pergunta criada.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "id": 21,
+                    "setorId": null,
+                    "categoriaId": 9,
+                    "texto": "O hospital estava limpo?",
+                    "tipo": "ESCALA_1_5",
+                    "opcoes": null,
+                    "sugestoes": [],
+                    "ordem": 2,
+                    "ativa": true,
+                    "temRespostas": true
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Pergunta"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: texto fora de 5 a 140 caracteres (em `texto`), categoria inexistente ou desativada (em `categoriaId`), tipo desconhecido (em `tipo`), opções erradas para o tipo (em `opcoes`) ou sugestões erradas para o tipo (em `sugestoes`).",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "opcoes",
+                        "mensagem": "As opções não podem se repetir"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar`, para quem não enxerga todos os setores (o Gestor) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Isto vale para todos os setores: só quem cuida de todos eles pode mudar.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/perguntas-gerais/ordem": {
+      "put": {
+        "tags": [
+          "Perguntas"
+        ],
+        "summary": "Salva a nova ordem das perguntas gerais",
+        "description": "Recebe os IDs de todas as perguntas gerais, ativas e inativas, na ordem nova. Só quem enxerga todos os setores muda. A mudança vai para a auditoria, com a ordem de antes e a de depois.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 2147483647
+                    },
+                    "description": "Os IDs de todas as perguntas gerais, ativas e inativas, na nova ordem: a primeira da lista fica na posição 1.",
+                    "example": [
+                      21,
+                      20
+                    ]
+                  }
+                },
+                "required": [
+                  "ids"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Ordem salva."
+          },
+          "400": {
+            "description": "`VALIDACAO`: a lista não tem todas as perguntas gerais, uma vez cada, e só elas (em `ids`).",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "ids",
+                        "mensagem": "A lista precisa ter todas as perguntas gerais"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar`, para quem não enxerga todos os setores (o Gestor) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Isto vale para todos os setores: só quem cuida de todos eles pode mudar.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/perguntas/{id}": {
       "patch": {
         "tags": [
           "Perguntas"
         ],
         "summary": "Edita o texto, a categoria, o tipo, as opções e as sugestões",
-        "description": "Recebe a pergunta inteira, como na criação; a ordem e a situação não mudam. Sem o campo `sugestoes`, ficam as que a pergunta já tem (e nenhuma, se ela deixar de ser de 1 a 5). As respostas antigas guardam o texto que o paciente leu. Uma pergunta que já tem respostas não muda de tipo. A edição vai para a auditoria, com o antes e o depois.",
+        "description": "Recebe a pergunta inteira, como na criação; a ordem e a situação não mudam. Sem o campo `sugestoes`, ficam as que a pergunta já tem (e nenhuma, se ela deixar de ser de 1 a 5). As respostas antigas guardam o texto que o paciente leu. Uma pergunta que já tem respostas não muda de tipo. A edição vai para a auditoria, com o antes e o depois. A pergunta geral só muda por quem enxerga todos os setores.",
         "security": [
           {
             "tokenAcesso": []
@@ -7463,7 +7881,7 @@
             }
           },
           "403": {
-            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm), num setor que não é da pessoa ou com a senha provisória.",
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar`, numa pergunta de um setor que não é da pessoa, numa pergunta geral para quem não enxerga todos os setores (o Gestor) ou com a senha provisória.",
             "content": {
               "application/json": {
                 "example": {
@@ -7537,34 +7955,21 @@
         }
       }
     },
-    "/api/v1/setores/{setorId}/sugestoes-do-comentario": {
+    "/api/v1/sugestoes-do-comentario": {
       "get": {
         "tags": [
           "Perguntas"
         ],
-        "summary": "Sugestões do comentário no fim da pesquisa do setor",
-        "description": "As frases prontas que a pesquisa do setor oferece no comentário depois da nota de 0 a 10, uma lista para cada tipo de comentário. O setor que nunca as escolheu vem com as quatro listas vazias. O Gestor só lê as dos seus setores.",
+        "summary": "Sugestões do comentário no fim da pesquisa",
+        "description": "As frases prontas que a pesquisa oferece no comentário depois da nota de 0 a 10, uma lista para cada tipo de comentário. São as mesmas em todos os setores, como a nota. Enquanto ninguém as escolhe, vêm as quatro listas vazias. O Gestor também lê.",
         "security": [
           {
             "tokenAcesso": []
           }
         ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 2147483647,
-              "example": 1
-            },
-            "required": true,
-            "name": "setorId",
-            "in": "path"
-          }
-        ],
         "responses": {
           "200": {
-            "description": "As sugestões do comentário do setor.",
+            "description": "As sugestões do comentário.",
             "content": {
               "application/json": {
                 "example": {
@@ -7597,29 +8002,6 @@
               }
             }
           },
-          "400": {
-            "description": "`VALIDACAO`: dados inválidos, com um item em `detalhes` para cada campo errado.",
-            "content": {
-              "application/json": {
-                "example": {
-                  "erro": {
-                    "codigo": "VALIDACAO",
-                    "mensagem": "Dados inválidos",
-                    "detalhes": [
-                      {
-                        "campo": "contato.telefone",
-                        "mensagem": "Telefone com DDD, só números"
-                      }
-                    ],
-                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/Erro"
-                }
-              }
-            }
-          },
           "401": {
             "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
             "content": {
@@ -7639,31 +8021,13 @@
             }
           },
           "403": {
-            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm), num setor que não é da pessoa ou com a senha provisória.",
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm) ou com a senha provisória.",
             "content": {
               "application/json": {
                 "example": {
                   "erro": {
                     "codigo": "SEM_PERMISSAO",
-                    "mensagem": "Você não tem acesso a este setor.",
-                    "detalhes": [],
-                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/Erro"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`NAO_ENCONTRADO`: não existe setor com este ID.",
-            "content": {
-              "application/json": {
-                "example": {
-                  "erro": {
-                    "codigo": "NAO_ENCONTRADO",
-                    "mensagem": "Setor não encontrado.",
+                    "mensagem": "Você não tem permissão para isso.",
                     "detalhes": [],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
                   }
@@ -7698,24 +8062,11 @@
         "tags": [
           "Perguntas"
         ],
-        "summary": "Troca as sugestões do comentário no fim da pesquisa do setor",
-        "description": "Recebe as quatro listas, que substituem as do setor inteiras: a lista vazia tira as sugestões daquele tipo. A frase escolhida na pesquisa vai para a caixa de texto, e o comentário continua texto livre. A troca vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.",
+        "summary": "Troca as sugestões do comentário no fim da pesquisa",
+        "description": "Recebe as quatro listas, que substituem as atuais inteiras, em todos os setores: a lista vazia tira as sugestões daquele tipo. Só quem enxerga todos os setores muda. A frase escolhida na pesquisa vai para a caixa de texto, e o comentário continua texto livre. A troca vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.",
         "security": [
           {
             "tokenAcesso": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "integer",
-              "exclusiveMinimum": 0,
-              "maximum": 2147483647,
-              "example": 1
-            },
-            "required": true,
-            "name": "setorId",
-            "in": "path"
           }
         ],
         "requestBody": {
@@ -7853,31 +8204,13 @@
             }
           },
           "403": {
-            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm), num setor que não é da pessoa ou com a senha provisória.",
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar`, para quem não enxerga todos os setores (o Gestor) ou com a senha provisória.",
             "content": {
               "application/json": {
                 "example": {
                   "erro": {
                     "codigo": "SEM_PERMISSAO",
-                    "mensagem": "Você não tem acesso a este setor.",
-                    "detalhes": [],
-                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
-                  }
-                },
-                "schema": {
-                  "$ref": "#/components/schemas/Erro"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`NAO_ENCONTRADO`: não existe setor com este ID.",
-            "content": {
-              "application/json": {
-                "example": {
-                  "erro": {
-                    "codigo": "NAO_ENCONTRADO",
-                    "mensagem": "Setor não encontrado.",
+                    "mensagem": "Isto vale para todos os setores: só quem cuida de todos eles pode mudar.",
                     "detalhes": [],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
                   }
@@ -7999,7 +8332,7 @@
             }
           },
           "403": {
-            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm), num setor que não é da pessoa ou com a senha provisória.",
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar`, numa pergunta de um setor que não é da pessoa, numa pergunta geral para quem não enxerga todos os setores (o Gestor) ou com a senha provisória.",
             "content": {
               "application/json": {
                 "example": {

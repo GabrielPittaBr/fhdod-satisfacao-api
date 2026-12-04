@@ -9,7 +9,7 @@ import { hojeEmBrasilia } from '../../src/shared/rules/calendario'
 import { hashDoToken } from '../../src/shared/security/tokens'
 import { criarCategoria } from '../factories/categorias'
 import { criarPergunta } from '../factories/perguntas'
-import { criarSetor } from '../factories/setores'
+import { criarSetor, gravarSugestoesDoComentario } from '../factories/setores'
 import { criarTurno } from '../factories/turnos'
 import { limparBanco } from '../helpers/banco'
 
@@ -106,6 +106,9 @@ describe('GET /publico/setores/:slug/pesquisa', () => {
     })
     await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 3, ativa: false })
     await criarPergunta({ setorId: outro.id, categoriaId: categoria.id, ordem: 0 })
+    // A geral, de todos os setores, vem depois das do setor, mesmo com a ordem menor.
+    const geral = await criarPergunta({ setorId: null, categoriaId: categoria.id, ordem: 0, tipo: 'TEXTO' })
+    await criarPergunta({ setorId: null, categoriaId: categoria.id, ativa: false })
     const tarde = await criarTurno({ nome: 'Tarde', horaInicio: '13:00', horaFim: '19:00', ordem: 2 })
     const noite = await criarTurno({ nome: 'Noite', horaInicio: '19:00', horaFim: '07:00', ordem: 1 })
     await configurar('nps_texto', 'De 0 a 10, você indicaria o hospital?')
@@ -131,6 +134,7 @@ describe('GET /publico/setores/:slug/pesquisa', () => {
             motivo: null,
           },
           { id: segunda.id, texto: segunda.texto, tipo: 'SIM_NAO', opcoes: null, motivo: null },
+          { id: geral.id, texto: geral.texto, tipo: 'TEXTO', opcoes: null, motivo: null },
         ],
         turnos: [
           { id: noite.id, nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' },
@@ -164,14 +168,15 @@ describe('GET /publico/setores/:slug/pesquisa', () => {
     expect(motivos(configurada)[0]).toEqual({ id: escala.id, motivo: { ateNota: 3, sugestoes: [] } })
   })
 
-  it('as sugestões do motivo vão em cada pergunta de 1 a 5, e as do comentário, no setor, por tipo', async () => {
+  it('as sugestões do motivo vão em cada pergunta de 1 a 5, e as do comentário, de todos os setores, no setor, por tipo', async () => {
     const sugestoesDoComentario = {
       ELOGIO: ['A equipe foi muito atenciosa'],
       RECLAMACAO: ['Esperei muito tempo', 'Faltou informação'],
       SUGESTAO: [],
       OUTRO: ['Quero falar com a ouvidoria'],
     }
-    const setor = await criarSetor({ sugestoesDoComentario })
+    await gravarSugestoesDoComentario(sugestoesDoComentario)
+    const setor = await criarSetor()
     const categoria = await criarCategoria()
     const comSugestoes = await criarPergunta({
       setorId: setor.id,
@@ -202,10 +207,7 @@ describe('GET /publico/setores/:slug/pesquisa', () => {
 
   it('a sugestão escolhida é texto como outro qualquer: o motivo e o comentário continuam livres', async () => {
     const { setor, turno, categoria } = await cenario()
-    await prisma.setor.update({
-      where: { id: setor.id },
-      data: { sugestoesDoComentario: { RECLAMACAO: ['Esperei muito tempo'] } },
-    })
+    await gravarSugestoesDoComentario({ RECLAMACAO: ['Esperei muito tempo'] })
     const pergunta = await criarPergunta({
       setorId: setor.id,
       categoriaId: categoria.id,
@@ -372,6 +374,33 @@ describe('POST /publico/setores/:slug/respostas', () => {
       },
     ])
     expect(itens.some(({ perguntaId }) => perguntaId === pulada.id)).toBe(false)
+  })
+
+  it('a pergunta geral entra na avaliação de qualquer setor; a geral desativada, não', async () => {
+    const { setor, turno, categoria } = await cenario()
+    const geral = await criarPergunta({ setorId: null, categoriaId: categoria.id, tipo: 'SIM_NAO' })
+    const desativada = await criarPergunta({ setorId: null, categoriaId: categoria.id, ativa: false })
+
+    const recusada = await enviar(
+      setor.slug,
+      envio(turno.id, { itens: [{ perguntaId: desativada.id, valorNumero: 4 }] }),
+    )
+    const aceita = await enviar(
+      setor.slug,
+      envio(turno.id, { itens: [{ perguntaId: geral.id, valorTexto: 'SIM' }] }),
+    )
+
+    expect(recusada.status).toBe(400)
+    expect(erroDe(recusada).detalhes).toEqual([
+      { campo: 'itens.0', mensagem: 'Esta pergunta não faz parte da pesquisa' },
+    ])
+    expect(aceita.status).toBe(201)
+    await expect(
+      prisma.respostaItem.findMany({
+        where: { respostaId: criadaDe(aceita).id },
+        select: { perguntaId: true, valorTexto: true },
+      }),
+    ).resolves.toEqual([{ perguntaId: geral.id, valorTexto: 'SIM' }])
   })
 
   it('classifica pela pior entre o NPS e as notas, com os limites das configurações', async () => {
