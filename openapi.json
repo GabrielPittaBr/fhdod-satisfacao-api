@@ -1055,26 +1055,26 @@
               },
               "total": {
                 "type": "integer",
-                "description": "Avaliações do mês com a nota de 0 a 10, as do NPS."
+                "description": "Avaliações dos últimos 30 dias com a nota de 0 a 10, as do NPS."
               },
               "promotores": {
                 "type": "integer",
-                "description": "Respostas do mês com NPS 9 ou 10."
+                "description": "Respostas do período com NPS 9 ou 10."
               },
               "neutros": {
                 "type": "integer",
-                "description": "Respostas do mês com NPS 7 ou 8."
+                "description": "Respostas do período com NPS 7 ou 8."
               },
               "detratores": {
                 "type": "integer",
-                "description": "Respostas do mês com NPS de 0 a 6."
+                "description": "Respostas do período com NPS de 0 a 6."
               },
               "mediaEscala": {
                 "type": [
                   "number",
                   "null"
                 ],
-                "description": "Média das notas de 1 a 5 de todas as perguntas de escala respondidas no mês, com uma casa decimal; `null` sem nenhuma nota.",
+                "description": "Média das notas de 1 a 5 de todas as perguntas de escala respondidas no período, com uma casa decimal; `null` sem nenhuma nota.",
                 "example": 4.3
               }
             },
@@ -1086,7 +1086,7 @@
               "detratores",
               "mediaEscala"
             ],
-            "description": "O mês corrente, do dia 1 até hoje no horário de Brasília, pela data do atendimento."
+            "description": "Os últimos 30 dias, contando hoje no horário de Brasília, pela data do atendimento. O nome `mes` ficou do contrato antigo, em que o período era o mês corrente."
           },
           "npsPorSetor": {
             "type": "array",
@@ -1107,7 +1107,7 @@
                 },
                 "total": {
                   "type": "integer",
-                  "description": "Avaliações do setor no mês com a nota de 0 a 10, as do NPS."
+                  "description": "Avaliações do setor nos últimos 30 dias com a nota de 0 a 10, as do NPS."
                 }
               },
               "required": [
@@ -1116,7 +1116,7 @@
                 "total"
               ]
             },
-            "description": "O NPS de cada setor com notas de 0 a 10 no mês, do maior para o menor; no empate, o de mais notas e depois a ordem alfabética."
+            "description": "O NPS de cada setor com notas de 0 a 10 nos últimos 30 dias, do maior para o menor; no empate, o de mais notas e depois a ordem alfabética."
           },
           "evolucao": {
             "type": "array",

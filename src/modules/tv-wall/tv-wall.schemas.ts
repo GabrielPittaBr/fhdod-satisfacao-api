@@ -29,8 +29,8 @@ export const MINUTOS_ENTRE_ACESSOS = 5
 /** Semanas da evolução da TV, contando a atual. */
 export const SEMANAS_DA_EVOLUCAO = 12
 
-/** Dias dos destaques da TV, contando hoje. */
-export const DIAS_DOS_DESTAQUES = 30
+/** Dias do resumo, do NPS por setor e dos destaques da TV, contando hoje. */
+export const DIAS_DOS_INDICADORES = 30
 
 const NOME_MINIMO = 2
 const NOME_MAXIMO = 100
@@ -107,22 +107,29 @@ export const excluirTela = { params: idParams }
 const mesSchema = z
   .object({
     nps: npsSchema,
-    total: z.number().int().meta({ description: 'Avaliações do mês com a nota de 0 a 10, as do NPS.' }),
-    promotores: z.number().int().meta({ description: 'Respostas do mês com NPS 9 ou 10.' }),
-    neutros: z.number().int().meta({ description: 'Respostas do mês com NPS 7 ou 8.' }),
-    detratores: z.number().int().meta({ description: 'Respostas do mês com NPS de 0 a 6.' }),
+    total: z
+      .number()
+      .int()
+      .meta({
+        description: `Avaliações dos últimos ${DIAS_DOS_INDICADORES} dias com a nota de 0 a 10, as do NPS.`,
+      }),
+    promotores: z.number().int().meta({ description: 'Respostas do período com NPS 9 ou 10.' }),
+    neutros: z.number().int().meta({ description: 'Respostas do período com NPS 7 ou 8.' }),
+    detratores: z.number().int().meta({ description: 'Respostas do período com NPS de 0 a 6.' }),
     mediaEscala: z
       .number()
       .nullable()
       .meta({
         description:
-          'Média das notas de 1 a 5 de todas as perguntas de escala respondidas no mês, com uma casa decimal; ' +
+          'Média das notas de 1 a 5 de todas as perguntas de escala respondidas no período, com uma casa decimal; ' +
           '`null` sem nenhuma nota.',
         example: 4.3,
       }),
   })
   .meta({
-    description: 'O mês corrente, do dia 1 até hoje no horário de Brasília, pela data do atendimento.',
+    description:
+      `Os últimos ${DIAS_DOS_INDICADORES} dias, contando hoje no horário de Brasília, pela data do atendimento. ` +
+      'O nome `mes` ficou do contrato antigo, em que o período era o mês corrente.',
   })
 
 const npsDoSetorSchema = z.object({
@@ -131,7 +138,9 @@ const npsDoSetorSchema = z.object({
   total: z
     .number()
     .int()
-    .meta({ description: 'Avaliações do setor no mês com a nota de 0 a 10, as do NPS.' }),
+    .meta({
+      description: `Avaliações do setor nos últimos ${DIAS_DOS_INDICADORES} dias com a nota de 0 a 10, as do NPS.`,
+    }),
 })
 
 const destaqueSchema = z.object({
@@ -150,8 +159,8 @@ export const indicadoresTvSchema = z
     mes: mesSchema,
     npsPorSetor: z.array(npsDoSetorSchema).meta({
       description:
-        'O NPS de cada setor com notas de 0 a 10 no mês, do maior para o menor; no empate, o de mais notas e ' +
-        'depois a ordem alfabética.',
+        `O NPS de cada setor com notas de 0 a 10 nos últimos ${DIAS_DOS_INDICADORES} dias, do maior para o ` +
+        'menor; no empate, o de mais notas e depois a ordem alfabética.',
     }),
     evolucao: z.array(pontoEvolucaoSchema).meta({
       description:
@@ -161,7 +170,7 @@ export const indicadoresTvSchema = z
     destaques: z.array(destaqueSchema).meta({
       description:
         `O ponto (um setor numa categoria) mais bem avaliado de até ${SETORES_NOS_DESTAQUES} setores ` +
-        `diferentes, nos últimos ${DIAS_DOS_DESTAQUES} dias contando hoje, pela data do atendimento, só com os ` +
+        `diferentes, nos últimos ${DIAS_DOS_INDICADORES} dias contando hoje, pela data do atendimento, só com os ` +
         `pontos com ${MINIMO_DE_NOTAS_DO_PONTO} notas de 1 a 5 ou mais. A ordem é a da maior média, depois a do ` +
         `maior % de notas ${NOTA_BOA_A_PARTIR_DE} e 5; com poucos pontos, a lista fica curta ou vazia.`,
     }),

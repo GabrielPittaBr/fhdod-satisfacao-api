@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
 import {
-  DIAS_DOS_DESTAQUES,
+  DIAS_DOS_INDICADORES,
   MENSAGEM_TELA_INATIVA,
   MENSAGEM_TELA_NAO_ENCONTRADA,
   MINUTOS_ENTRE_ACESSOS,
@@ -471,18 +471,19 @@ async function cenario() {
 }
 
 describe('GET /tv/indicadores: os números', () => {
-  it('o mês corrente pela data do atendimento, de todos os setores, também o desativado, com as contas do dashboard', async () => {
+  it(`os últimos ${DIAS_DOS_INDICADORES} dias pela data do atendimento, de todos os setores, também o desativado, com as contas do dashboard`, async () => {
+    // Os 30 dias, contando hoje, vão de 26/10 a 24/11.
     relogioEm(AGORA)
     const { pronto, pediatria, maternidade, responder } = await cenario()
-    await responder(pronto, '2026-11-01', { nps: 10, nota: 5 })
+    await responder(pronto, '2026-10-26', { nps: 10, nota: 5 })
     await responder(pronto, '2026-11-10', { nps: 9, nota: 4 })
     await responder(pronto, '2026-11-12', { nps: 8, nota: 3 })
     await responder(pronto, '2026-11-24', { nps: 3, nota: 1 })
     await responder(pediatria, '2026-11-20', { nps: 10, nota: 5 })
     await responder(pediatria, '2026-11-21', { nps: 9, nota: 5 })
     await responder(maternidade, '2026-11-05', { nps: 0, nota: 2 })
-    // Atendida em outubro e enviada em novembro: fora do mês.
-    await responder(pediatria, '2026-10-31', { nps: 0, nota: 1, enviadoEm: '2026-11-02T12:00:00Z' })
+    // Atendida na véspera do primeiro dia e enviada dentro dos 30 dias: fica de fora.
+    await responder(pediatria, '2026-10-25', { nps: 0, nota: 1, enviadoEm: '2026-11-02T12:00:00Z' })
     // Quem criou a tela não limita os números: a TV junta todos os setores.
     const gestor = await criarUsuario({ perfil: 'GESTOR', setorIds: [pronto.id] })
     const { token } = await criarTelaTv({ nome: 'Recepção principal', criadoPorId: gestor.id })
@@ -507,27 +508,29 @@ describe('GET /tv/indicadores: os números', () => {
     ])
 
     const doPainel = await pedir('get', '/dashboard/resumo', await tokenDe({ perfil: 'SUPER_ADMIN' })).query({
-      inicio: '2026-11-01',
+      inicio: '2026-10-26',
       fim: '2026-11-24',
       base: 'ATENDIMENTO',
     })
     expect((doPainel.body as { data: object }).data).toMatchObject(dados.mes)
   })
 
-  it('o mês é o de hoje em Brasília: às 23h30 do dia 30, ainda é novembro; à meia-noite, já é dezembro', async () => {
+  it('os 30 dias andam à meia-noite de Brasília e não zeram na virada do mês', async () => {
     const { pronto, responder } = await cenario()
+    await responder(pronto, '2026-11-01', { nps: 0, nota: 1 })
     await responder(pronto, '2026-11-30', { nps: 10, nota: 5 })
     const { token } = await criarTelaTv()
 
-    // 23h30 de 30/11 em Brasília.
+    // 23h30 de 30/11 em Brasília: os 30 dias vão de 01/11 a 30/11.
     relogioEm('2026-12-01T02:30:00Z')
-    expect((await lerIndicadores(token)).mes).toMatchObject({ nps: 100, total: 1 })
+    expect((await lerIndicadores(token)).mes).toMatchObject({ nps: 0, total: 2 })
 
-    // Meia-noite de 01/12 em Brasília.
+    // Meia-noite de 01/12 em Brasília: os 30 dias vão de 02/11 a 01/12. O dia 01/11 sai, e dezembro, ainda sem
+    // nenhuma resposta, não deixa a TV vazia.
     vi.setSystemTime(new Date('2026-12-01T03:00:00Z'))
     expect(await lerIndicadores(token)).toMatchObject({
-      mes: { nps: null, total: 0, promotores: 0, neutros: 0, detratores: 0, mediaEscala: null },
-      npsPorSetor: [],
+      mes: { nps: 100, total: 1, promotores: 1, neutros: 0, detratores: 0, mediaEscala: 5 },
+      npsPorSetor: [{ setor: 'Pronto Atendimento', nps: 100, total: 1 }],
     })
   })
 
@@ -564,7 +567,7 @@ describe('GET /tv/indicadores: os números', () => {
     ])
   })
 
-  it(`os destaques: o melhor ponto de até 3 setores diferentes, nos últimos ${DIAS_DOS_DESTAQUES} dias, com 5 notas ou mais`, async () => {
+  it(`os destaques: o melhor ponto de até 3 setores diferentes, nos últimos ${DIAS_DOS_INDICADORES} dias, com 5 notas ou mais`, async () => {
     // Os 30 dias, contando hoje, vão de 26/10 a 24/11.
     relogioEm(AGORA)
     const recepcao = await criarCategoria({ nome: 'Recepção', ordem: 1 })
@@ -626,7 +629,7 @@ describe('GET /tv/indicadores: os números', () => {
     ])
   })
 
-  it(`sem respostas: o mês zerado, nenhum setor, as ${SEMANAS_DA_EVOLUCAO} semanas vazias e nenhum destaque`, async () => {
+  it(`sem respostas: o resumo zerado, nenhum setor, as ${SEMANAS_DA_EVOLUCAO} semanas vazias e nenhum destaque`, async () => {
     relogioEm(AGORA)
     const { token } = await criarTelaTv({ nome: 'Recepção principal' })
 
