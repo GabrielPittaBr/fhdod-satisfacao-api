@@ -20,6 +20,7 @@ import {
   type ConteudoDaPergunta,
   type DadosDaPergunta,
   type Pergunta,
+  type PerguntaNps,
   type SugestoesDoComentario,
 } from './perguntas.schemas'
 
@@ -194,6 +195,27 @@ export const perguntasService = {
     if (mesmasSugestoesDoComentario(atuais, novas)) return atuais
     await perguntasRepository.trocarSugestoesDoComentario(atuais, novas, autorDe(usuario, ip))
     return novas
+  },
+
+  /** A pergunta de 0 a 10, a mesma em todos os setores. */
+  lerPerguntaNps(): Promise<PerguntaNps> {
+    return perguntasRepository.perguntaNps()
+  },
+
+  /**
+   * Troca o texto da pergunta de 0 a 10. Vale para todos os setores, então só quem enxerga todos eles muda. A troca
+   * vai para a auditoria, com o antes e o depois.
+   */
+  async trocarPerguntaNps(
+    usuario: UsuarioAutenticado,
+    nova: PerguntaNps,
+    ip: string | null,
+  ): Promise<PerguntaNps> {
+    exigirTodosOsSetores(usuario)
+    const atual = await perguntasRepository.perguntaNps()
+    if (atual.texto === nova.texto) return atual
+    await perguntasRepository.trocarPerguntaNps(atual.texto, nova.texto, autorDe(usuario, ip))
+    return nova
   },
 
   /** Ativa ou desativa. Nada é apagado: a pergunta inativa sai da pesquisa, e as respostas dela continuam. */

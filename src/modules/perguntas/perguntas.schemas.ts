@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CONFIGURACOES_PADRAO } from '../../shared/constants/configuracoes'
 import { TIPOS_DE_COMENTARIO, type TipoComentario } from '../../shared/constants/tipos-de-comentario'
 import {
   TIPO_COM_OPCOES,
@@ -344,3 +345,22 @@ const sugestoesDoComentarioBody = z.object({
 } satisfies Record<TipoComentario, z.ZodType>)
 
 export const trocarSugestoesDoComentario = { body: sugestoesDoComentarioBody }
+
+// ---------- GET e PUT /pergunta-nps ----------
+
+export const perguntaNpsSchema = z
+  .object({
+    texto: z.string().meta({ description: 'O texto da pergunta.', example: CONFIGURACOES_PADRAO.nps_texto }),
+  })
+  .meta({
+    id: 'PerguntaNps',
+    description:
+      'A pergunta de 0 a 10, a última da pesquisa, a mesma em todos os setores. Nas pesquisas públicas, o texto ' +
+      'vem em `npsTexto`.',
+  })
+
+export type PerguntaNps = z.output<typeof perguntaNpsSchema>
+
+export const trocarPerguntaNps = {
+  body: z.object({ texto: textoSchema.meta({ example: CONFIGURACOES_PADRAO.nps_texto }) }),
+}
