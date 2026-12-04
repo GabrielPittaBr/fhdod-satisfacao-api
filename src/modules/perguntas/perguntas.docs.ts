@@ -1,5 +1,6 @@
 import type { OpenAPIRegistry } from '@asteasolutions/zod-to-openapi'
 import { z } from 'zod'
+import { CONFIGURACOES_PADRAO } from '../../shared/constants/configuracoes'
 import { documentarRota, EXIGE_LOGIN, respostaJson, type ErroDaRota } from '../../shared/http/documentacao'
 import { envelope } from '../../shared/http/respond'
 import { MENSAGEM_FORA_DO_SETOR } from '../../shared/security/acesso'
@@ -20,8 +21,10 @@ import {
   MENSAGENS_DAS_SUGESTOES,
   ordenarPerguntas,
   ordenarPerguntasGerais,
+  perguntaNpsSchema,
   perguntaSchema,
   sugestoesDoComentarioSchema,
+  trocarPerguntaNps,
   trocarSugestoesDoComentario,
   type Pergunta,
 } from './perguntas.schemas'
@@ -325,6 +328,44 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
           '(no tipo do comentário: `ELOGIO`, `RECLAMACAO`, `SUGESTAO` ou `OUTRO`).',
         detalhes: [{ campo: 'RECLAMACAO', mensagem: MENSAGENS_DAS_SUGESTOES.repetida }],
       },
+      'NAO_AUTENTICADO',
+      SO_TODOS_OS_SETORES,
+    ],
+  })
+
+  const exemploDaPerguntaNps = { data: { texto: CONFIGURACOES_PADRAO.nps_texto } }
+
+  documentarRota(registry, {
+    method: 'get',
+    path: '/api/v1/pergunta-nps',
+    tags: TAGS,
+    summary: 'Pergunta de 0 a 10',
+    description:
+      'O texto da pergunta de 0 a 10, a última da pesquisa, a mesma em todos os setores. Enquanto ninguém o muda, ' +
+      'vem o padrão. O Gestor também lê.',
+    security: EXIGE_LOGIN,
+    respostas: {
+      200: respostaJson('A pergunta de 0 a 10.', envelope(perguntaNpsSchema), exemploDaPerguntaNps),
+    },
+    erros: ['NAO_AUTENTICADO', SEM_PERMISSAO_PARA_LER],
+  })
+
+  documentarRota(registry, {
+    method: 'put',
+    path: '/api/v1/pergunta-nps',
+    tags: TAGS,
+    summary: 'Troca o texto da pergunta de 0 a 10',
+    description:
+      'Troca o texto em todos os setores, nas próximas pesquisas: as notas já dadas continuam valendo. Só quem ' +
+      'enxerga todos os setores muda. A troca vai para a auditoria, com o antes e o depois; um pedido que não muda ' +
+      'nada não grava.',
+    security: EXIGE_LOGIN,
+    requisicao: trocarPerguntaNps,
+    respostas: {
+      200: respostaJson('Texto gravado, como ficou.', envelope(perguntaNpsSchema), exemploDaPerguntaNps),
+    },
+    erros: [
+      { codigo: 'VALIDACAO', detalhes: [{ campo: 'texto', mensagem: 'Escreva a pergunta' }] },
       'NAO_AUTENTICADO',
       SO_TODOS_OS_SETORES,
     ],

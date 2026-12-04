@@ -1359,3 +1359,67 @@ describe('GET e PUT /sugestoes-do-comentario', () => {
     expect(resposta.body).toEqual({ data: { ...VAZIAS, RECLAMACAO: ['Demorou'] } })
   })
 })
+
+describe('GET e PUT /pergunta-nps', () => {
+  const CAMINHO = '/pergunta-nps'
+  const PADRAO = 'De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?'
+  const NOVO = 'De 0 a 10, quanto você indicaria o hospital a um amigo?'
+
+  it('sem login: 401; Ouvidoria e Visualizador: 403; o gestor lê o padrão, mas não troca: 403, sem mudar nada', async () => {
+    const { setor, gestor } = await cenario()
+
+    for (const metodo of ['get', 'put'] as const) {
+      expect((await pedir(metodo, CAMINHO).send({ texto: NOVO })).status, metodo).toBe(401)
+      for (const perfil of SEM_A_PERMISSAO) {
+        const { token } = await logado({ perfil, setorIds: [setor.id] })
+        expect(
+          (await pedir(metodo, CAMINHO, token).send({ texto: NOVO })).status,
+          `${metodo} ${perfil}`,
+        ).toBe(403)
+      }
+    }
+
+    expect((await pedir('get', CAMINHO, gestor.token)).body).toEqual({ data: { texto: PADRAO } })
+
+    const troca = await pedir('put', CAMINHO, gestor.token).send({ texto: NOVO })
+    expect(troca.status).toBe(403)
+    expect(erroDe(troca)).toMatchObject({ codigo: 'SEM_PERMISSAO', mensagem: MENSAGEM_SO_TODOS_OS_SETORES })
+    expect(await prisma.auditoria.count()).toBe(0)
+  })
+
+  it('o Super Admin troca o texto: vale na pesquisa de todos os setores, e o antes e o depois vão para a auditoria', async () => {
+    const { setor, gestor, admin } = await cenario()
+
+    const resposta = await pedir('put', CAMINHO, admin.token).send({ texto: ` ${NOVO} ` })
+    expect(resposta.status).toBe(200)
+    expect(resposta.body).toEqual({ data: { texto: NOVO } })
+    expect((await pedir('get', CAMINHO, gestor.token)).body).toEqual({ data: { texto: NOVO } })
+    const pesquisa = await request(app).get(`/api/v1/publico/setores/${setor.slug}/pesquisa`)
+    expect(dadosDe<{ npsTexto: string }>(pesquisa).npsTexto).toBe(NOVO)
+
+    // O mesmo texto de novo: nada muda, nada vai para a auditoria.
+    expect((await pedir('put', CAMINHO, admin.token).send({ texto: NOVO })).status).toBe(200)
+    expect(await auditoria()).toEqual([
+      {
+        usuarioId: admin.usuarioId,
+        acao: 'edicao_da_pergunta_nps',
+        entidade: 'configuracoes',
+        entidadeId: null,
+        dados: { antes: PADRAO, depois: NOVO },
+        setoresDaAcao: [],
+        setoresDoAutor: [],
+      },
+    ])
+  })
+
+  it('o texto segue as regras das perguntas: 400 em `texto`', async () => {
+    const { admin } = await cenario()
+
+    for (const texto of ['', 'Oi', 'x'.repeat(141)]) {
+      const resposta = await pedir('put', CAMINHO, admin.token).send({ texto })
+      expect(resposta.status, texto).toBe(400)
+      expect(erroDe(resposta).detalhes.map(({ campo }) => campo)).toEqual(['texto'])
+    }
+    expect(await prisma.auditoria.count()).toBe(0)
+  })
+})

@@ -43,6 +43,7 @@
           "reordenacao_de_perguntas",
           "alteracao_de_status_de_pergunta",
           "edicao_de_sugestoes_do_comentario",
+          "edicao_da_pergunta_nps",
           "exportacao_de_resumo",
           "exportacao_de_resumo_em_pdf",
           "exportacao_de_respostas",
@@ -1603,6 +1604,20 @@
           "temRespostas"
         ],
         "description": "Pergunta da pesquisa de um setor, ou geral, de todos os setores."
+      },
+      "PerguntaNps": {
+        "type": "object",
+        "properties": {
+          "texto": {
+            "type": "string",
+            "description": "O texto da pergunta.",
+            "example": "De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?"
+          }
+        },
+        "required": [
+          "texto"
+        ],
+        "description": "A pergunta de 0 a 10, a última da pesquisa, a mesma em todos os setores. Nas pesquisas públicas, o texto vem em `npsTexto`."
       },
       "PerguntaPublica": {
         "type": "object",
@@ -8174,6 +8189,235 @@
                       {
                         "campo": "RECLAMACAO",
                         "mensagem": "As sugestões não podem se repetir"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar`, para quem não enxerga todos os setores (o Gestor) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Isto vale para todos os setores: só quem cuida de todos eles pode mudar.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pergunta-nps": {
+      "get": {
+        "tags": [
+          "Perguntas"
+        ],
+        "summary": "Pergunta de 0 a 10",
+        "description": "O texto da pergunta de 0 a 10, a última da pesquisa, a mesma em todos os setores. Enquanto ninguém o muda, vem o padrão. O Gestor também lê.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A pergunta de 0 a 10.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "texto": "De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PerguntaNps"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Perguntas"
+        ],
+        "summary": "Troca o texto da pergunta de 0 a 10",
+        "description": "Troca o texto em todos os setores, nas próximas pesquisas: as notas já dadas continuam valendo. Só quem enxerga todos os setores muda. A troca vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "texto": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 140,
+                    "description": "De 5 a 140 caracteres; os espaços das pontas saem.",
+                    "example": "De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?"
+                  }
+                },
+                "required": [
+                  "texto"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Texto gravado, como ficou.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "texto": "De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PerguntaNps"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: dados inválidos, com um item em `detalhes` para cada campo errado.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "texto",
+                        "mensagem": "Escreva a pergunta"
                       }
                     ],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"

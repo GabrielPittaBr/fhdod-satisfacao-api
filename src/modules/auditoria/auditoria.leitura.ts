@@ -133,6 +133,7 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   reordenacao_de_perguntas: { tipo: 'troca', campo: campo('ordem', { cadastro: 'perguntas' }) },
   alteracao_de_status_de_pergunta: { tipo: 'situacao', campo: 'ativa' },
   edicao_de_sugestoes_do_comentario: { tipo: 'edicao', campos: DAS_SUGESTOES_DO_COMENTARIO },
+  edicao_da_pergunta_nps: { tipo: 'troca', campo: campo('texto') },
   exportacao_de_resumo: EXPORTACAO,
   exportacao_de_resumo_em_pdf: EXPORTACAO,
   exportacao_de_respostas: EXPORTACAO,
