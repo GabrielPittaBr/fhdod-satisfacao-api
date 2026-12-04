@@ -172,7 +172,7 @@ describe('GET /api/v1/auth/demonstracao', () => {
 })
 
 describe('POST /api/v1/auth/demonstracao', () => {
-  it('entra na conta do perfil sem a senha, com o refresh no cookie protegido e a linha do login', async () => {
+  it('entra na conta do perfil sem a senha, com o refresh no cookie protegido e a linha do login sem o IP', async () => {
     const { contas, setores } = await criarContasDeDemonstracao()
 
     const resposta = await entrarNaDemonstracao('GESTOR')
@@ -193,7 +193,7 @@ describe('POST /api/v1/auth/demonstracao', () => {
       usuarioId: contas.GESTOR.id,
       entidadeId: String(contas.GESTOR.id),
       setoresDoAutor: [setores.internacao.id, setores.prontoAtendimento.id].sort((a, b) => a - b),
-      ip: IP,
+      ip: null,
     })
   })
 
@@ -363,6 +363,17 @@ describe('as contas de demonstração, com a entrada ligada', () => {
     expect(resposta.body.erro).toMatchObject({ codigo: 'CONFLITO', mensagem: MENSAGEM_CONTA_DE_DEMONSTRACAO })
     const depois = await prisma.usuario.findUniqueOrThrow({ where: { id: contas.VISUALIZADOR.id } })
     expect(depois.senhaHash).toBe(contas.VISUALIZADOR.senhaHash)
+  })
+
+  it('a auditoria não grava o IP de ninguém, nem de quem entra com e-mail e senha', async () => {
+    const pessoa = await criarUsuario({ perfil: 'SUPER_ADMIN' })
+    await request(app)
+      .post('/api/v1/auth/login')
+      .set('X-Forwarded-For', IP)
+      .send({ email: pessoa.email, senha: SENHA_DE_TESTE })
+
+    const login = await prisma.auditoria.findFirstOrThrow({ where: { usuarioId: pessoa.id } })
+    expect(login.ip).toBeNull()
   })
 
   it('o login com e-mail e senha continua valendo para as contas de demonstração', async () => {
