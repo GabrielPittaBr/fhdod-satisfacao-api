@@ -11,8 +11,13 @@ import type { Granularidade } from './dashboard.schemas'
 
 // As consultas do dashboard. Só contam: o NPS e a média saem das regras de `src/shared/rules/`, no service. Os
 // `::int` fazem as contagens chegarem como `number`, e não como `BigInt`.
+//
+// Desde o ticket 30, a avaliação pode parar antes da nota de 0 a 10. O NPS e o número que o acompanha contam só
+// as avaliações com a nota (`count(r.nps)` ignora a nula); as notas de 1 a 5 e as notas baixas contam todas.
 
 export interface ContagemDoResumo extends ContagemDoNps {
+  /** Todas as avaliações, concluídas ou não; o `total` é o das que chegaram à nota de 0 a 10. */
+  avaliacoes: number
   neutros: number
   notasBaixas: number
   baixissimas: number
@@ -62,9 +67,9 @@ const PERIODOS: Record<Granularidade, { unidade: string; passo: string }> = {
   MES: { unidade: 'month', passo: '1 month' },
 }
 
-/** As colunas com as contagens do NPS de um grupo de respostas `r`. */
+/** As colunas com as contagens do NPS de um grupo de respostas `r`: só as com a nota de 0 a 10. */
 const CONTAGEM_DO_NPS = Prisma.sql`
-  count(r.id)::int AS total,
+  count(r.nps)::int AS total,
   (count(r.id) FILTER (WHERE r.nps >= ${PROMOTOR_A_PARTIR_DE}))::int AS promotores,
   (count(r.id) FILTER (WHERE r.nps <= ${DETRATOR_ATE}))::int AS detratores`
 
@@ -103,6 +108,7 @@ export const dashboardRepository = {
         WHERE i.tipo = 'ESCALA_1_5'
       )
       SELECT ${CONTAGEM_DO_NPS},
+             count(r.id)::int AS avaliacoes,
              (count(r.id) FILTER (WHERE r.nps > ${DETRATOR_ATE} AND r.nps < ${PROMOTOR_A_PARTIR_DE}))::int
                AS neutros,
              (count(r.id) FILTER (WHERE r.classificacao IN ('BAIXA', 'BAIXISSIMA')))::int AS "notasBaixas",
@@ -116,13 +122,16 @@ export const dashboardRepository = {
     return contagem
   },
 
-  /** As contagens de cada setor com respostas nos filtros e no escopo, com o nome do setor. */
+  /**
+   * As contagens de cada setor com notas de 0 a 10 nos filtros e no escopo, com o nome do setor. O setor só com
+   * avaliações interrompidas não tem NPS para mostrar e não vem.
+   */
   npsPorSetor(filtros: FiltrosDoDashboard, setorIds: readonly number[] | null): Promise<ContagemDoSetor[]> {
     return prisma.$queryRaw<ContagemDoSetor[]>`
       SELECT r.setor_id AS "setorId", s.nome AS setor, ${CONTAGEM_DO_NPS}
       FROM respostas r
       JOIN setores s ON s.id = r.setor_id
-      WHERE ${condicoesDoPainel(filtros, setorIds)}
+      WHERE ${condicoesDoPainel(filtros, setorIds)} AND r.nps IS NOT NULL
       GROUP BY r.setor_id, s.nome`
   },
 

@@ -297,6 +297,9 @@ export async function semearDemonstracao(
               nps,
               classificacao,
               enviadoEm,
+              // A avaliação concluída é gravada de uma vez, com a nota; a interrompida, sem ela.
+              concluidaEm: nps === null ? null : enviadoEm,
+              atualizadoEm: enviadoEm,
               chaveIdempotencia,
             }),
           ),

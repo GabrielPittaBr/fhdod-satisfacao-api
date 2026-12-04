@@ -424,6 +424,7 @@ describe('PATCH /setores/:id/status', () => {
         dataAtendimento: new Date('2026-11-20'),
         turnoId: turno.id,
         nps: 9,
+        concluidaEm: new Date(),
         classificacao: 'NORMAL',
         chaveIdempotencia: randomUUID(),
       },

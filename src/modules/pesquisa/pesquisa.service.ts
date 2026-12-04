@@ -10,22 +10,28 @@ import { cifrar } from '../../shared/security/crypto'
 import { gerarTokenOpaco, hashDoToken } from '../../shared/security/tokens'
 import {
   pesquisaRepository,
-  type NovaResposta,
+  type AvaliacaoDoEnvioGeral,
+  type Classificar,
+  type Mudanca,
   type NovoComplemento,
+  type NovoItem,
   type PerguntaDaPesquisa,
   type RespostaGravada,
   type RespostaGravadaComChave,
 } from './pesquisa.repository'
 import {
   MENSAGEM_JA_ENVIADA,
+  MENSAGEM_NOTA_ANTES_DO_COMPLEMENTO,
   MENSAGEM_PESQUISA_INDISPONIVEL,
+  MENSAGEM_PRAZO_DA_AVALIACAO,
   MENSAGEM_PRAZO_DO_COMPLEMENTO,
   MENSAGEM_TURNO,
   MENSAGENS_DO_COMPLEMENTO,
   MENSAGENS_DO_ENVIO_GERAL,
   MENSAGENS_DOS_ITENS,
   RESPOSTAS_SIM_NAO,
-  VALIDADE_DO_COMPLEMENTO_MS,
+  VALIDADE_DO_TOKEN_MS,
+  type AvaliacaoGravada,
   type Complemento,
   type EnvioGeral,
   type EnvioResposta,
@@ -34,6 +40,7 @@ import {
   type PesquisaPublica,
   type RespostaCriada,
   type RespostaCriadaDoSetor,
+  type RespostaDaPergunta,
 } from './pesquisa.schemas'
 
 /** O setor do endereço, se existir e estiver ativo; senão, 404 com a mensagem que o paciente vê. */
@@ -43,17 +50,33 @@ async function setorAtivo(slug: string) {
   return setor
 }
 
-/** Um token de complemento novo: só o hash vai para o banco; o token sai uma vez, na resposta. */
+/** O fim do prazo do token, para uma gravação feita `agora`: 30 minutos depois dela. */
+function prazoDoToken(agora = new Date()): Date {
+  return new Date(agora.getTime() + VALIDADE_DO_TOKEN_MS)
+}
+
+/** Um token da avaliação novo: só o hash vai para o banco; o token sai uma vez, na resposta. */
 function novoToken() {
   const token = gerarTokenOpaco()
-  return { token, hash: hashDoToken(token), expiraEm: new Date(Date.now() + VALIDADE_DO_COMPLEMENTO_MS) }
+  return { token, hash: hashDoToken(token), expiraEm: prazoDoToken() }
 }
 
 function criada(
-  { id, classificacao }: RespostaGravada,
+  { id, classificacao, concluidaEm }: RespostaGravada,
   { token, expiraEm }: ReturnType<typeof novoToken>,
 ): RespostaCriada {
-  return { id, classificacao, tokenComplemento: token, expiraEm: expiraEm.toISOString() }
+  return {
+    id,
+    classificacao,
+    concluida: concluidaEm !== null,
+    tokenComplemento: token,
+    expiraEm: expiraEm.toISOString(),
+  }
+}
+
+/** A conta da classificação com os limites das configurações, para as gravações que a refazem no banco. */
+function classificador(configuracoes: Configuracoes): Classificar {
+  return (nps, notas) => classificarNota(nps, notas, configuracoes)
 }
 
 /**
@@ -74,7 +97,7 @@ function perguntaPublica(
 }
 
 type ItemEnviado = EnvioResposta['itens'][number]
-type ItemGravado = NovaResposta['itens'][number]
+type ItemGravado = NovoItem
 
 /** As notas de 1 a 5 dos itens, que entram na classificação com o NPS. */
 function notasDosItens(itens: ItemGravado[]): number[] {
@@ -175,19 +198,105 @@ function conferirItens(itens: ItemEnviado[], perguntas: PerguntaDaPesquisa[], co
 }
 
 /**
- * A mesma chave chegou de novo (toque duplo ou reenvio depois de uma queda de rede): devolve a avaliação
- * gravada, com um token novo no lugar do anterior. Com a chave usada em outro setor, ou com o complemento já
- * feito, não há o que devolver: 409.
+ * Os itens de um envio para uma avaliação do setor, conferidos com as perguntas ativas dele; com um problema,
+ * 400, com todos os problemas de uma vez.
  */
-async function reenviada(gravada: RespostaGravada, setorId: number): Promise<RespostaCriada> {
+async function itensConferidos(setorId: number, itens: ItemEnviado[]) {
+  const [perguntas, configuracoes] = await Promise.all([
+    pesquisaRepository.perguntasAtivas(setorId),
+    pesquisaRepository.lerConfiguracoes(),
+  ])
+  const { gravaveis, detalhes } = conferirItens(itens, perguntas, configuracoes)
+  if (detalhes.length > 0) throw AppError.validacao(detalhes)
+  return { gravaveis, configuracoes }
+}
+
+/**
+ * A mesma chave chegou de novo: um toque duplo, um reenvio depois de uma queda de rede, ou o envio com tudo de
+ * uma vez, que o front manda na nota quando uma gravação no meio falhou.
+ *
+ * - Na avaliação ainda sem a nota, o envio entra: as respostas dele trocam as da mesma pergunta e, com a nota,
+ *   a avaliação é concluída e as respostas que não vieram saem, porque o envio com a nota é a avaliação inteira.
+ * - Na avaliação concluída, nada muda: ela volta como foi gravada.
+ *
+ * Nos dois casos, com um token novo no lugar do anterior. Com a chave usada em outro setor, ou com o
+ * complemento já feito, não há o que devolver: 409.
+ */
+async function reenviada(
+  gravada: RespostaGravada,
+  setorId: number,
+  envio: Pick<EnvioResposta, 'chaveIdempotencia' | 'itens' | 'nps'>,
+): Promise<RespostaCriada> {
+  if (gravada.setorId !== setorId) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
   const token = novoToken()
-  if (
-    gravada.setorId !== setorId ||
-    !(await pesquisaRepository.trocarToken(gravada.id, token.hash, token.expiraEm))
-  ) {
+
+  let atual = gravada
+  if (gravada.concluidaEm === null) {
+    const { gravaveis, configuracoes } = await itensConferidos(setorId, envio.itens)
+    const completada = await pesquisaRepository.completar(
+      {
+        id: gravada.id,
+        itens: gravaveis,
+        nps: envio.nps ?? null,
+        tokenComplementoHash: token.hash,
+        tokenComplementoExpiraEm: token.expiraEm,
+      },
+      new Date(),
+      classificador(configuracoes),
+    )
+    if (completada) return criada(completada, token)
+    // Outro pedido concluiu a avaliação no meio do caminho: ela volta como foi concluída.
+    atual = (await pesquisaRepository.buscarPorChave(envio.chaveIdempotencia)) ?? gravada
+  }
+
+  if (!(await pesquisaRepository.trocarToken(atual.id, token.hash, token.expiraEm))) {
     throw AppError.conflito(MENSAGEM_JA_ENVIADA)
   }
-  return criada(gravada, token)
+  return criada(atual, token)
+}
+
+/** A avaliação que o token abre, ainda sem a nota; sem token, ou com um que não vale, 401; concluída, 409. */
+async function avaliacaoAberta(id: number, token: string | undefined) {
+  if (!token) throw AppError.naoAutenticado(MENSAGEM_PRAZO_DA_AVALIACAO)
+  const hash = hashDoToken(token)
+  const agora = new Date()
+  const avaliacao = await pesquisaRepository.buscarPeloToken(id, hash, agora)
+  if (!avaliacao) throw AppError.naoAutenticado(MENSAGEM_PRAZO_DA_AVALIACAO)
+  if (avaliacao.concluidaEm !== null) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
+  return { avaliacao, hash, agora }
+}
+
+/**
+ * Grava a mudança pelo token e devolve a avaliação com a classificação refeita e o novo prazo do token. Se a
+ * gravação não aconteceu, o token venceu (401) ou outro pedido concluiu a avaliação no meio do caminho (409).
+ */
+async function gravarPeloToken(
+  id: number,
+  hash: string,
+  agora: Date,
+  mudanca: Mudanca,
+  configuracoes: Configuracoes,
+): Promise<AvaliacaoGravada> {
+  const expiraEm = prazoDoToken(agora)
+  const gravada = await pesquisaRepository.mudar(
+    id,
+    hash,
+    agora,
+    expiraEm,
+    mudanca,
+    classificador(configuracoes),
+  )
+  if (!gravada) {
+    const atual = await pesquisaRepository.buscarPeloToken(id, hash, new Date())
+    if (atual?.concluidaEm) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
+    throw AppError.naoAutenticado(MENSAGEM_PRAZO_DA_AVALIACAO)
+  }
+  return {
+    id: gravada.id,
+    classificacao: gravada.classificacao,
+    concluida: gravada.concluidaEm !== null,
+    expiraEm: expiraEm.toISOString(),
+  }
 }
 
 /** Um setor do envio geral, já conferido: o que veio no pedido e o ID do setor ativo daquele endereço. */
@@ -213,19 +322,17 @@ async function setoresDoEnvio(enviados: EnvioGeral['setores']): Promise<SetorEnv
 }
 
 /**
- * As chaves do envio geral chegaram de novo (toque duplo ou reenvio depois de uma queda de rede). Só há o que
- * devolver se todas já foram gravadas, cada uma no setor da mesma posição: aí as avaliações voltam com tokens
- * novos, trocados juntos. Uma parte das chaves gravada, uma chave de outro setor ou uma avaliação já
- * complementada dão 409, sem gravar nada.
+ * O envio geral chegou de novo, com todas as avaliações já concluídas (toque duplo ou reenvio depois de uma
+ * queda de rede): elas voltam como foram gravadas, com tokens novos, trocados juntos. Uma avaliação já
+ * complementada dá 409, sem trocar nada.
  */
 async function reenviadasGerais(
-  gravadas: RespostaGravadaComChave[],
+  gravadas: Map<string, RespostaGravadaComChave>,
   setores: SetorEnviado[],
 ): Promise<RespostaCriadaDoSetor[]> {
-  const porChave = new Map(gravadas.map((gravada) => [gravada.chaveIdempotencia, gravada]))
-  const trocas = setores.map(({ slug, setorId, chaveIdempotencia }) => {
-    const gravada = porChave.get(chaveIdempotencia)
-    if (!gravada || gravada.setorId !== setorId) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
+  const trocas = setores.map(({ slug, chaveIdempotencia }) => {
+    const gravada = gravadas.get(chaveIdempotencia)
+    if (!gravada) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
     return { slug, gravada, token: novoToken() }
   })
   const trocou = await pesquisaRepository.trocarTokens(
@@ -294,15 +401,16 @@ export const pesquisaService = {
   },
 
   /**
-   * Grava a avaliação, classificada, com os itens e o hash de um token de complemento de 30 minutos. A chave
-   * de idempotência é conferida antes de tudo: o reenvio devolve a gravada, mesmo que uma pergunta tenha sido
-   * desativada no meio do caminho. Dois envios simultâneos com a mesma chave caem no único do banco, e o
-   * segundo também devolve a gravada.
+   * Cria a avaliação na primeira resposta, ou de uma vez, com a nota de 0 a 10: classificada pelo que tem, com
+   * os itens e o hash de um token da avaliação, que vale 30 minutos depois da última gravação. Sem a nota, ela
+   * fica aberta; com a nota, nasce concluída. A chave de idempotência é conferida antes de tudo: o reenvio
+   * segue o `reenviada`. Dois envios simultâneos com a mesma chave caem no único do banco, e o segundo também
+   * segue o `reenviada`.
    */
   async enviar(slug: string, envio: EnvioResposta): Promise<RespostaCriada> {
     const setor = await setorAtivo(slug)
     const jaGravada = await pesquisaRepository.buscarPorChave(envio.chaveIdempotencia)
-    if (jaGravada) return reenviada(jaGravada, setor.id)
+    if (jaGravada) return reenviada(jaGravada, setor.id, envio)
 
     const [perguntas, turnoExiste, configuracoes] = await Promise.all([
       pesquisaRepository.perguntasAtivas(setor.id),
@@ -314,14 +422,18 @@ export const pesquisaService = {
     if (detalhes.length > 0) throw AppError.validacao(detalhes)
 
     const token = novoToken()
+    const agora = new Date()
+    const nps = envio.nps ?? null
     try {
       const gravada = await pesquisaRepository.criar({
         setorId: setor.id,
         canal: envio.canal,
         dataAtendimento: new Date(`${envio.dataAtendimento}T00:00:00Z`),
         turnoId: envio.turnoId,
-        nps: envio.nps,
-        classificacao: classificarNota(envio.nps, notasDosItens(gravaveis), configuracoes),
+        nps,
+        classificacao: classificarNota(nps, notasDosItens(gravaveis), configuracoes),
+        enviadoEm: agora,
+        concluidaEm: nps === null ? null : agora,
         chaveIdempotencia: envio.chaveIdempotencia,
         tokenComplementoHash: token.hash,
         tokenComplementoExpiraEm: token.expiraEm,
@@ -332,22 +444,37 @@ export const pesquisaService = {
       if (!ehErroDoPrisma(erro, 'valorRepetido')) throw erro
       const gravadaAoMesmoTempo = await pesquisaRepository.buscarPorChave(envio.chaveIdempotencia)
       if (!gravadaAoMesmoTempo) throw erro
-      return reenviada(gravadaAoMesmoTempo, setor.id)
+      return reenviada(gravadaAoMesmoTempo, setor.id, envio)
     }
   },
 
   /**
-   * Grava a avaliação da pesquisa geral: uma resposta por setor escolhido, todas com a mesma nota, data, turno
-   * e canal, e cada uma com os itens do próprio setor, a classificação pelas notas dele e um token de
-   * complemento. As chaves são conferidas antes dos itens, como no envio de um setor; e as respostas entram
-   * numa transação só. Dois envios simultâneos com as mesmas chaves caem no único do banco, e o segundo
-   * devolve as gravadas.
+   * A nota de 0 a 10 da pesquisa geral, que vale para todos os setores escolhidos: conclui a avaliação de cada
+   * setor que já nasceu, na primeira resposta dele (achada pela chave daquela criação), e cria a dos setores sem
+   * resposta, todas com a mesma nota; cada uma com os itens do próprio setor, a classificação pelas notas dele e
+   * um token. As chaves são conferidas antes dos itens, como no envio de um setor, e tudo entra numa transação
+   * só.
+   *
+   * O reenvio com todas as avaliações já concluídas as devolve como foram gravadas, com tokens novos. Uma chave
+   * de outro setor, ou só parte das avaliações concluída, dá 409. Se outro pedido gravar ou concluir uma delas
+   * ao mesmo tempo, o envio é refeito uma vez, com o que ficou gravado.
    */
-  async enviarGeral(envio: EnvioGeral): Promise<RespostaCriadaDoSetor[]> {
+  async enviarGeral(envio: EnvioGeral, tentativa = 1): Promise<RespostaCriadaDoSetor[]> {
     const setores = await setoresDoEnvio(envio.setores)
     const chaves = setores.map(({ chaveIdempotencia }) => chaveIdempotencia)
-    const jaGravadas = await pesquisaRepository.buscarPorChaves(chaves)
-    if (jaGravadas.length > 0) return reenviadasGerais(jaGravadas, setores)
+    const gravadas = new Map(
+      (await pesquisaRepository.buscarPorChaves(chaves)).map((gravada) => [
+        gravada.chaveIdempotencia,
+        gravada,
+      ]),
+    )
+    const deOutroSetor = setores.some(
+      ({ setorId, chaveIdempotencia }) => (gravadas.get(chaveIdempotencia)?.setorId ?? setorId) !== setorId,
+    )
+    if (deOutroSetor) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
+    const concluidas = [...gravadas.values()].filter(({ concluidaEm }) => concluidaEm !== null).length
+    if (concluidas === setores.length) return reenviadasGerais(gravadas, setores)
+    if (concluidas > 0) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
 
     const [perguntasPorSetor, turnoExiste, configuracoes] = await Promise.all([
       pesquisaRepository.perguntasAtivasDosSetores(setores.map(({ setorId }) => setorId)),
@@ -365,38 +492,130 @@ export const pesquisaService = {
     if (detalhes.length > 0) throw AppError.validacao(detalhes)
 
     const dataAtendimento = new Date(`${envio.dataAtendimento}T00:00:00Z`)
-    try {
-      const gravadas = await pesquisaRepository.criarVarias(
-        avaliacoes.map(({ setorId, chaveIdempotencia, itens, token }) => ({
-          setorId,
-          canal: envio.canal,
-          dataAtendimento,
-          turnoId: envio.turnoId,
-          nps: envio.nps,
-          classificacao: classificarNota(envio.nps, notasDosItens(itens), configuracoes),
-          chaveIdempotencia,
+    const agora = new Date()
+    const operacoes = avaliacoes.map(
+      ({ setorId, chaveIdempotencia, itens, token }): AvaliacaoDoEnvioGeral => {
+        const tokenDaAvaliacao = {
           tokenComplementoHash: token.hash,
           tokenComplementoExpiraEm: token.expiraEm,
-          itens,
-        })),
+        }
+        const aberta = gravadas.get(chaveIdempotencia)
+        if (aberta) return { concluir: { id: aberta.id, itens, nps: envio.nps, ...tokenDaAvaliacao } }
+        return {
+          criar: {
+            setorId,
+            canal: envio.canal,
+            dataAtendimento,
+            turnoId: envio.turnoId,
+            nps: envio.nps,
+            classificacao: classificarNota(envio.nps, notasDosItens(itens), configuracoes),
+            enviadoEm: agora,
+            concluidaEm: agora,
+            chaveIdempotencia,
+            ...tokenDaAvaliacao,
+            itens,
+          },
+        }
+      },
+    )
+
+    try {
+      const concluidasAgora = await pesquisaRepository.concluirGeral(
+        operacoes,
+        agora,
+        classificador(configuracoes),
       )
-      return gravadas.map((gravada, indice) => ({
-        slug: avaliacoes[indice]!.slug,
-        ...criada(gravada, avaliacoes[indice]!.token),
-      }))
+      if (concluidasAgora) {
+        return concluidasAgora.map((gravada, indice) => ({
+          slug: avaliacoes[indice]!.slug,
+          ...criada(gravada, avaliacoes[indice]!.token),
+        }))
+      }
     } catch (erro) {
       if (!ehErroDoPrisma(erro, 'valorRepetido')) throw erro
-      const gravadasAoMesmoTempo = await pesquisaRepository.buscarPorChaves(chaves)
-      if (gravadasAoMesmoTempo.length === 0) throw erro
-      return reenviadasGerais(gravadasAoMesmoTempo, setores)
+    }
+    // Outro pedido gravou ou concluiu uma das avaliações ao mesmo tempo: o envio é refeito com o que ficou.
+    if (tentativa > 1) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
+    return pesquisaService.enviarGeral(envio, tentativa + 1)
+  },
+
+  /**
+   * Grava, pelo token, a resposta de uma pergunta ativa do setor da avaliação, ou a troca pela nova, com as
+   * regras de valor do envio. A avaliação concluída não muda mais (409), como no fluxo de antes, em que as
+   * respostas iam junto com a nota. Devolve a classificação refeita e o novo prazo do token.
+   */
+  async gravarResposta(
+    id: number,
+    perguntaId: number,
+    token: string | undefined,
+    resposta: RespostaDaPergunta,
+  ): Promise<AvaliacaoGravada> {
+    const { avaliacao, hash, agora } = await avaliacaoAberta(id, token)
+    const [perguntas, configuracoes] = await Promise.all([
+      pesquisaRepository.perguntasAtivas(avaliacao.setorId),
+      pesquisaRepository.lerConfiguracoes(),
+    ])
+    const { gravaveis, detalhes } = conferirItens([{ ...resposta, perguntaId }], perguntas, configuracoes)
+    const [item] = gravaveis
+    if (!item) {
+      // O problema do item, no campo do pedido: a pergunta (`itens.0`) vem do endereço; o valor, do corpo.
+      throw AppError.validacao(
+        detalhes.map(({ campo, mensagem }) => ({
+          campo: campo === 'itens.0' ? 'perguntaId' : campo.replace(/^itens\.0\./, ''),
+          mensagem,
+        })),
+      )
+    }
+    return gravarPeloToken(id, hash, agora, { tipo: 'item', item }, configuracoes)
+  },
+
+  /**
+   * Apaga, pelo token, a resposta de uma pergunta, quando a pessoa volta e pula. Sem resposta para apagar, nada
+   * muda. Como na gravação, a avaliação concluída dá 409.
+   */
+  async apagarResposta(id: number, perguntaId: number, token: string | undefined): Promise<AvaliacaoGravada> {
+    const { hash, agora } = await avaliacaoAberta(id, token)
+    const configuracoes = await pesquisaRepository.lerConfiguracoes()
+    return gravarPeloToken(id, hash, agora, { tipo: 'apagar', perguntaId }, configuracoes)
+  },
+
+  /**
+   * Grava, pelo token, a nota de 0 a 10, que conclui a avaliação: depois dela, as respostas não mudam mais, e o
+   * token vale para o complemento. A mesma nota de novo devolve a avaliação como está; uma nota diferente, 409.
+   */
+  async concluir(id: number, token: string | undefined, nps: number): Promise<AvaliacaoGravada> {
+    if (!token) throw AppError.naoAutenticado(MENSAGEM_PRAZO_DA_AVALIACAO)
+    const hash = hashDoToken(token)
+    const agora = new Date()
+    const avaliacao = await pesquisaRepository.buscarPeloToken(id, hash, agora)
+    if (!avaliacao) throw AppError.naoAutenticado(MENSAGEM_PRAZO_DA_AVALIACAO)
+
+    if (avaliacao.concluidaEm !== null) {
+      if (avaliacao.nps !== nps) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
+      return {
+        id,
+        classificacao: avaliacao.classificacao,
+        concluida: true,
+        expiraEm: (avaliacao.tokenComplementoExpiraEm ?? prazoDoToken(agora)).toISOString(),
+      }
+    }
+
+    const configuracoes = await pesquisaRepository.lerConfiguracoes()
+    try {
+      return await gravarPeloToken(id, hash, agora, { tipo: 'nota', nps }, configuracoes)
+    } catch (erro) {
+      // Outro pedido concluiu a avaliação no meio do caminho: com a mesma nota, ela volta como está.
+      if (!(erro instanceof AppError) || erro.status !== 409) throw erro
+      return pesquisaService.concluir(id, token, nps)
     }
   },
 
   /**
-   * Anexa o comentário, o pedido de retorno ou os dois à avaliação, com o token de complemento do envio, uma
-   * vez só e dentro do prazo. O tamanho do comentário é conferido antes de usar o token: um texto longo demais
-   * dá 400, e a pessoa pode corrigir e mandar de novo. O telefone vai cifrado, só com os dígitos, e com os 4
-   * últimos em claro; o pedido de retorno nasce `NOVO`. Sem token, ou com um que não vale mais, 401.
+   * Anexa o comentário, o pedido de retorno ou os dois à avaliação concluída, com o token da avaliação, uma vez
+   * só e dentro do prazo. O tamanho do comentário é conferido antes de usar o token: um texto longo demais dá
+   * 400, e a pessoa pode corrigir e mandar de novo. O telefone vai cifrado, só com os dígitos, e com os 4
+   * últimos em claro; o pedido de retorno nasce `NOVO`. Sem token, ou com um que não vale mais, 401; antes da
+   * nota de 0 a 10, 409.
    */
   async complementar(id: number, token: string | undefined, complemento: Complemento): Promise<void> {
     if (!token) throw AppError.naoAutenticado(MENSAGEM_PRAZO_DO_COMPLEMENTO)
@@ -412,6 +631,11 @@ export const pesquisaService = {
     }
 
     const agora = new Date()
+    const hash = hashDoToken(token)
+    const avaliacao = await pesquisaRepository.buscarPeloToken(id, hash, agora)
+    if (!avaliacao) throw AppError.naoAutenticado(MENSAGEM_PRAZO_DO_COMPLEMENTO)
+    if (avaliacao.concluidaEm === null) throw AppError.conflito(MENSAGEM_NOTA_ANTES_DO_COMPLEMENTO)
+
     const gravar: NovoComplemento = { comentario }
     if (contato) {
       const digitos = digitosDoTelefone(contato.telefone)
@@ -422,7 +646,7 @@ export const pesquisaService = {
       }
     }
 
-    if (!(await pesquisaRepository.complementar(id, hashDoToken(token), agora, gravar))) {
+    if (!(await pesquisaRepository.complementar(id, hash, agora, gravar))) {
       throw AppError.naoAutenticado(MENSAGEM_PRAZO_DO_COMPLEMENTO)
     }
   },

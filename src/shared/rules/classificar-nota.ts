@@ -28,15 +28,17 @@ function gravidade(valor: number, limiteBaixissima: number, limiteBaixa: number)
 
 /**
  * Classifica uma avaliação: vale a pior entre a do NPS (0 a 10) e a de cada nota de 1 a 5 ("Configurações do
- * sistema", no plano). É a única regra de nota baixa da API; o front exibe o que ela devolve.
+ * sistema", no plano). A avaliação interrompida, sem o NPS (`null`), é classificada só pelas notas de 1 a 5; sem
+ * nota nenhuma, é normal. É a única regra de nota baixa da API; o front exibe o que ela devolve.
  */
 export function classificarNota(
-  nps: number,
+  nps: number | null,
   notas: readonly number[],
   limites: LimitesDeNota,
 ): Classificacao {
   const pior = Math.max(
-    gravidade(nps, limites.nps_limite_baixissima, limites.nps_limite_baixa),
+    0,
+    ...(nps === null ? [] : [gravidade(nps, limites.nps_limite_baixissima, limites.nps_limite_baixa)]),
     ...notas.map((nota) => gravidade(nota, limites.escala_limite_baixissima, limites.escala_limite_baixa)),
   )
   return CLASSIFICACOES[pior]

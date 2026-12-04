@@ -5,9 +5,13 @@ import { validate } from '../../middlewares/validate'
 import { pesquisaController } from './pesquisa.controller'
 import {
   abrirPesquisa,
+  apagarRespostaDaPergunta,
   complementarResposta,
   enviarResposta,
   enviarRespostasGerais,
+  gravarNota,
+  gravarRespostaDaPergunta,
+  MAXIMO_DE_SETORES_NO_ENVIO,
 } from './pesquisa.schemas'
 
 /**
@@ -16,8 +20,12 @@ import {
  */
 export function criarPesquisaRoutes(): Router {
   const router = Router()
-  // Um contador só para os dois envios: a pesquisa geral não abre uma cota a mais para o mesmo IP.
-  const limiteDeEnvios = criarLimiteDeEnvios(env.RATE_LIMIT_ALLOWLIST)
+  // Um contador só para as duas criações: a pesquisa geral não abre uma cota a mais para o mesmo IP. Ela conta
+  // uma vez, pela chave da pesquisa geral, mesmo criando a avaliação de cada setor numa chamada: a primeira
+  // chamada com a chave conta, e as seguintes passam, até uma por setor e mais o envio da nota.
+  const limiteDeEnvios = criarLimiteDeEnvios(env.RATE_LIMIT_ALLOWLIST, {
+    chamadasDaPesquisaGeral: MAXIMO_DE_SETORES_NO_ENVIO + 1,
+  })
 
   router.get('/publico/pesquisa', pesquisaController.abrirGeral)
   router.get('/publico/setores/:slug/pesquisa', validate(abrirPesquisa), pesquisaController.abrir)
@@ -33,7 +41,19 @@ export function criarPesquisaRoutes(): Router {
     validate(enviarRespostasGerais),
     pesquisaController.enviarGeral,
   )
-  // Sem limite por IP: só passa quem tem o token de um envio, que já entrou no limite, e o token vale uma vez.
+  // Sem limite por IP: só passa quem tem o token da avaliação, que nasceu numa criação, já contada no limite.
+  router.put(
+    '/publico/respostas/:id/itens/:perguntaId',
+    validate(gravarRespostaDaPergunta),
+    pesquisaController.gravarResposta,
+  )
+  router.delete(
+    '/publico/respostas/:id/itens/:perguntaId',
+    validate(apagarRespostaDaPergunta),
+    pesquisaController.apagarResposta,
+  )
+  router.put('/publico/respostas/:id/nps', validate(gravarNota), pesquisaController.concluir)
+  // O complemento usa o token uma vez só.
   router.post(
     '/publico/respostas/:id/complemento',
     validate(complementarResposta),

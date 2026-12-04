@@ -3,7 +3,7 @@ import request from 'supertest'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
-import { MENSAGENS_DOS_ITENS } from '../../src/modules/pesquisa/pesquisa.schemas'
+import { MENSAGEM_SEM_RESPOSTA, MENSAGENS_DOS_ITENS } from '../../src/modules/pesquisa/pesquisa.schemas'
 import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia } from '../../src/shared/rules/calendario'
 import { hashDoToken } from '../../src/shared/security/tokens'
@@ -261,6 +261,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
     expect(criada).toEqual({
       id: expect.any(Number) as number,
       classificacao: 'BAIXA',
+      concluida: true,
       tokenComplemento: expect.stringMatching(/^[\w-]{43}$/) as string,
       expiraEm: expect.any(String) as string,
     })
@@ -284,6 +285,8 @@ describe('POST /publico/setores/:slug/respostas', () => {
       tokenComplementoExpiraEm: new Date(criada.expiraEm),
       itens: [],
     })
+    // Com a nota, a avaliação nasce concluída: a primeira resposta e a conclusão são o mesmo instante.
+    expect(gravada.concluidaEm).toEqual(gravada.enviadoEm)
     expect(JSON.stringify(gravada)).not.toContain(criada.tokenComplemento)
   })
 
@@ -391,12 +394,10 @@ describe('POST /publico/setores/:slug/respostas', () => {
     expect(criadaDe(baixaPeloLimiteDoBanco).classificacao).toBe('BAIXA')
   })
 
-  it('NPS ausente ou fora de 0 a 10: 400 em `nps`, sem gravar', async () => {
+  it('NPS fora de 0 a 10: 400 em `nps`, sem gravar', async () => {
     const { setor, turno } = await cenario()
-    const { nps: _semNps, ...semNps } = envio(turno.id)
 
     for (const corpo of [
-      semNps,
       envio(turno.id, { nps: 11 }),
       envio(turno.id, { nps: -1 }),
       envio(turno.id, { nps: 7.5 }),
@@ -407,6 +408,17 @@ describe('POST /publico/setores/:slug/respostas', () => {
       expect(resposta.status).toBe(400)
       expect(erroDe(resposta).detalhes).toEqual([{ campo: 'nps', mensagem: 'Obrigatório, de 0 a 10' }])
     }
+    expect(await prisma.resposta.count()).toBe(0)
+  })
+
+  it('sem o NPS e sem resposta nenhuma: 400 em `itens`, sem gravar (avaliação vazia não existe)', async () => {
+    const { setor, turno } = await cenario()
+    const { nps: _semNps, ...semNps } = envio(turno.id)
+
+    const resposta = await enviar(setor.slug, semNps)
+
+    expect(resposta.status).toBe(400)
+    expect(erroDe(resposta).detalhes).toEqual([{ campo: 'itens', mensagem: MENSAGEM_SEM_RESPOSTA }])
     expect(await prisma.resposta.count()).toBe(0)
   })
 
@@ -421,7 +433,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
         chaveIdempotencia: 'abc',
         canal: 'WHATSAPP',
         dataAtendimento: amanha.toISOString().slice(0, 10),
-        nps: undefined,
+        nps: 11,
       }),
     )
 

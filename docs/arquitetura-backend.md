@@ -96,7 +96,7 @@ No Express 5, um erro lançado numa função `async` chega sozinho ao `error-han
 | **Schema como fonte única** (validação + documentação) | `*.schemas.ts`, `validate.ts`, `*.docs.ts`, `openapi.json` | O schema que valida é o que documenta: a documentação não fica desatualizada, e o front recebe os tipos | Segurança, manutenibilidade |
 | **Tratamento centralizado de erros** | `AppError` ([`app-error.ts`](../src/shared/errors/app-error.ts)), [`error-handler.ts`](../src/middlewares/error-handler.ts), `traduzirErroDoPrisma` | Um formato de erro; detalhe interno nunca vaza (500 com mensagem genérica, detalhe só no log) | Segurança |
 | **Chave de idempotência** | `respostas.chave_idempotencia`, `pesquisa.service.ts` | Clique duplo ou rede instável não duplicam a avaliação | Confiabilidade |
-| **Token de uso único com expiração** | Complemento da pesquisa, `pesquisaRepository.complementar` | Só quem acabou de responder anexa comentário e telefone, uma vez, em 30 minutos | Segurança |
+| **Token com expiração deslizante, gasto no último uso** | Token da avaliação: `pesquisaRepository.mudar` (cada resposta e a nota) e `complementar` | Só quem está respondendo grava as respostas seguintes, a nota e, uma vez, o comentário e o telefone, até 30 minutos depois da última gravação | Segurança |
 | **Access token + refresh token rotativo** | Módulo `auth`, [`tokens.ts`](../src/shared/security/tokens.ts) | Sessão curta e revogável, sem guardar o token no banco (só o hash) | Segurança |
 | **Configuração validada ao iniciar** (fail-fast) | [`src/config/env.ts`](../src/config/env.ts) | Sem uma variável, a API nem sobe: o erro aparece na hora, não em produção | Confiabilidade |
 | **Regras puras** | [`src/shared/rules/`](../src/shared/rules/) | NPS, classificação e médias sem dependência de banco ou HTTP, cada uma com teste unitário | Manutenibilidade |
@@ -123,7 +123,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Token de acesso (JWT) | Memória do navegador, enviado em `Authorization: Bearer` | 15 min | Se vazar, expira logo; leva só o ID do usuário |
 | Refresh token | Cookie `HttpOnly`, `Secure` e `SameSite=Strict`, só em `/api/v1/auth`; no banco, só o hash SHA-256 | 7 dias, trocado a cada uso | O JavaScript não lê o cookie, e o banco permite revogar na hora |
 | Token da TV | No link da tela, depois do `#` (nunca chega aos logs); no banco, só o hash | Até a tela ser desativada | A TV não tem quem digite senha e só lê números agregados |
-| Token do complemento | Devolvido no envio da pesquisa; no banco, só o hash | 30 min, uso único | Só quem acabou de responder anexa comentário e telefone |
+| Token da avaliação (o antigo token do complemento) | Devolvido na criação da avaliação, na primeira resposta; no banco, só o hash | 30 min depois da última gravação; o complemento o gasta | Só quem está respondendo grava as respostas seguintes, a nota, o comentário e o telefone |
 
 - Senhas com **argon2id** (`@node-rs/argon2`), mínimo de 10 caracteres com letras e números; a conta nasce com senha provisória e troca obrigatória.
 - **Logout, desativação da conta e troca de senha revogam todas as sessões** da pessoa.
@@ -171,7 +171,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Login, refresh rotativo, logout, sessão revogada, limite de tentativas | `tests/integration/auth.test.ts`, `src/shared/security/tokens.test.ts`, `password.test.ts` |
 | Permissão por perfil e escopo de setor (401, 403, listas sem outro setor) | `tests/integration/permissoes.test.ts`, `src/shared/constants/permissoes.test.ts` e o teste de cada módulo |
 | Cadeia de middlewares, formato do erro, 404, corpo grande | `tests/integration/middlewares.test.ts`, `respostas-e-erros.test.ts` |
-| Limite de envios, isca, idempotência, token do complemento | `tests/integration/pesquisa.test.ts`, `pesquisa-geral.test.ts`, `complemento.test.ts` |
+| Limite de envios, isca, idempotência, token da avaliação e do complemento | `tests/integration/pesquisa.test.ts`, `pesquisa-geral.test.ts`, `complemento.test.ts`, `gravacao-de-cada-resposta.test.ts` |
 | Cifra do telefone e revelação auditada | `src/shared/security/crypto.test.ts`, `tests/integration/contatos.test.ts` |
 | Entrada maliciosa tratada como dado | `tests/integration/injecao.test.ts` |
 

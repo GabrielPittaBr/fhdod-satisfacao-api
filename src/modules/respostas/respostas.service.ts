@@ -55,6 +55,7 @@ export const respostasService = {
     usuario: UsuarioAutenticado,
     {
       classificacao,
+      situacao,
       comComentario,
       comRetorno,
       pagina,
@@ -66,7 +67,7 @@ export const respostasService = {
   ): Promise<{ respostas: RespostaResumo[]; meta: Meta }> {
     const { respostas, total } = await respostasRepository.listar(
       filtros,
-      { classificacao, comComentario, comRetorno },
+      { classificacao, situacao, comComentario, comRetorno },
       { ordenarPor, ordem },
       { pagina, porPagina },
       usuario.setorIds,

@@ -33,9 +33,9 @@ As divergências do levantamento foram resolvidas assim. Cada regra já vem com 
 
 | Regra | Decisão | O que muda no sistema |
 | --- | --- | --- |
-| Pergunta obrigatória | NPS de 0 a 10: “De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?” | Coluna `nps` obrigatória (NOT NULL) na tabela de respostas; o NPS não é uma pergunta editável pelos gestores |
-| Ordem | A pesquisa fecha com o NPS | A resposta é gravada ao confirmar o NPS; comentário e telefone chegam depois, como complemento |
-| Demais perguntas | Todas podem ser puladas | A validação exige só o NPS; perguntas puladas não geram registro |
+| Pergunta obrigatória | NPS de 0 a 10: “De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?”, obrigatório para terminar a pesquisa | Coluna `nps` na tabela de respostas, vazia só na avaliação interrompida antes da nota; um CHECK amarra a nota à conclusão (`concluida_em`). O NPS não é uma pergunta editável pelos gestores |
+| Ordem | A pesquisa fecha com o NPS, e cada resposta é gravada na hora em que é dada | A avaliação nasce na primeira resposta (ou na nota, se a pessoa pulou todas as perguntas); cada resposta seguinte é gravada ou trocada na hora, e a nota de 0 a 10 conclui a avaliação. Quem para no meio deixa as respostas que deu: elas contam nas médias e nas notas baixas, e não no NPS. Comentário e telefone chegam depois da nota, como complemento |
+| Demais perguntas | Todas podem ser puladas | Para concluir, a validação exige só o NPS; perguntas puladas não geram registro, e voltar e pular uma pergunta apaga a resposta dela. Avaliação sem resposta nenhuma não existe: quem abre a pesquisa e sai sem responder não deixa registro |
 | Notas baixas | Escala 1 a 5: 3 ou menos é baixa, 1 é baixíssima. NPS: 0 a 6 é baixa, 0 a 2 é baixíssima | Uma única função de classificação, dentro da API; limites guardados no banco e ajustáveis |
 | Motivo da nota ruim | Na escala de 1 a 5, a nota 1 ou 2 pergunta “Quer contar o que não foi bom?”, numa caixa de texto que dá para pular | Coluna `motivo` em `resposta_itens`, opcional; o limite (`escala_motivo_ate_nota`, 2) fica nas configurações, e a pesquisa o recebe da API, em cada pergunta de 1 a 5. O motivo não muda a classificação e é texto do paciente, como o comentário: aparece só para quem vê as respostas, nunca na TV nem no PDF do resumo |
 | Sugestões de resposta | Frases prontas para a pessoa não precisar escrever: no motivo da nota ruim e no comentário depois da nota de 0 a 10. Tocar numa sugestão põe a frase na caixa de texto, onde dá para mudá-la | O catálogo de frases fica no front; a API guarda só as escolhidas, até 5 por lista, com até 80 caracteres cada e sem repetir: as do motivo na pergunta de 1 a 5 (`perguntas.sugestoes`) e as do comentário no setor, uma lista por tipo (`setores.sugestoes_do_comentario`, em JSONB). A pesquisa as recebe da API. O motivo e o comentário continuam texto livre |
@@ -561,7 +561,7 @@ Os totens saem pelo mesmo IP do hospital. Esse IP entra numa lista de exceção 
 
 ## Modelo de dados (PostgreSQL)
 
-O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), e a fase 2 acrescenta mais 2. Cada resposta guarda o NPS numa coluna obrigatória e copia o texto das perguntas respondidas, para o histórico nunca mudar de sentido.
+O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), e a fase 2 acrescenta mais 2. Cada avaliação guarda o NPS numa coluna própria, vazia só quando a pessoa parou antes da nota, e copia o texto das perguntas respondidas, para o histórico nunca mudar de sentido.
 
 | Tabela | Guarda | Campos principais | Regras | Fase |
 | --- | --- | --- | --- | --- |
@@ -572,7 +572,7 @@ O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), e a fase 2 acresce
 | categorias | Etapas comparáveis entre setores | id, nome (único), ordem, ativa | Seed: Recepção, Triagem, Enfermagem, Médico, Higiene e Limpeza, Estrutura, Tempo de Espera | MVP |
 | turnos | Períodos do dia | id, nome, hora\_inicio, hora\_fim, ordem | Seed: Manhã (07:00–13:00), Tarde (13:00–19:00) e Noite (19:00–07:00), os da planilha de escala; a importação das escalas propõe o ajuste quando a planilha trouxer outros horários | MVP |
 | perguntas | Perguntas de cada setor | id, setor\_id, categoria\_id, texto, tipo, opcoes (text[]), sugestoes (text[]), ordem, ativa | Tipos: ESCALA\_1\_5, SIM\_NAO, MULTIPLA\_ESCOLHA, TEXTO; nunca apagada fisicamente. As sugestões, as frases prontas do motivo, só na escala de 1 a 5 | MVP |
-| respostas | Um envio de pesquisa | id, setor\_id, canal, data\_atendimento, turno\_id, nps, classificacao, enviado\_em, chave\_idempotencia (única), token\_complemento\_hash, token\_complemento\_expira\_em | `nps` obrigatório, de 0 a 10; canal WEB ou TOTEM (WHATSAPP no futuro) | MVP |
+| respostas | A avaliação de um setor | id, setor\_id, canal, data\_atendimento, turno\_id, nps, classificacao, enviado\_em, concluida\_em, atualizado\_em, chave\_idempotencia (única), token\_complemento\_hash, token\_complemento\_expira\_em | `nps` de 0 a 10, vazio só na avaliação interrompida: a nota e o `concluida_em` existem juntos (CHECK). `enviado_em` é o instante da primeira resposta. O token, chamado de complemento por história, é o da avaliação. Canal WEB ou TOTEM (WHATSAPP no futuro) | MVP |
 | resposta\_itens | Cada pergunta respondida | id, resposta\_id, pergunta\_id, categoria\_id, pergunta\_texto, tipo, valor\_numero, valor\_texto | Cópia do texto e da categoria no momento da resposta; um item por pergunta em cada resposta | MVP |
 | comentarios | Elogio, reclamação ou sugestão | id, resposta\_id (único), tipo, texto (até 500 caracteres), categoria\_id | Tipos: ELOGIO, RECLAMACAO, SUGESTAO, OUTRO | MVP |
 | contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, observacoes, resolvido\_em | No MVP todo pedido fica NOVO; o fluxo de status entra na fase 2 | MVP |
@@ -602,15 +602,16 @@ Neste volume, qualquer um dos dois bancos dá conta com folga. O que pesou foi o
 
 ### Decisões do modelo
 
-- **NPS como coluna, não como pergunta.** Fica obrigatório no próprio banco, nenhum gestor consegue apagá-lo e o cálculo vira uma consulta simples.
+- **NPS como coluna, não como pergunta.** Fica no próprio banco, com o CHECK de 0 a 10, nenhum gestor consegue apagá-lo e o cálculo vira uma consulta simples. Ele só fica vazio na avaliação interrompida, e outro CHECK amarra a nota à conclusão: `(nps IS NULL) = (concluida_em IS NULL)`.
+- **Avaliação gravada aos poucos.** A avaliação nasce na primeira resposta, e as seguintes entram em `resposta_itens` na hora, uma linha por pergunta: trocar a resposta atualiza a linha, e pular a pergunta depois de respondê-la apaga a linha. A classificação é refeita a cada gravação, com o que a avaliação tem até ali. A avaliação que ficou sem resposta nenhuma (a pessoa apagou a única que deu) continua no banco, aberta, mas não aparece no painel nem nos números.
 - **Respostas em linhas, não em JSONB.** Cada pergunta respondida vira uma linha em `resposta_itens`, com a categoria e a nota em colunas próprias. Setores com perguntas diferentes não pedem coluna nova: pergunta nova é só mais uma linha em `perguntas`. Num JSONB, cada relatório teria de abrir o documento de cada resposta, e as notas ficariam sem a chave estrangeira da pergunta e sem o CHECK de 1 a 5, justo o que as médias por setor e categoria usam. O JSONB fica com o que varia de formato e não entra nos cálculos: `configuracoes.valor`, `auditoria.dados` e, na fase 2, `notificacoes.payload`. Se um tipo de pergunta precisar de ajustes próprios no futuro (rótulos da escala, condição para aparecer), eles cabem numa coluna JSONB da pergunta.
 - **Motivo no próprio item.** O motivo de uma nota ruim de 1 a 5 é uma coluna de `resposta_itens` (`motivo`, texto, nula), e não outra tabela: é no máximo um por pergunta respondida e só existe junto da nota que explica.
 - **Sugestões onde elas são escolhidas.** As do motivo ficam na própria pergunta (`perguntas.sugestoes`, `text[]`), como as opções: são de uma pergunta só e mudam com ela. As do comentário são do setor, uma lista para cada tipo de comentário, num JSONB (`setores.sugestoes_do_comentario`): não entram em conta nenhuma e são lidas inteiras, então uma tabela só traria junções. O tipo que falta no JSONB vale a lista vazia. A frase escolhida vai para o texto, sem guardar qual foi: saber as mais usadas pediria outra coluna.
 - **Cópia do texto da pergunta.** Se um gestor reescrever uma pergunta, as respostas antigas continuam mostrando o que o paciente leu. Mudar o tipo de uma pergunta já respondida é bloqueado: cria-se outra.
 - **Exclusão lógica** (`ativo = false`) em setores, perguntas, categorias e usuários, para o histórico nunca perder referências. A exceção é a tela de TV: nada aponta para ela, e a excluída sai do banco de verdade. A linha da auditoria guarda o nome, a situação, a criação e o último acesso dela.
 - **IDs inteiros autoincrementais.** São simples e eficientes; as rotas públicas usam slugs e tokens, então nenhum ID fica exposto ao paciente.
-- **Datas.** `enviado_em` como `timestamptz` (o instante exato, guardado em UTC) e `data_atendimento` como `date`. Os relatórios convertem para o horário de Brasília na consulta, com `AT TIME ZONE 'America/Sao_Paulo'`. No Prisma, `DateTime` vira `timestamp` sem fuso por padrão; por isso as colunas de instante levam `@db.Timestamptz(3)`.
-- **Restrições CHECK** (`nps` entre 0 e 10, `valor_numero` entre 1 e 5) são escritas em SQL na migration, porque o Prisma não as declara no schema.
+- **Datas.** `enviado_em` como `timestamptz` (o instante exato da primeira resposta, guardado em UTC), `concluida_em` (o da nota de 0 a 10) e `atualizado_em` (o da última gravação) também, e `data_atendimento` como `date`. Os relatórios convertem para o horário de Brasília na consulta, com `AT TIME ZONE 'America/Sao_Paulo'`. No Prisma, `DateTime` vira `timestamp` sem fuso por padrão; por isso as colunas de instante levam `@db.Timestamptz(3)`.
+- **Restrições CHECK** (`nps` entre 0 e 10, a nota junto da conclusão, `valor_numero` entre 1 e 5) são escritas em SQL na migration, porque o Prisma não as declara no schema.
 - **Índices** em `respostas(setor_id, enviado_em)`, `respostas(data_atendimento)`, `resposta_itens(categoria_id)` e `contatos_retorno(status)`, os filtros mais usados no dashboard. No PostgreSQL, ao contrário do MySQL, chave estrangeira não cria índice sozinha: as colunas usadas para buscar os registros filhos (`resposta_itens.resposta_id`, `perguntas.setor_id`, `usuario_setores.setor_id`, `refresh_tokens.usuario_id`) ganham `@@index` no schema.
 - **Maiúsculas e minúsculas.** O PostgreSQL diferencia maiúsculas ao comparar texto, e o MySQL não. O e-mail é gravado em minúsculas pelo service, e as categorias têm índice único sobre `lower(nome)`, escrito na migration como os CHECKs.
 - **UTF-8** em tudo, que no PostgreSQL já cobre acentos e emojis dos comentários.
@@ -625,9 +626,11 @@ model Resposta {
   canal                    Canal
   dataAtendimento          DateTime      @map("data_atendimento") @db.Date
   turnoId                  Int           @map("turno_id")
-  nps                      Int           @db.SmallInt
+  nps                      Int?          @db.SmallInt
   classificacao            Classificacao
   enviadoEm                DateTime      @default(now()) @map("enviado_em") @db.Timestamptz(3)
+  concluidaEm              DateTime?     @map("concluida_em") @db.Timestamptz(3)
+  atualizadoEm             DateTime      @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
   chaveIdempotencia        String        @unique @map("chave_idempotencia") @db.Uuid
   tokenComplementoHash     String?       @map("token_complemento_hash") @db.VarChar(64)
   tokenComplementoExpiraEm DateTime?     @map("token_complemento_expira_em") @db.Timestamptz(3)
@@ -692,10 +695,13 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | GET | `/auth/me` | Logado | Usuário, perfil, permissões e setores | MVP |
 | PATCH | `/auth/senha` | Logado | Troca a própria senha | MVP |
 | GET | `/publico/setores/:slug/pesquisa` | Público | Setor, perguntas ativas em ordem, turnos, texto do NPS, limites e tempos do totem | MVP |
-| POST | `/publico/setores/:slug/respostas` | Público, com limite | Grava as respostas e o NPS; devolve a classificação e o token de complemento | MVP |
+| POST | `/publico/setores/:slug/respostas` | Público, com limite | Cria a avaliação na primeira resposta, sem o NPS, ou grava tudo de uma vez, com o NPS; devolve a classificação, se ficou concluída e o token da avaliação | MVP |
+| PUT | `/publico/respostas/:id/itens/:perguntaId` | Token da avaliação | Grava ou troca a resposta de uma pergunta; devolve a classificação até ali | MVP |
+| DELETE | `/publico/respostas/:id/itens/:perguntaId` | Token da avaliação | Apaga a resposta da pergunta que a pessoa voltou e pulou | MVP |
+| PUT | `/publico/respostas/:id/nps` | Token da avaliação | Grava a nota de 0 a 10 e conclui a avaliação; devolve a classificação final | MVP |
 | GET | `/publico/pesquisa` | Público | Pesquisa geral: setores ativos com as perguntas, turnos e texto do NPS | MVP |
-| POST | `/publico/respostas` | Público, com limite | Grava a avaliação de um ou mais setores, com uma nota para todos; devolve a classificação e o token de complemento de cada um | MVP |
-| POST | `/publico/respostas/:id/complemento` | Token de complemento | Anexa comentário e/ou telefone para retorno | MVP |
+| POST | `/publico/respostas` | Público, com limite | Grava a nota de 0 a 10 na avaliação de um ou mais setores, numa transação só: conclui as que já nasceram e cria as outras; devolve a classificação e o token de cada uma | MVP |
+| POST | `/publico/respostas/:id/complemento` | Token da avaliação, depois da nota | Anexa comentário e/ou telefone para retorno | MVP |
 | GET | `/tv/indicadores` | Token da TV | Indicadores gerais agregados, sem comentários | MVP |
 | GET | `/setores` | Logado, com escopo | Setores visíveis ao usuário | MVP |
 | POST | `/setores` | setores:gerenciar | Cria o setor e o slug | MVP |
@@ -711,12 +717,12 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | PUT | `/setores/:setorId/perguntas/ordem` | perguntas:gerenciar + escopo | Salva a nova ordem | MVP |
 | PATCH | `/perguntas/:id/status` | perguntas:gerenciar + escopo | Ativa ou desativa | MVP |
 | GET, PUT | `/setores/:setorId/sugestoes-do-comentario` | perguntas:gerenciar + escopo | Lê e troca as sugestões do comentário no fim da pesquisa do setor, uma lista por tipo; a troca fica na auditoria | MVP |
-| GET | `/respostas` | respostas:ver + escopo | Lista com filtros e paginação | MVP |
-| GET | `/respostas/:id` | respostas:ver + escopo | Detalhe com itens e comentário; telefone mascarado | MVP |
+| GET | `/respostas` | respostas:ver + escopo | Lista com filtros e paginação, com a situação de cada avaliação (concluída ou interrompida antes da nota) | MVP |
+| GET | `/respostas/:id` | respostas:ver + escopo | Detalhe com itens e comentário; telefone mascarado; na interrompida, a nota vazia | MVP |
 | GET | `/contatos` | contatos:ver | Pedidos de retorno com filtros | MVP |
 | POST | `/contatos/:id/revelar-telefone` | contatos:ver | Mostra o número completo e registra na auditoria | MVP |
 | PATCH | `/contatos/:id/status` | contatos:gerenciar | Avança o status do retorno | Fase 2 |
-| GET | `/dashboard/resumo` | dashboard:ver + escopo | NPS, total, promotores, neutros, detratores, médias e notas baixas | MVP |
+| GET | `/dashboard/resumo` | dashboard:ver + escopo | NPS, quem deu a nota, total de avaliações, promotores, neutros, detratores, médias e notas baixas | MVP |
 | GET | `/dashboard/nps-por-setor` | dashboard:ver + escopo | NPS e volume de cada setor | MVP |
 | GET | `/dashboard/evolucao` | dashboard:ver + escopo | Série por dia, semana ou mês | MVP |
 | GET | `/dashboard/categorias` | dashboard:ver + escopo | Média e % de notas 4 e 5 por categoria e setor | MVP |
@@ -786,7 +792,33 @@ X-Complemento-Token: kZ3pX9...
 }
 ```
 
-Se a mesma `chaveIdempotencia` chegar duas vezes, a API devolve a resposta já gravada em vez de criar outra. Isso protege contra clique duplo e reenvio após queda de rede.
+Se a mesma `chaveIdempotencia` chegar duas vezes, a API devolve a avaliação já gravada em vez de criar outra, com um token novo. Isso protege contra clique duplo e reenvio após queda de rede. Com a avaliação ainda aberta, o reenvio com a nota completa a avaliação com o que veio nele: é o envio com tudo de uma vez, que o front usa quando uma gravação do meio falhou.
+
+### Exemplo: cada resposta gravada na hora
+
+A primeira resposta cria a avaliação, sem o `nps`. A rota devolve `"concluida": false` e o token da avaliação, que vale até 30 minutos depois da última gravação:
+
+```json
+POST /api/v1/publico/setores/pronto-atendimento/respostas
+{ "chaveIdempotencia": "4b7e0c1a-...", "canal": "WEB", "dataAtendimento": "2026-11-10", "turnoId": 1,
+  "itens": [{ "perguntaId": 12, "valorNumero": 4 }] }
+
+PUT /api/v1/publico/respostas/845/itens/13
+X-Complemento-Token: kZ3pX9...
+{ "valorNumero": 2, "motivo": "Ninguém me disse quanto ia demorar." }
+
+DELETE /api/v1/publico/respostas/845/itens/13      (a pessoa voltou e pulou)
+X-Complemento-Token: kZ3pX9...
+
+PUT /api/v1/publico/respostas/845/nps
+X-Complemento-Token: kZ3pX9...
+{ "nps": 6 }
+
+200 OK
+{ "data": { "id": 845, "classificacao": "BAIXA", "concluida": true, "expiraEm": "2026-11-10T14:52:00Z" } }
+```
+
+Sem o token, com um vencido ou com o de outra avaliação, a gravação dá 401. Depois da nota, as respostas não mudam mais (409); repetir a mesma nota devolve a avaliação como está.
 
 ## Front-end
 
@@ -824,12 +856,12 @@ No celular, a pesquisa termina no agradecimento; no totem, ela volta sozinha ao 
 
 1. **Abertura:** o front busca `GET /publico/setores/:slug/pesquisa`, com perguntas, turnos, limites e tempos. Na pesquisa geral (`/avaliar`), busca `GET /publico/pesquisa`, e a abertura é a escolha dos setores, um ou mais.
 2. **Data e turno:** no celular, botões “Hoje”, “Ontem” e “Outra data” e os turnos em botões. No totem não há essa tela: vale a data de hoje e o turno do horário atual.
-3. **Perguntas do setor:** uma por tela, na ordem da jornada. Um toque responde e avança, e o botão “Pular” fica sempre visível. Na escala de 1 a 5, a nota até o `motivo.ateNota` da pergunta (no padrão, 1 e 2) abre antes “Quer contar o que não foi bom?”, com uma caixa de texto opcional e as sugestões da pergunta (`motivo.sugestoes`) como botões acima dela; o motivo vai no item da resposta. Na pesquisa geral, vêm as perguntas de cada setor escolhido, um setor depois do outro, na ordem em que a pessoa os escolheu, com o nome do setor acima de cada pergunta.
-4. **NPS de 0 a 10:** obrigatório, em botões grandes (duas linhas no celular). Ao tocar, a resposta é enviada. Na pesquisa geral, a nota é dada uma vez e o `POST /publico/respostas` grava uma avaliação por setor escolhido.
+3. **Perguntas do setor:** uma por tela, na ordem da jornada. Um toque responde e avança, e o botão “Pular” fica sempre visível. Na escala de 1 a 5, a nota até o `motivo.ateNota` da pergunta (no padrão, 1 e 2) abre antes “Quer contar o que não foi bom?”, com uma caixa de texto opcional e as sugestões da pergunta (`motivo.sugestoes`) como botões acima dela; o motivo vai no item da resposta. Cada resposta é gravada na hora: a primeira cria a avaliação (`POST /publico/setores/:slug/respostas`, sem a nota), as seguintes vão pelo token dela (`PUT /publico/respostas/:id/itens/:perguntaId`), e voltar e pular uma pergunta respondida apaga a resposta (`DELETE` no mesmo endereço). Na pesquisa geral, vêm as perguntas de cada setor escolhido, um setor depois do outro, na ordem em que a pessoa os escolheu, com o nome do setor acima de cada pergunta; a avaliação de cada setor nasce na primeira resposta dele, com a `chaveDaPesquisaGeral` que o front gera na abertura.
+4. **NPS de 0 a 10:** obrigatório para terminar, em botões grandes (duas linhas no celular). Ao tocar, `PUT /publico/respostas/:id/nps` conclui a avaliação; se alguma gravação do meio falhou, o front manda tudo de uma vez pela criação, com a mesma chave. Na pesquisa geral, a nota é dada uma vez e o `POST /publico/respostas` a grava em todos os setores escolhidos: conclui as avaliações que já nasceram e cria as dos setores sem resposta.
 5. **Comentário e telefone:** se a avaliação for baixa, “Quer contar o que aconteceu?”; se não for, “Quer deixar um elogio ou uma sugestão?”. As sugestões do tipo escolhido, as do setor do comentário, aparecem como botões acima da caixa de texto. Depois, “Quer que o hospital entre em contato?”, com telefone e consentimento: na web, para todos; no totem, só na avaliação baixa. Na pesquisa geral com mais de um setor, o comentário pergunta “Sobre qual setor?”, e o comentário e o telefone vão para a avaliação desse setor.
 6. **Agradecimento:** mensagem curta; no totem, contagem regressiva e reinício.
 
-Gravar no NPS garante o dado principal mesmo se a pessoa desistir no comentário. O complemento usa um token de uso único que expira em 30 minutos.
+Gravar cada resposta na hora guarda o que a pessoa respondeu mesmo se ela desistir no meio: a avaliação interrompida conta nas médias e nas notas baixas, e não no NPS. O token da avaliação vale até 30 minutos depois da última gravação, e o complemento o gasta: comentário e telefone só uma vez, e só depois da nota.
 
 ### Modo totem
 
@@ -842,7 +874,7 @@ Gravar no NPS garante o dado principal mesmo se a pessoa desistir no comentário
 ### Painel
 
 - Menu lateral que mostra só o que o perfil pode acessar.
-- Dashboard: cartões de NPS, total de respostas, promotores, neutros, detratores e notas baixas; NPS por setor; evolução mensal; médias por categoria; ranking de melhores e piores pontos; comentários recentes.
+- Dashboard: cartões de NPS, total de respostas, promotores, neutros, detratores e notas baixas; NPS por setor; evolução mensal; médias por categoria; ranking de melhores e piores pontos; comentários recentes. O NPS, os promotores, os neutros e os detratores contam só as avaliações com a nota de 0 a 10, e o número ao lado do NPS é o de quem deu a nota (no dashboard, na TV e nas exportações); as médias, as notas 4 e 5, as categorias, o ranking e as notas baixas contam todas as notas gravadas, de avaliações concluídas ou interrompidas. O resumo traz também o total de avaliações.
 - Filtros no topo (período, base da data, setor, turno, canal) ficam na URL. Assim a mesma visão pode ser compartilhada, e a exportação sai exatamente com o que está na tela.
 - Perguntas: lista arrastável para ordenar, prévia no formato do celular e aviso quando passar de 8 perguntas ativas, sem bloquear.
 - Setores: links da pesquisa e do totem e QR Code prontos para imprimir; e, para o Super Admin, o link geral (`/avaliar`), também com QR Code.
@@ -897,7 +929,7 @@ O login usa um token de acesso curto e um refresh token rotativo em cookie. Cada
 | Token de acesso (JWT) | Memória do navegador | 15 min | Se vazar, expira logo; a API valida sem consultar sessões no banco |
 | Refresh token | Cookie HttpOnly, com o hash no banco | 7 dias, trocado a cada uso | O JavaScript não lê o cookie, e o banco permite revogar na hora |
 | Token da TV | Link da tela, depois do `#`, com o hash no banco | Até ser desativado | A TV não tem quem digite senha e só lê números agregados |
-| Token de complemento | Resposta do envio da pesquisa | 30 min, uso único | Só quem acabou de responder consegue anexar comentário e telefone |
+| Token da avaliação (o antigo token de complemento) | Resposta da criação da avaliação, com o hash no banco | 30 min depois da última gravação; o complemento o gasta | Só quem está respondendo grava as respostas seguintes, a nota, o comentário e o telefone |
 
 Sessão guardada no servidor também funcionaria. O JWT foi escolhido porque o mesmo padrão atende integrações futuras, como o WhatsApp, sem depender de cookie. Provedores externos (Auth0, Keycloak) trariam custo e dependência sem ganho para um grupo pequeno de usuários internos.
 
@@ -947,7 +979,7 @@ Exportação e TV Wall entram no MVP. E-mail, tempo real por SSE e WhatsApp já 
 ### Exportação (MVP)
 
 - Gerada no backend, com os mesmos filtros e o mesmo escopo do dashboard: só se exporta o que o usuário pode ver.
-- **Excel** (`exceljs`), um arquivo com abas: Resumo (indicadores e filtros aplicados), Respostas (uma linha por envio), Itens (uma linha por pergunta respondida) e Comentários. Telefones só aparecem para quem tem `contatos:ver`.
+- **Excel** (`exceljs`), um arquivo com abas: Resumo (indicadores e filtros aplicados), Respostas (uma linha por avaliação, com a coluna “Concluída” e a nota vazia na interrompida), Itens (uma linha por pergunta respondida) e Comentários. Telefones só aparecem para quem tem `contatos:ver`.
 - **PDF** (`pdfmake`): uma ou duas páginas com indicadores, NPS por setor, médias por categoria, filtros usados, data e autor. Gráficos no PDF ficam para a fase 3.
 - O arquivo é gerado na hora e enviado em streaming, e cada exportação vai para a auditoria.
 - No backend porque o navegador não precisa baixar milhares de linhas, e a regra de permissão não pode depender do front.
@@ -1009,7 +1041,7 @@ Todo código entra por pull request revisado e só é aceito com lint, tipos, te
 | Tipo | Ferramenta | O que cobre | Fase |
 | --- | --- | --- | --- |
 | Unitário | Vitest | Classificação de notas, cálculo do NPS, mapa de permissões e regras dos services | MVP |
-| Integração | Vitest + Supertest + PostgreSQL de teste | Login e refresh; envio da pesquisa (NPS obrigatório, idempotência, complemento); bloqueio por setor; exportação | MVP |
+| Integração | Vitest + Supertest + PostgreSQL de teste | Login e refresh; pesquisa (cada resposta gravada na hora, a nota que conclui, idempotência, complemento); bloqueio por setor; exportação | MVP |
 | Componentes | Vitest + Testing Library | Escala de rostinhos, NPS e etapas da pesquisa | Fase 2 |
 | Ponta a ponta | Playwright | Paciente responde no celular e no totem; gestor cria pergunta e a vê no dashboard | Fase 2 |
 
@@ -1206,7 +1238,7 @@ O maior risco é o prazo. Se faltar tempo, o plano corta escopo, nunca seguranç
 | Prazo de quatro semanas | Funcionalidades incompletas na entrega | Prioridade fixa: pesquisa, painel, TV Wall, exportação. Se apertar, o PDF vira a primeira entrega da fase 2 |
 | Time com menos prática em PostgreSQL | Consulta de relatório errada ou lenta | O Prisma cobre o CRUD; o SQL dos relatórios fica concentrado nos repositories e é testado contra um PostgreSQL de verdade no CI |
 | Front e API fora de sincronia | Tela quebra depois de um deploy | `openapi.json` versionado e conferido no CI, tipos gerados no front e deploy da API antes do front |
-| Paciente desiste antes do NPS | Resposta perdida | Pesquisa curta, aviso ao gestor acima de 8 perguntas e botão “Pular” sempre à vista |
+| Paciente desiste antes do NPS | Sem a nota de 0 a 10 daquela pessoa | Cada resposta é gravada na hora: as notas dadas até ali contam nas médias e nas notas baixas. Pesquisa curta, aviso ao gestor acima de 8 perguntas e botão “Pular” sempre à vista. Um indicador de onde as pessoas param fica para outro ticket |
 | Rede instável no totem | Falha no envio | Mensagem clara e nova tentativa com a mesma chave de idempotência; fila offline na fase 3 |
 | Totens saindo pelo mesmo IP | Limite de envios bloqueia pacientes | IP do hospital na lista de exceção do rate limit |
 | Hospedagem indefinida | Atraso na homologação | Decidir até a semana 3; o Docker evita retrabalho |

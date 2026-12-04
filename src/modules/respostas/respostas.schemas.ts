@@ -17,11 +17,17 @@ export type OrdenacaoDasRespostas = (typeof ORDENACOES_DAS_RESPOSTAS)[number]
 
 export const ORDENS = ['asc', 'desc'] as const
 
+/** A avaliação chegou à nota de 0 a 10 ou parou antes dela. */
+export const SITUACOES_DA_AVALIACAO = ['CONCLUIDA', 'INTERROMPIDA'] as const
+
+export type SituacaoDaAvaliacao = (typeof SITUACOES_DA_AVALIACAO)[number]
+
 export type Ordem = (typeof ORDENS)[number]
 
 export const MENSAGENS_DA_LISTA = {
   ordenarPor: 'Ordene pela data do atendimento, pela data do envio ou pelo NPS',
   ordem: 'Escolha a ordem crescente ou decrescente',
+  situacao: 'Escolha concluídas ou interrompidas',
 } as const
 
 // ---------- Respostas ----------
@@ -47,7 +53,11 @@ export const comentarioDaRespostaSchema = z.object({
 
 const dataAtendimentoSchema = z.iso.date().meta({ description: 'O dia do atendimento, em AAAA-MM-DD.' })
 
-const npsDaRespostaSchema = z.number().int().meta({ description: 'A nota de 0 a 10.', example: 9 })
+const npsDaRespostaSchema = z
+  .number()
+  .int()
+  .nullable()
+  .meta({ description: 'A nota de 0 a 10; `null` na avaliação que parou antes dela.', example: 9 })
 
 const CAMPOS_DO_RESUMO = {
   id: z.number().int(),
@@ -58,7 +68,19 @@ const CAMPOS_DO_RESUMO = {
   turno: z.string().meta({ description: 'O nome do turno do atendimento.' }),
   nps: npsDaRespostaSchema,
   classificacao: classificacaoSchema,
-  enviadoEm: z.iso.datetime().meta({ description: 'O instante do envio da avaliação, em UTC.' }),
+  enviadoEm: z.iso.datetime().meta({
+    description:
+      'O instante da primeira resposta da avaliação, em UTC: desde o ticket 30, cada resposta é gravada na ' +
+      'hora, e a avaliação nasce na primeira.',
+  }),
+  concluida: z
+    .boolean()
+    .optional()
+    .meta({
+      description:
+        'A pessoa chegou à nota de 0 a 10. `false` na avaliação interrompida, que tem só as respostas dadas ' +
+        'até ali. A API sempre o manda; é opcional no contrato só para não quebrar quem já usava a lista.',
+    }),
   temComentario: z.boolean().meta({ description: 'O paciente deixou um comentário.' }),
   temMotivo: z
     .boolean()
@@ -185,6 +207,14 @@ const listaQuery = z
   .object({
     ...CAMPOS_DOS_FILTROS_DO_PAINEL,
     classificacao: classificacaoSchema.optional(),
+    situacao: z
+      .enum(SITUACOES_DA_AVALIACAO, { error: MENSAGENS_DA_LISTA.situacao })
+      .optional()
+      .meta({
+        description:
+          '`CONCLUIDA`: só as avaliações que chegaram à nota de 0 a 10; `INTERROMPIDA`: só as que pararam antes. ' +
+          'Sem ele, todas.',
+      }),
     comComentario: simOuNaoNaQuery.optional().meta({
       description: '`true`: só as avaliações com comentário; `false`: só as sem. Sem ele, todas.',
     }),
@@ -199,7 +229,7 @@ const listaQuery = z
       .meta({
         description:
           'O dia do atendimento, o instante do envio ou o NPS. No empate, a de ID maior primeiro na ordem ' +
-          '`desc` e a de ID menor na `asc`.',
+          '`desc` e a de ID menor na `asc`. Pelo NPS, as avaliações sem a nota vêm no fim, nas duas ordens.',
       }),
     ordem: z
       .enum(ORDENS, { error: MENSAGENS_DA_LISTA.ordem })

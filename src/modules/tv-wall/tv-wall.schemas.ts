@@ -107,7 +107,7 @@ export const excluirTela = { params: idParams }
 const mesSchema = z
   .object({
     nps: npsSchema,
-    total: z.number().int().meta({ description: 'Respostas do mês.' }),
+    total: z.number().int().meta({ description: 'Avaliações do mês com a nota de 0 a 10, as do NPS.' }),
     promotores: z.number().int().meta({ description: 'Respostas do mês com NPS 9 ou 10.' }),
     neutros: z.number().int().meta({ description: 'Respostas do mês com NPS 7 ou 8.' }),
     detratores: z.number().int().meta({ description: 'Respostas do mês com NPS de 0 a 6.' }),
@@ -128,7 +128,10 @@ const mesSchema = z
 const npsDoSetorSchema = z.object({
   setor: z.string().meta({ description: 'O nome do setor, também se ele estiver desativado.' }),
   nps: npsSchema,
-  total: z.number().int().meta({ description: 'Respostas do setor no mês.' }),
+  total: z
+    .number()
+    .int()
+    .meta({ description: 'Avaliações do setor no mês com a nota de 0 a 10, as do NPS.' }),
 })
 
 const destaqueSchema = z.object({
@@ -147,7 +150,7 @@ export const indicadoresTvSchema = z
     mes: mesSchema,
     npsPorSetor: z.array(npsDoSetorSchema).meta({
       description:
-        'O NPS de cada setor com respostas no mês, do maior para o menor; no empate, o de mais respostas e ' +
+        'O NPS de cada setor com notas de 0 a 10 no mês, do maior para o menor; no empate, o de mais notas e ' +
         'depois a ordem alfabética.',
     }),
     evolucao: z.array(pontoEvolucaoSchema).meta({

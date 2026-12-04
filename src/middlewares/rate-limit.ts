@@ -77,21 +77,68 @@ function ipSemPrefixo(req: Request): string {
   return (req.ip ?? '').replace(/^::ffff:/, '')
 }
 
+/** Um UUID, como o front gera a chave da pesquisa geral. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** A chave da pesquisa geral do corpo, se parecer um UUID. O limite vem antes da validação: o corpo é cru. */
+function chaveDaPesquisaGeral(req: Request): string | null {
+  const chave: unknown = (req.body as { chaveDaPesquisaGeral?: unknown } | undefined)?.chaveDaPesquisaGeral
+  return typeof chave === 'string' && UUID.test(chave) ? chave.toLowerCase() : null
+}
+
+export interface OpcoesDoLimiteDeEnvios {
+  /**
+   * Quantas chamadas com a mesma chave da pesquisa geral passam sem contar, depois da primeira, que conta: uma
+   * por setor que a pessoa pode escolher e mais o envio da nota. Passado esse número, elas voltam a contar.
+   */
+  chamadasDaPesquisaGeral: number
+}
+
 /**
- * Pesquisa pública: até 30 envios a cada 15 minutos por IP; o seguinte recebe 429 ("Segurança", no plano).
- * Conta todo envio, aceito ou não, para um robô não testar à vontade. Os IPs de `ipsSemLimite` (o
+ * Pesquisa pública: até 30 criações de avaliação a cada 15 minutos por IP; a seguinte recebe 429 ("Segurança",
+ * no plano). Conta toda criação, aceita ou não, para um robô não testar à vontade. Os IPs de `ipsSemLimite` (o
  * RATE_LIMIT_ALLOWLIST, com o IP do hospital, por onde saem os totens) ficam fora do limite.
+ *
+ * A pesquisa geral conta uma vez, mesmo criando a avaliação de cada setor numa chamada diferente: a primeira
+ * chamada com uma chave da pesquisa geral (`chaveDaPesquisaGeral`, no corpo) conta, e o mesmo IP com a mesma
+ * chave passa sem contar nas `chamadasDaPesquisaGeral` seguintes, até a janela da primeira acabar. As chaves
+ * contadas ficam na memória do processo, como o contador.
  *
  * ponytail: 30 por IP é folgado para uma pessoa e cobre vários celulares atrás do mesmo IP da operadora (CGNAT);
  * se o hospital vir pacientes barrados pela rede móvel, suba o número aqui.
  */
-export function criarLimiteDeEnvios(ipsSemLimite: readonly string[]): RequestHandler {
+export function criarLimiteDeEnvios(
+  ipsSemLimite: readonly string[],
+  { chamadasDaPesquisaGeral }: OpcoesDoLimiteDeEnvios,
+): RequestHandler {
   const semLimite = new Set(ipsSemLimite)
-  return limitarTentativas({
+  const limite = limitarTentativas({
     janelaMs: QUINZE_MINUTOS_MS,
     maximo: 30,
     chave: (req) => ipKeyGenerator(req.ip ?? ''),
     pular: (req) => semLimite.has(ipSemPrefixo(req)),
     mensagem: 'Muitas avaliações enviadas desta rede. Espere alguns minutos e tente de novo.',
   })
+  // `IP chave` de cada pesquisa geral já contada: até quando ela vale e quantas chamadas ainda passam sem contar.
+  const geraisContadas = new Map<string, { ate: number; restantes: number }>()
+
+  return (req, res, next) => {
+    const chave = chaveDaPesquisaGeral(req)
+    if (chave === null) return limite(req, res, next)
+
+    const agora = Date.now()
+    for (const [contada, { ate }] of geraisContadas) if (ate <= agora) geraisContadas.delete(contada)
+    const id = `${ipKeyGenerator(req.ip ?? '')} ${chave}`
+    const contada = geraisContadas.get(id)
+    if (contada && contada.restantes > 0) {
+      contada.restantes--
+      return next()
+    }
+    return limite(req, res, (erro?: unknown) => {
+      if (erro === undefined && !contada) {
+        geraisContadas.set(id, { ate: agora + QUINZE_MINUTOS_MS, restantes: chamadasDaPesquisaGeral })
+      }
+      next(erro)
+    })
+  }
 }

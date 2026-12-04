@@ -64,6 +64,7 @@ function pedir(rota: Rota, query: Query, token?: string) {
 interface Resumo {
   nps: number | null
   total: number
+  avaliacoes?: number
   promotores: number
   neutros: number
   detratores: number
@@ -458,6 +459,7 @@ describe('GET /dashboard/resumo', () => {
       // 4 promotores e 3 detratores em 10: 10%.
       nps: 10,
       total: 10,
+      avaliacoes: 10,
       promotores: 4,
       neutros: 3,
       detratores: 3,
@@ -474,6 +476,7 @@ describe('GET /dashboard/resumo', () => {
     expect(await resumo(NOVEMBRO, token)).toEqual({
       nps: null,
       total: 0,
+      avaliacoes: 0,
       promotores: 0,
       neutros: 0,
       detratores: 0,
@@ -1054,6 +1057,59 @@ describe('GET /dashboard/comentarios', () => {
       { campo: 'tipo', mensagem: MENSAGENS_DO_COMPLEMENTO.tipo },
       { campo: 'pagina', mensagem: 'Use um número de página a partir de 1' },
       { campo: 'porPagina', mensagem: 'Use de 1 a 100 itens por página' },
+    ])
+  })
+})
+
+describe('avaliações que pararam antes da nota de 0 a 10 (ticket 30)', () => {
+  it('o NPS e o número que o acompanha contam só quem deu a nota; as notas de 1 a 5 e as baixas contam todas', async () => {
+    const pronto = await criarSetor({ nome: 'Pronto Atendimento' })
+    const laboratorio = await criarSetor({ nome: 'Laboratório' })
+    const recepcao = await criarCategoria({ nome: 'Recepção' })
+    const turno = await criarTurno({ nome: 'Manhã' })
+    const doPronto = await criarPergunta({ setorId: pronto.id, categoriaId: recepcao.id })
+    const doLaboratorio = await criarPergunta({ setorId: laboratorio.id, categoriaId: recepcao.id })
+    const base = { turnoId: turno.id, dataAtendimento: '2026-11-10' }
+    await criarResposta({ ...base, setorId: pronto.id, nps: 10, nota: 5, perguntaIds: [doPronto.id] })
+    await criarResposta({
+      ...base,
+      setorId: pronto.id,
+      nps: null,
+      nota: 1,
+      perguntaIds: [doPronto.id],
+      classificacao: 'BAIXISSIMA',
+    })
+    // O Laboratório só tem uma avaliação interrompida: a nota dele conta, mas ele não tem NPS.
+    await criarResposta({
+      ...base,
+      setorId: laboratorio.id,
+      nps: null,
+      nota: 3,
+      perguntaIds: [doLaboratorio.id],
+      classificacao: 'BAIXA',
+    })
+    // Quem respondeu, voltou, pulou a única resposta e saiu não deixou avaliação: ela não conta em nada.
+    await criarResposta({ ...base, setorId: pronto.id, nps: null })
+    const token = await tokenDe({ perfil: 'SUPER_ADMIN' })
+
+    expect(await resumo(NOVEMBRO, token)).toEqual({
+      nps: 100,
+      total: 1,
+      avaliacoes: 3,
+      promotores: 1,
+      neutros: 0,
+      detratores: 0,
+      notasBaixas: 2,
+      baixissimas: 1,
+      // (5 + 1 + 3) / 3.
+      mediaEscala: 3,
+    })
+    expect(await npsPorSetor(NOVEMBRO, token)).toEqual([
+      { setorId: pronto.id, setor: 'Pronto Atendimento', nps: 100, total: 1 },
+    ])
+    expect(await totaisDasTresRotas(NOVEMBRO, token)).toEqual([1, 1, 1])
+    expect(await ler('categorias', NOVEMBRO, token)).toEqual([
+      expect.objectContaining({ categoria: 'Recepção', media: 3, total: 3 }),
     ])
   })
 })

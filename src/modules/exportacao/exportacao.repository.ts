@@ -31,8 +31,11 @@ export interface RespostaExportada {
   dataAtendimento: string
   turno: string
   canal: Canal
+  /** O instante da primeira resposta. */
   enviadoEm: Date
-  nps: number
+  /** `null` na avaliação que parou antes da nota de 0 a 10. */
+  nps: number | null
+  concluida: boolean
   classificacao: Classificacao
   tipoDoComentario: TipoComentario | null
   pediuRetorno: boolean
@@ -95,6 +98,7 @@ export const exportacaoRepository = {
     return prisma.$queryRaw<RespostaExportada[]>`
       SELECT r.id, s.nome AS setor, to_char(r.data_atendimento, 'YYYY-MM-DD') AS "dataAtendimento",
              t.nome AS turno, r.canal::text AS canal, r.enviado_em AS "enviadoEm", r.nps::int AS nps,
+             (r.concluida_em IS NOT NULL) AS concluida,
              r.classificacao::text AS classificacao, co.tipo::text AS "tipoDoComentario",
              (cr.id IS NOT NULL) AS "pediuRetorno"
       FROM respostas r

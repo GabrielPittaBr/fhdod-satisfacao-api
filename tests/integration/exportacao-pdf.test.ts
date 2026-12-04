@@ -297,7 +297,7 @@ describe('GET /exportacoes/resumo.pdf: o arquivo', () => {
     const pdf = await abrirPdf(NOVEMBRO, token)
 
     expect(valorAoLado(pdf, 'Setor')).toBe('Os seus setores: Pronto Atendimento')
-    expect(valorAoLado(pdf, 'Respostas')).toBe('3')
+    expect(valorAoLado(pdf, 'Avaliações')).toBe('3')
     expect(pdf.linhas.flat()).not.toContain('Pediatria')
   })
 })

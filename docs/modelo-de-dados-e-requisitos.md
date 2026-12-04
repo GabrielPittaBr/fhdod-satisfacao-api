@@ -14,15 +14,16 @@ Cada necessidade vem do pedido do hospital ou de uma regra do plano, e cada uma 
 
 | Necessidade | De onde vem | Como o modelo atende |
 | --- | --- | --- |
-| Toda avaliação tem a nota de 0 a 10 | Uma única pergunta obrigatória (regra "Pergunta obrigatória") | `respostas.nps` `NOT NULL`, com `CHECK` de 0 a 10 |
+| Toda avaliação concluída tem a nota de 0 a 10 | Uma única pergunta obrigatória para terminar (regra "Pergunta obrigatória") | `respostas.nps` com `CHECK` de 0 a 10, vazio só na avaliação interrompida: outro `CHECK` amarra a nota a `concluida_em` |
+| As respostas de quem para no meio não se perdem | Cada resposta gravada na hora (regra "Ordem") | A avaliação nasce na primeira resposta; cada pergunta respondida é uma linha em `resposta_itens`, gravada, trocada ou apagada na hora |
 | Notas de 1 a 5 comparáveis por setor e por categoria | Perguntas pela jornada do paciente | Uma linha por pergunta respondida em `resposta_itens`, com a categoria e a nota em colunas próprias e `CHECK` de 1 a 5 |
 | Setores com perguntas diferentes, sem mudar o banco | Cada setor monta a sua pesquisa | Pergunta nova é uma linha em `perguntas`, ligada ao setor e a uma categoria |
 | O histórico não muda de sentido | Gestores reescrevem perguntas | `resposta_itens` copia o texto, o tipo e a categoria da pergunta no momento da resposta |
 | Saber o setor, o dia e o turno de cada avaliação | O papel não dizia setor, data nem turno | `setor_id`, `data_atendimento` e `turno_id` obrigatórios em `respostas` |
-| Separar o dia do atendimento do instante do envio | A pessoa pode responder no dia seguinte | `data_atendimento` (`date`) e `enviado_em` (`timestamptz`) |
+| Separar o dia do atendimento do instante do envio | A pessoa pode responder no dia seguinte | `data_atendimento` (`date`) e `enviado_em` (`timestamptz`, o instante da primeira resposta), mais `concluida_em` (o da nota) e `atualizado_em` (o da última gravação) |
 | Relatórios pelo dia de Brasília | Indicadores do painel | `enviado_em` em UTC, convertido na consulta com `AT TIME ZONE 'America/Sao_Paulo'` |
 | Não gravar a mesma avaliação duas vezes | Clique duplo, rede instável no totem | `respostas.chave_idempotencia` única (`uuid`) |
-| Comentário e telefone depois do envio, só por quem respondeu | O NPS grava a avaliação; o resto é complemento | Token de uso único: só o hash e o prazo, em `respostas` |
+| As respostas seguintes, a nota, o comentário e o telefone só por quem está respondendo | A avaliação é gravada aos poucos, e o comentário e o telefone são complemento | O token da avaliação: só o hash e o prazo, em `respostas`, estendido a cada gravação e gasto pelo complemento |
 | Telefone opcional, com consentimento e acesso restrito | Retorno da Ouvidoria e LGPD | `contatos_retorno` com o telefone cifrado, os 4 últimos dígitos em claro e o instante do consentimento |
 | Pesquisa anônima | LGPD, coleta mínima | Nenhuma coluna de nome, documento ou IP do paciente |
 | Perfis e setores de cada pessoa do painel | Níveis de acesso por setor | `usuarios.perfil` e a tabela `usuario_setores` |
@@ -204,9 +205,11 @@ erDiagram
         int setor_id FK
         int turno_id FK
         date data_atendimento
-        smallint nps "0 a 10"
+        smallint nps "0 a 10, vazio na interrompida"
         classificacao classificacao
         timestamptz enviado_em
+        timestamptz concluida_em
+        timestamptz atualizado_em
         uuid chave_idempotencia UK
     }
     resposta_itens {
@@ -317,7 +320,8 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 
 | Restrição | Regra |
 | --- | --- |
-| `respostas_nps_check` | `nps BETWEEN 0 AND 10` |
+| `respostas_nps_check` | `nps BETWEEN 0 AND 10` (vale quando há nota) |
+| `respostas_conclusao_check` | `(nps IS NULL) = (concluida_em IS NULL)`: a avaliação concluída tem a nota, e a interrompida não tem nenhuma das duas. Criada na migration `20261203220000_gravacao_de_cada_resposta` |
 | `resposta_itens_valor_numero_check` | `valor_numero BETWEEN 1 AND 5` (nulo nos itens que não são nota) |
 | `categorias_nome_lower_key` | Índice único sobre `lower(nome)`: "Recepção" e "RECEPÇÃO" são a mesma categoria |
 | `turnos_hora_inicio_check` e `turnos_hora_fim_check` | Horário no formato `HH:mm`, de 00:00 a 23:59. Não há regra de início antes do fim: o turno da noite passa da meia-noite |
@@ -456,12 +460,14 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `canal` | `canal` | Não | | | `WEB` ou `TOTEM` no MVP |
 | `data_atendimento` | `date` | Não | | | O dia em que a pessoa foi atendida |
 | `turno_id` | `integer` | Não | | FK → `turnos` | |
-| `nps` | `smallint` | Não | | `CHECK` 0 a 10 | A única resposta obrigatória |
-| `classificacao` | `classificacao` | Não | | | A pior entre o NPS e as notas de 1 a 5, pelos limites do momento do envio |
-| `enviado_em` | `timestamptz(3)` | Não | agora | | O instante do envio, em UTC |
+| `nps` | `smallint` | Sim | | `CHECK` 0 a 10 | A única resposta obrigatória para terminar; vazia na avaliação interrompida antes da nota |
+| `classificacao` | `classificacao` | Não | | | A pior entre o NPS, se houver, e as notas de 1 a 5, refeita a cada gravação, pelos limites do momento |
+| `enviado_em` | `timestamptz(3)` | Não | agora | | O instante da primeira resposta, em UTC |
+| `concluida_em` | `timestamptz(3)` | Sim | | `CHECK` com o `nps` | O instante da nota de 0 a 10, que conclui a avaliação; vazio na interrompida |
+| `atualizado_em` | `timestamptz(3)` | Não | agora | | O instante da última gravação (`@updatedAt`) |
 | `chave_idempotencia` | `uuid` | Não | | UK | Gerada pelo front; o reenvio devolve a avaliação já gravada |
-| `token_complemento_hash` | `varchar(64)` | Sim | | | Hash do token de uso único do comentário e do telefone; apagado no uso |
-| `token_complemento_expira_em` | `timestamptz(3)` | Sim | | | 30 minutos depois do envio |
+| `token_complemento_hash` | `varchar(64)` | Sim | | | Hash do token da avaliação (o nome é de quando ele só servia para o complemento): vale para as respostas seguintes, a nota e o comentário e o telefone; apagado no complemento |
+| `token_complemento_expira_em` | `timestamptz(3)` | Sim | | | 30 minutos depois da última gravação |
 
 ### `resposta_itens`: cada pergunta respondida
 
@@ -591,7 +597,7 @@ O modelo está na terceira forma normal: cada coluna depende só da chave da pr�
 | Coluna | Poderia vir de | Por que fica gravada |
 | --- | --- | --- |
 | `resposta_itens.pergunta_texto`, `tipo` e `categoria_id` | `perguntas` | É o que a pessoa leu **naquele dia**. Se o gestor reescrever a pergunta, a resposta antiga continua com o sentido original |
-| `respostas.classificacao` | O NPS, as notas e os limites de `configuracoes` | Os limites podem mudar; a avaliação fica com a classificação do momento do envio |
+| `respostas.classificacao` | O NPS, as notas e os limites de `configuracoes` | Os limites podem mudar; a avaliação fica com a classificação da última gravação |
 | `contatos_retorno.telefone_final` | `telefone_cifrado` | Mostrar o número mascarado sem decifrar, nem precisar da permissão de ver telefones |
 | `auditoria.setores_do_autor` | `usuario_setores` | É a lista **no momento da ação**. Se a pessoa troca de setor, o que ela fez antes continua aparecendo para o gestor do setor antigo |
 
