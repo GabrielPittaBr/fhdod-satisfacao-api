@@ -5,7 +5,6 @@ import {
   dataDoDia,
   diaDoCalendario,
   hojeEmBrasilia,
-  primeiroDiaDoMes,
   segundaDaSemana,
   somarDias,
 } from '../../shared/rules/calendario'
@@ -15,7 +14,7 @@ import { gerarTokenOpaco, hashDoToken } from '../../shared/security/tokens'
 import { dashboardService } from '../dashboard/dashboard.service'
 import { tvWallRepository } from './tv-wall.repository'
 import {
-  DIAS_DOS_DESTAQUES,
+  DIAS_DOS_INDICADORES,
   MENSAGEM_TELA_INATIVA,
   MENSAGEM_TELA_NAO_ENCONTRADA,
   MINUTOS_ENTRE_ACESSOS,
@@ -30,18 +29,18 @@ import {
 const TODOS_OS_SETORES = null
 
 /**
- * Os períodos da TV, todos pela data do atendimento e até hoje no horário de Brasília: o mês corrente, as
- * `SEMANAS_DA_EVOLUCAO` semanas até a atual, cada uma de segunda a domingo e a primeira inteira, e os
- * `DIAS_DOS_DESTAQUES` dias até hoje, contando hoje.
+ * Os períodos da TV, todos pela data do atendimento e até hoje no horário de Brasília: os `DIAS_DOS_INDICADORES`
+ * dias até hoje, contando hoje, do resumo, do NPS por setor e dos destaques, e as `SEMANAS_DA_EVOLUCAO` semanas até
+ * a atual, cada uma de segunda a domingo e a primeira inteira. A janela móvel, e não o mês corrente, deixa a TV com
+ * números também nos primeiros dias do mês, quando o mês ainda não tem nenhuma resposta.
  */
-function periodosDaTv(agora: Date): Record<'mes' | 'semanas' | 'destaques', FiltrosDoDashboard> {
+function periodosDaTv(agora: Date): Record<'ultimosDias' | 'semanas', FiltrosDoDashboard> {
   const hoje = hojeEmBrasilia(agora)
   const segundaDestaSemana = dataDoDia(segundaDaSemana(diaDoCalendario(hoje)))
   const ate = (inicio: string): FiltrosDoDashboard => ({ inicio, fim: hoje, base: 'ATENDIMENTO' })
   return {
-    mes: ate(primeiroDiaDoMes(hoje)),
+    ultimosDias: ate(somarDias(hoje, -(DIAS_DOS_INDICADORES - 1))),
     semanas: ate(somarDias(segundaDestaSemana, -7 * (SEMANAS_DA_EVOLUCAO - 1))),
-    destaques: ate(somarDias(hoje, -(DIAS_DOS_DESTAQUES - 1))),
   }
 }
 
@@ -120,10 +119,10 @@ export const tvWallService = {
   async indicadores(tela: TelaAutenticada, agora = new Date()): Promise<IndicadoresTv> {
     const periodos = periodosDaTv(agora)
     const [mes, setores, evolucao, pontos] = await Promise.all([
-      dashboardService.resumo(periodos.mes, TODOS_OS_SETORES),
-      dashboardService.npsPorSetor(periodos.mes, TODOS_OS_SETORES),
+      dashboardService.resumo(periodos.ultimosDias, TODOS_OS_SETORES),
+      dashboardService.npsPorSetor(periodos.ultimosDias, TODOS_OS_SETORES),
       dashboardService.evolucao({ ...periodos.semanas, granularidade: 'SEMANA' }, TODOS_OS_SETORES),
-      dashboardService.pontosAvaliados(periodos.destaques, TODOS_OS_SETORES),
+      dashboardService.pontosAvaliados(periodos.ultimosDias, TODOS_OS_SETORES),
     ])
     return {
       tela: tela.nome,

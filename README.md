@@ -40,7 +40,7 @@
 
 ## ✨ Sobre
 
-O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem, sem login e em menos de 2 minutos. A gestão acompanha o NPS, as notas e os comentários no painel, cada perfil só com os setores que lhe cabem, e a TV da recepção mostra os números do mês. **Este repositório é a API REST** que guarda as avaliações e calcula os indicadores; as telas ficam no [front-end](https://github.com/GabrielPittaBr/fhdod-satisfacao-web/tree/develop).
+O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem, sem login e em menos de 2 minutos. A gestão acompanha o NPS, as notas e os comentários no painel, cada perfil só com os setores que lhe cabem, e a TV da recepção mostra os números dos últimos 30 dias. **Este repositório é a API REST** que guarda as avaliações e calcula os indicadores; as telas ficam no [front-end](https://github.com/GabrielPittaBr/fhdod-satisfacao-web/tree/develop).
 
 <table>
   <tr>
@@ -55,7 +55,7 @@ O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem,
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/imagens/tv.png" alt="TV Wall: o NPS do mês e a média das notas de 1 a 5" width="500"><br>
+      <img src="docs/imagens/tv.png" alt="TV Wall: o NPS dos últimos 30 dias e a média das notas de 1 a 5" width="500"><br>
       <sub><b>📺 TV Wall</b> da recepção</sub>
     </td>
   </tr>
