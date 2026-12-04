@@ -1,6 +1,7 @@
 import { linhaDeAuditoria, type Autor } from '../../database/auditoria'
 import { prisma } from '../../database/prisma'
 import type { Prisma } from '../../generated/prisma/client'
+import { CHAVE_DAS_SUGESTOES_DO_COMENTARIO } from '../../shared/constants/configuracoes'
 import { TIPO_COM_OPCOES, TIPO_ESCALA } from '../../shared/constants/tipos-de-pergunta'
 import {
   sugestoesDoComentarioGravadas,
@@ -11,8 +12,14 @@ import {
 
 // Linhas da auditoria: as mudanças nas perguntas são ações sensíveis ("Modelo de dados", no plano).
 const ENTIDADE = 'perguntas'
-// As sugestões do comentário são do setor: a linha fica na tabela dele, e o setor é o da ação.
-const ENTIDADE_DAS_SUGESTOES_DO_COMENTARIO = 'setores'
+// As sugestões do comentário valem para todos os setores: a linha fica nas configurações, sem setor na ação.
+const ENTIDADE_DAS_SUGESTOES_DO_COMENTARIO = 'configuracoes'
+
+/** O setor das perguntas: `null` nas gerais, que valem para todos. */
+export type SetorDasPerguntas = number | null
+
+/** Os setores da ação na auditoria: o da pergunta, ou nenhum na geral, que o Gestor não muda. */
+const setoresDaAcao = (setorId: SetorDasPerguntas) => (setorId === null ? [] : [setorId])
 
 /** Os campos gravados da pergunta. O `temRespostas` do contrato vem dos itens das respostas. */
 const CAMPOS = {
@@ -29,7 +36,7 @@ const CAMPOS = {
 
 type PerguntaGravada = Prisma.PerguntaGetPayload<{ select: typeof CAMPOS }>
 
-/** Onde está cada pergunta do setor: o ID e a posição gravada. */
+/** Onde está cada pergunta do setor, ou geral: o ID e a posição gravada. */
 export interface Posicao {
   id: number
   ordem: number
@@ -80,11 +87,11 @@ export const perguntasRepository = {
   },
 
   /**
-   * As perguntas do setor, ativas e inativas, na ordem. Quais já têm respostas sai de uma segunda consulta,
-   * que só pergunta se existe algum item de cada uma (`some`) e usa o índice de `resposta_itens.pergunta_id`,
-   * sem contar os itens.
+   * As perguntas do setor, ou as gerais com o setor `null`, ativas e inativas, na ordem. Quais já têm respostas
+   * sai de uma segunda consulta, que só pergunta se existe algum item de cada uma (`some`) e usa o índice de
+   * `resposta_itens.pergunta_id`, sem contar os itens.
    */
-  async listar(setorId: number): Promise<Pergunta[]> {
+  async listar(setorId: SetorDasPerguntas): Promise<Pergunta[]> {
     const [perguntas, respondidas] = await Promise.all([
       prisma.pergunta.findMany({ where: { setorId }, select: CAMPOS, orderBy: NA_ORDEM }),
       prisma.pergunta.findMany({ where: { setorId, itens: { some: {} } }, select: { id: true } }),
@@ -101,8 +108,11 @@ export const perguntasRepository = {
     return pergunta && paraContrato(pergunta, item !== null)
   },
 
-  /** Cria a pergunta, ativa, no fim da ordem do setor (a maior posição + 1), e registra na auditoria. */
-  criar(setorId: number, nova: ConteudoDaPergunta, autor: Autor): Promise<Pergunta> {
+  /**
+   * Cria a pergunta, ativa, no fim da ordem do setor ou das gerais (a maior posição + 1), e registra na
+   * auditoria.
+   */
+  criar(setorId: SetorDasPerguntas, nova: ConteudoDaPergunta, autor: Autor): Promise<Pergunta> {
     return prisma.$transaction(async (tx) => {
       const { _max } = await tx.pergunta.aggregate({ where: { setorId }, _max: { ordem: true } })
       const pergunta = await tx.pergunta.create({
@@ -114,7 +124,7 @@ export const perguntasRepository = {
           acao: 'criacao_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: pergunta.id,
-          setores: [setorId],
+          setores: setoresDaAcao(setorId),
           dados: { setorId, ...conteudo(nova) },
         }),
       })
@@ -135,7 +145,7 @@ export const perguntasRepository = {
           acao: 'edicao_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: atual.id,
-          setores: [atual.setorId],
+          setores: setoresDaAcao(atual.setorId),
           dados: { setorId: atual.setorId, antes: conteudo(atual), depois: conteudo(nova) },
         }),
       })
@@ -143,8 +153,8 @@ export const perguntasRepository = {
     })
   },
 
-  /** As perguntas do setor na ordem atual, com a posição gravada de cada uma. */
-  posicoes(setorId: number): Promise<Posicao[]> {
+  /** As perguntas do setor, ou as gerais, na ordem atual, com a posição gravada de cada uma. */
+  posicoes(setorId: SetorDasPerguntas): Promise<Posicao[]> {
     return prisma.pergunta.findMany({
       where: { setorId },
       select: { id: true, ordem: true },
@@ -156,7 +166,7 @@ export const perguntasRepository = {
    * Grava a nova ordem, tudo ou nada: cada pergunta vai para a posição dela na lista (1, 2, 3...), e só as
    * que mudam de posição são gravadas. A auditoria guarda a ordem de antes e a de depois.
    */
-  async ordenar(setorId: number, atuais: Posicao[], ids: number[], autor: Autor): Promise<void> {
+  async ordenar(setorId: SetorDasPerguntas, atuais: Posicao[], ids: number[], autor: Autor): Promise<void> {
     const posicaoAtual = new Map(atuais.map(({ id, ordem }) => [id, ordem]))
     const mudancas = ids.flatMap((id, indice) =>
       posicaoAtual.get(id) === indice + 1 ? [] : [{ id, ordem: indice + 1 }],
@@ -168,38 +178,42 @@ export const perguntasRepository = {
           acao: 'reordenacao_de_perguntas',
           entidade: ENTIDADE,
           entidadeId: null,
-          setores: [setorId],
+          setores: setoresDaAcao(setorId),
           dados: { setorId, antes: atuais.map(({ id }) => id), depois: ids },
         }),
       }),
     ])
   },
 
-  /** As sugestões do comentário do setor, ou `null` se o setor não existir. */
-  async sugestoesDoComentario(setorId: number): Promise<SugestoesDoComentario | null> {
-    const setor = await prisma.setor.findUnique({
-      where: { id: setorId },
-      select: { sugestoesDoComentario: true },
+  /** As sugestões do comentário, as mesmas em todos os setores; sem a linha nas configurações, nenhuma. */
+  async sugestoesDoComentario(): Promise<SugestoesDoComentario> {
+    const linha = await prisma.configuracao.findUnique({
+      where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO },
+      select: { valor: true },
     })
-    return setor && sugestoesDoComentarioGravadas(setor.sugestoesDoComentario)
+    return sugestoesDoComentarioGravadas(linha?.valor)
   },
 
-  /** Grava as sugestões do comentário do setor, as quatro listas juntas, com o antes e o depois na auditoria. */
+  /** Grava as sugestões do comentário, as quatro listas juntas, com o antes e o depois na auditoria. */
   async trocarSugestoesDoComentario(
-    setorId: number,
     antes: SugestoesDoComentario,
     depois: SugestoesDoComentario,
     autor: Autor,
   ): Promise<void> {
+    const gravacao = { valor: depois, atualizadoPorId: autor.usuarioId }
     await prisma.$transaction([
-      prisma.setor.update({ where: { id: setorId }, data: { sugestoesDoComentario: depois } }),
+      prisma.configuracao.upsert({
+        where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO },
+        create: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO, ...gravacao },
+        update: gravacao,
+      }),
       prisma.auditoria.create({
         data: linhaDeAuditoria(autor, {
           acao: 'edicao_de_sugestoes_do_comentario',
           entidade: ENTIDADE_DAS_SUGESTOES_DO_COMENTARIO,
-          entidadeId: setorId,
-          setores: [setorId],
-          dados: { setorId, antes, depois },
+          entidadeId: null,
+          setores: [],
+          dados: { antes, depois },
         }),
       }),
     ])
@@ -214,7 +228,7 @@ export const perguntasRepository = {
           acao: 'alteracao_de_status_de_pergunta',
           entidade: ENTIDADE,
           entidadeId: pergunta.id,
-          setores: [pergunta.setorId],
+          setores: setoresDaAcao(pergunta.setorId),
           dados: { setorId: pergunta.setorId, ativa },
         }),
       }),

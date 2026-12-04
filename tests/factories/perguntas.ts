@@ -4,7 +4,8 @@ import type { TipoPergunta } from '../../src/shared/constants/tipos-de-pergunta'
 let criadas = 0
 
 export interface DadosDaPergunta {
-  setorId: number
+  /** `null` na pergunta geral, de todos os setores. */
+  setorId: number | null
   categoriaId: number
   texto?: string
   tipo?: TipoPergunta

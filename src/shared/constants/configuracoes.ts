@@ -37,3 +37,9 @@ export const CONFIGURACOES_PADRAO: Readonly<Configuracoes> = Object.freeze({
   texto_limite_caracteres: 500,
   nps_texto: 'De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?',
 })
+
+/**
+ * Uma linha da tabela fora das configurações acima, porque o valor é um objeto: as frases prontas do comentário no
+ * fim da pesquisa, as mesmas em todos os setores. O módulo de perguntas grava; sem a linha, não há sugestões.
+ */
+export const CHAVE_DAS_SUGESTOES_DO_COMENTARIO = 'sugestoes_do_comentario'

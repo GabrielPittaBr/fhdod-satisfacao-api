@@ -8,12 +8,14 @@ import {
   type UsuarioAutenticado,
 } from '../../shared/security/acesso'
 import { MENSAGEM_SETOR_NAO_ENCONTRADO } from '../setores/setores.schemas'
-import { perguntasRepository } from './perguntas.repository'
+import { perguntasRepository, type SetorDasPerguntas } from './perguntas.repository'
 import {
   MENSAGEM_CATEGORIA_INATIVA,
   MENSAGEM_ESCOLHA_UMA_CATEGORIA,
   MENSAGEM_LISTA_INCOMPLETA,
+  MENSAGEM_LISTA_INCOMPLETA_DAS_GERAIS,
   MENSAGEM_PERGUNTA_NAO_ENCONTRADA,
+  MENSAGEM_SO_TODOS_OS_SETORES,
   MENSAGEM_TIPO_TRAVADO,
   type ConteudoDaPergunta,
   type DadosDaPergunta,
@@ -21,11 +23,19 @@ import {
   type SugestoesDoComentario,
 } from './perguntas.schemas'
 
-/** O setor da rota existe. Para o Gestor, o `setorScope` já barrou o que não é dele; aqui sobra o Super Admin. */
-async function exigirSetor(setorId: number): Promise<void> {
-  if (!(await perguntasRepository.setorExiste(setorId))) {
+/**
+ * O setor da rota existe; o `null` das perguntas gerais sempre existe. Para o Gestor, o `setorScope` já barrou o
+ * setor que não é dele; aqui sobra o Super Admin.
+ */
+async function exigirSetor(setorId: SetorDasPerguntas): Promise<void> {
+  if (setorId !== null && !(await perguntasRepository.setorExiste(setorId))) {
     throw AppError.naoEncontrado(MENSAGEM_SETOR_NAO_ENCONTRADO)
   }
+}
+
+/** O que vale para todos os setores (`null`) só muda por quem enxerga todos eles: 403 para os outros. */
+function exigirTodosOsSetores(usuario: UsuarioAutenticado): void {
+  if (!podeAcessarSetor(usuario, null)) throw AppError.semPermissao(MENSAGEM_SO_TODOS_OS_SETORES)
 }
 
 /**
@@ -42,11 +52,15 @@ async function exigirCategoria(categoriaId: number, categoriaAtual?: number): Pr
   }
 }
 
-/** A pergunta pelo ID, se for de um setor que a pessoa enxerga: 404 se não existir, 403 se for de outro setor. */
+/**
+ * A pergunta pelo ID, se a pessoa pode mudá-la: 404 se não existir, 403 se for de outro setor ou, para quem não
+ * enxerga todos os setores, geral.
+ */
 async function buscarNoEscopo(usuario: UsuarioAutenticado, id: number): Promise<Pergunta> {
   const pergunta = await perguntasRepository.buscar(id)
   if (!pergunta) throw AppError.naoEncontrado(MENSAGEM_PERGUNTA_NAO_ENCONTRADA)
-  if (!podeAcessarSetor(usuario, pergunta.setorId)) throw AppError.semPermissao(MENSAGEM_FORA_DO_SETOR)
+  if (pergunta.setorId === null) exigirTodosOsSetores(usuario)
+  else if (!podeAcessarSetor(usuario, pergunta.setorId)) throw AppError.semPermissao(MENSAGEM_FORA_DO_SETOR)
   return pergunta
 }
 
@@ -96,23 +110,25 @@ function temTodas(doSetor: readonly { id: number }[], ids: readonly number[]): b
 }
 
 // Quem pode chamar cada função já passou pelo `authorize('perguntas:gerenciar')`. Nas rotas com `:setorId`, o
-// `setorScope` barrou o setor de fora; nas rotas pelo ID da pergunta, quem confere o setor é o service.
+// `setorScope` barrou o setor de fora; nas rotas pelo ID da pergunta e nas gerais (o setor `null`), quem confere
+// é o service. As gerais e as sugestões do comentário valem para todos os setores: o Gestor só as lê.
 // Um pedido que não muda nada responde como os outros, mas não grava nem vai para a auditoria.
 
 export const perguntasService = {
-  /** As perguntas do setor, ativas e inativas, na ordem. Setor inexistente dá 404. */
-  async listar(setorId: number): Promise<Pergunta[]> {
+  /** As perguntas do setor, ou as gerais (`null`), ativas e inativas, na ordem. Setor inexistente dá 404. */
+  async listar(setorId: SetorDasPerguntas): Promise<Pergunta[]> {
     await exigirSetor(setorId)
     return perguntasRepository.listar(setorId)
   },
 
-  /** Cria a pergunta, ativa, no fim da ordem do setor. */
+  /** Cria a pergunta, ativa, no fim da ordem do setor, ou das gerais (`null`). */
   async criar(
     usuario: UsuarioAutenticado,
-    setorId: number,
+    setorId: SetorDasPerguntas,
     dados: DadosDaPergunta,
     ip: string | null,
   ): Promise<Pergunta> {
+    if (setorId === null) exigirTodosOsSetores(usuario)
     await exigirSetor(setorId)
     await exigirCategoria(dados.categoriaId)
     return perguntasRepository.criar(setorId, conteudoDe(dados), autorDe(usuario, ip))
@@ -138,43 +154,45 @@ export const perguntasService = {
   },
 
   /**
-   * Salva a nova ordem. A lista traz todas as perguntas do setor, ativas e inativas, cada uma uma vez: faltando
-   * alguma, sobrando ou repetindo, dá 400 em `ids`.
+   * Salva a nova ordem. A lista traz todas as perguntas do setor, ou todas as gerais (`null`), ativas e inativas,
+   * cada uma uma vez: faltando alguma, sobrando ou repetindo, dá 400 em `ids`.
    */
   async ordenar(
     usuario: UsuarioAutenticado,
-    setorId: number,
+    setorId: SetorDasPerguntas,
     ids: number[],
     ip: string | null,
   ): Promise<void> {
+    if (setorId === null) exigirTodosOsSetores(usuario)
     await exigirSetor(setorId)
     const atuais = await perguntasRepository.posicoes(setorId)
-    if (!temTodas(atuais, ids))
-      throw AppError.validacao([{ campo: 'ids', mensagem: MENSAGEM_LISTA_INCOMPLETA }])
+    if (!temTodas(atuais, ids)) {
+      const mensagem = setorId === null ? MENSAGEM_LISTA_INCOMPLETA_DAS_GERAIS : MENSAGEM_LISTA_INCOMPLETA
+      throw AppError.validacao([{ campo: 'ids', mensagem }])
+    }
     if (atuais.every(({ id }, indice) => id === ids[indice])) return
     await perguntasRepository.ordenar(setorId, atuais, ids, autorDe(usuario, ip))
   },
 
-  /** As sugestões do comentário do setor, uma lista por tipo. Setor inexistente dá 404. */
-  async lerSugestoesDoComentario(setorId: number): Promise<SugestoesDoComentario> {
-    const sugestoes = await perguntasRepository.sugestoesDoComentario(setorId)
-    if (!sugestoes) throw AppError.naoEncontrado(MENSAGEM_SETOR_NAO_ENCONTRADO)
-    return sugestoes
+  /** As sugestões do comentário, uma lista por tipo, as mesmas em todos os setores. */
+  lerSugestoesDoComentario(): Promise<SugestoesDoComentario> {
+    return perguntasRepository.sugestoesDoComentario()
   },
 
   /**
-   * Substitui as sugestões do comentário do setor pelas quatro listas do pedido, já conferidas pelo schema, e
-   * devolve as gravadas. A troca vai para a auditoria, com o antes e o depois.
+   * Substitui as sugestões do comentário pelas quatro listas do pedido, já conferidas pelo schema, e devolve as
+   * gravadas. Valem para todos os setores, então só quem enxerga todos eles muda. A troca vai para a auditoria,
+   * com o antes e o depois.
    */
   async trocarSugestoesDoComentario(
     usuario: UsuarioAutenticado,
-    setorId: number,
     novas: SugestoesDoComentario,
     ip: string | null,
   ): Promise<SugestoesDoComentario> {
-    const atuais = await perguntasService.lerSugestoesDoComentario(setorId)
+    exigirTodosOsSetores(usuario)
+    const atuais = await perguntasRepository.sugestoesDoComentario()
     if (mesmasSugestoesDoComentario(atuais, novas)) return atuais
-    await perguntasRepository.trocarSugestoesDoComentario(setorId, atuais, novas, autorDe(usuario, ip))
+    await perguntasRepository.trocarSugestoesDoComentario(atuais, novas, autorDe(usuario, ip))
     return novas
   },
 

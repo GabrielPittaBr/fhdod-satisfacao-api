@@ -14,6 +14,10 @@ export const MENSAGEM_TIPO_TRAVADO =
 export const MENSAGEM_ESCOLHA_UMA_CATEGORIA = 'Escolha uma categoria'
 export const MENSAGEM_CATEGORIA_INATIVA = 'Esta categoria está desativada. Escolha outra.'
 export const MENSAGEM_LISTA_INCOMPLETA = 'A lista precisa ter todas as perguntas do setor'
+export const MENSAGEM_LISTA_INCOMPLETA_DAS_GERAIS = 'A lista precisa ter todas as perguntas gerais'
+/** O 403 de quem não enxerga todos os setores e tenta mudar o que vale para todos eles. */
+export const MENSAGEM_SO_TODOS_OS_SETORES =
+  'Isto vale para todos os setores: só quem cuida de todos eles pode mudar.'
 
 const TEXTO_MINIMO = 5
 /** O mesmo limite do formulário do front: pergunta curta é mais respondida. */
@@ -58,7 +62,15 @@ export const tipoPerguntaSchema = z.enum(TIPOS_DE_PERGUNTA, { error: 'Escolha o 
 export const perguntaSchema = z
   .object({
     id: z.number().int(),
-    setorId: z.number().int(),
+    setorId: z
+      .number()
+      .int()
+      .nullable()
+      .meta({
+        description:
+          'O setor da pergunta; `null` na pergunta geral, que entra na pesquisa de todos os setores, depois das ' +
+          'perguntas de cada um.',
+      }),
     categoriaId: z.number().int(),
     texto: z.string(),
     tipo: tipoPerguntaSchema,
@@ -75,9 +87,14 @@ export const perguntaSchema = z
           'para não quebrar quem já usava a pergunta.',
         example: ['Esperei muito tempo', 'Faltou informação'],
       }),
-    ordem: z.number().int().meta({
-      description: 'Posição na pesquisa do setor: o paciente vê as ativas nesta ordem. A nova entra no fim.',
-    }),
+    ordem: z
+      .number()
+      .int()
+      .meta({
+        description:
+          'Posição entre as perguntas do setor, ou entre as gerais: o paciente vê as ativas nesta ordem. A nova ' +
+          'entra no fim.',
+      }),
     ativa: z.boolean().meta({
       description: 'Só as ativas aparecem na pesquisa. Desativar não apaga nada: as respostas continuam.',
     }),
@@ -85,7 +102,7 @@ export const perguntaSchema = z
       description: 'Já foi respondida ao menos uma vez: o tipo não pode mais mudar.',
     }),
   })
-  .meta({ id: 'Pergunta', description: 'Pergunta da pesquisa de um setor.' })
+  .meta({ id: 'Pergunta', description: 'Pergunta da pesquisa de um setor, ou geral, de todos os setores.' })
 
 /** A pergunta como a API a devolve: as sugestões vão sempre, embora sejam opcionais no contrato. */
 export type Pergunta = z.output<typeof perguntaSchema> & { sugestoes: string[] }
@@ -199,6 +216,9 @@ export const listarPerguntas = { params: setorParams }
 
 export const criarPergunta = { params: setorParams, body: dadosDaPerguntaBody }
 
+/** POST /perguntas-gerais: a mesma pergunta, sem setor. */
+export const criarPerguntaGeral = { body: dadosDaPerguntaBody }
+
 export const editarPergunta = { params: idParams, body: dadosDaPerguntaBody }
 
 // ---------- PUT /setores/:setorId/perguntas/ordem ----------
@@ -214,6 +234,19 @@ const ordemBody = z.object({
 
 export const ordenarPerguntas = { params: setorParams, body: ordemBody }
 
+// ---------- PUT /perguntas-gerais/ordem ----------
+
+export const ordenarPerguntasGerais = {
+  body: z.object({
+    ids: z.array(idNoCorpo()).meta({
+      description:
+        'Os IDs de todas as perguntas gerais, ativas e inativas, na nova ordem: a primeira da lista fica na ' +
+        'posição 1.',
+      example: [21, 20],
+    }),
+  }),
+}
+
 // ---------- PATCH /perguntas/:id/status ----------
 
 const statusBody = z.object({
@@ -224,7 +257,7 @@ const statusBody = z.object({
 
 export const alterarStatusDaPergunta = { params: idParams, body: statusBody }
 
-// ---------- GET e PUT /setores/:setorId/sugestoes-do-comentario ----------
+// ---------- GET e PUT /sugestoes-do-comentario ----------
 
 /** Um exemplo de cada lista, para a documentação. */
 export const EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO: Record<TipoComentario, string[]> = {
@@ -254,20 +287,21 @@ export const sugestoesDoComentarioSchema = z
     id: 'SugestoesDoComentario',
     description:
       'As frases prontas do comentário no fim da pesquisa, uma lista para cada tipo de comentário (elogio, ' +
-      'reclamação, sugestão e outro), escolhidas para o setor. A frase escolhida vai para a caixa de texto, onde a ' +
-      'pessoa pode mudá-la: o comentário continua texto livre. Nas pesquisas públicas, vêm no setor; o campo é ' +
-      'opcional lá só para não quebrar quem já usava a pesquisa, e a API sempre o manda.',
+      'reclamação, sugestão e outro). São as mesmas em todos os setores, como a nota de 0 a 10. A frase escolhida ' +
+      'vai para a caixa de texto, onde a pessoa pode mudá-la: o comentário continua texto livre. Nas pesquisas ' +
+      'públicas, vêm no setor; o campo é opcional lá só para não quebrar quem já usava a pesquisa, e a API sempre ' +
+      'o manda.',
   })
 
 export type SugestoesDoComentario = z.output<typeof sugestoesDoComentarioSchema>
 
-/** Sem nenhuma sugestão: o que vale para o setor que nunca as escolheu. */
+/** Sem nenhuma sugestão: o que vale enquanto ninguém as escolheu. */
 export function semSugestoesDoComentario(): SugestoesDoComentario {
   return { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
 }
 
 /**
- * As sugestões gravadas no JSONB do setor, sem confiar no formato: o tipo que falta, ou que não é uma lista,
+ * As sugestões gravadas no JSONB das configurações, sem confiar no formato: o tipo que falta, ou que não é uma lista,
  * vale a lista vazia, e o que não é texto fica de fora. Uma gravação antiga ou feita à mão não quebra a pesquisa.
  */
 export function sugestoesDoComentarioGravadas(gravadas: unknown): SugestoesDoComentario {
@@ -301,7 +335,7 @@ function listaDoComentarioBody(tipo: TipoComentario) {
     })
 }
 
-/** As quatro listas, sempre juntas: o pedido substitui as sugestões do setor inteiras. */
+/** As quatro listas, sempre juntas: o pedido substitui as sugestões inteiras. */
 const sugestoesDoComentarioBody = z.object({
   ELOGIO: listaDoComentarioBody('ELOGIO'),
   RECLAMACAO: listaDoComentarioBody('RECLAMACAO'),
@@ -309,6 +343,4 @@ const sugestoesDoComentarioBody = z.object({
   OUTRO: listaDoComentarioBody('OUTRO'),
 } satisfies Record<TipoComentario, z.ZodType>)
 
-export const lerSugestoesDoComentario = { params: setorParams }
-
-export const trocarSugestoesDoComentario = { params: setorParams, body: sugestoesDoComentarioBody }
+export const trocarSugestoesDoComentario = { body: sugestoesDoComentarioBody }

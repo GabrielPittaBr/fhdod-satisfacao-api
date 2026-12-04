@@ -353,16 +353,17 @@ export const pesquisaService = {
    */
   async abrir(slug: string): Promise<PesquisaPublica> {
     const setor = await setorAtivo(slug)
-    const [perguntas, turnos, configuracoes] = await Promise.all([
+    const [perguntas, turnos, configuracoes, sugestoesDoComentario] = await Promise.all([
       pesquisaRepository.perguntasAtivas(setor.id),
       pesquisaRepository.turnos(),
       pesquisaRepository.lerConfiguracoes(),
+      pesquisaRepository.sugestoesDoComentario(),
     ])
     return {
       setor: {
         nome: setor.nome,
         slug: setor.slug,
-        sugestoesDoComentario: sugestoesDoComentarioGravadas(setor.sugestoesDoComentario),
+        sugestoesDoComentario: sugestoesDoComentarioGravadas(sugestoesDoComentario),
       },
       perguntas: perguntas.map((pergunta) => perguntaPublica(pergunta, configuracoes)),
       turnos,
@@ -381,18 +382,20 @@ export const pesquisaService = {
    * passou.
    */
   async abrirGeral(): Promise<PesquisaGeral> {
-    const [setores, turnos, configuracoes] = await Promise.all([
+    const [setores, turnos, configuracoes, gravadas] = await Promise.all([
       pesquisaRepository.setoresAtivosComPerguntas(),
       pesquisaRepository.turnos(),
       pesquisaRepository.lerConfiguracoes(),
+      pesquisaRepository.sugestoesDoComentario(),
     ])
+    const sugestoesDoComentario = sugestoesDoComentarioGravadas(gravadas)
     return {
-      setores: setores.sort(porNome).map(({ nome, slug, descricao, perguntas, sugestoesDoComentario }) => ({
+      setores: setores.sort(porNome).map(({ nome, slug, descricao, perguntas }) => ({
         nome,
         slug,
         descricao,
         perguntas: perguntas.map((pergunta) => perguntaPublica(pergunta, configuracoes)),
-        sugestoesDoComentario: sugestoesDoComentarioGravadas(sugestoesDoComentario),
+        sugestoesDoComentario,
       })),
       turnos,
       npsTexto: configuracoes.nps_texto,

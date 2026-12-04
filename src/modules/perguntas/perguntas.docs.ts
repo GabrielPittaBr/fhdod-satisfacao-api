@@ -7,16 +7,19 @@ import { MENSAGEM_SETOR_NAO_ENCONTRADO } from '../setores/setores.schemas'
 import {
   alterarStatusDaPergunta,
   criarPergunta,
+  criarPerguntaGeral,
   editarPergunta,
   EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO,
-  lerSugestoesDoComentario,
   listarPerguntas,
   MENSAGEM_LISTA_INCOMPLETA,
+  MENSAGEM_LISTA_INCOMPLETA_DAS_GERAIS,
   MENSAGEM_PERGUNTA_NAO_ENCONTRADA,
+  MENSAGEM_SO_TODOS_OS_SETORES,
   MENSAGEM_TIPO_TRAVADO,
   MENSAGENS_DAS_OPCOES,
   MENSAGENS_DAS_SUGESTOES,
   ordenarPerguntas,
+  ordenarPerguntasGerais,
   perguntaSchema,
   sugestoesDoComentarioSchema,
   trocarSugestoesDoComentario,
@@ -51,6 +54,19 @@ const ORIENTACOES: Pergunta = {
   temRespostas: false,
 }
 
+const LIMPEZA: Pergunta = {
+  id: 20,
+  setorId: null,
+  categoriaId: 9,
+  texto: 'O hospital estava limpo?',
+  tipo: 'ESCALA_1_5',
+  opcoes: null,
+  sugestoes: [],
+  ordem: 1,
+  ativa: true,
+  temRespostas: true,
+}
+
 const PERGUNTAS_DE_EXEMPLO: Pergunta[] = [
   RECEPCAO,
   ORIENTACOES,
@@ -75,6 +91,30 @@ const SEM_PERMISSAO: ErroDaRota = {
     'sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm), num setor que não é da pessoa ou ' +
     'com a senha provisória.',
   mensagem: MENSAGEM_FORA_DO_SETOR,
+}
+
+/** A pergunta pelo ID: de outro setor ou, para o Gestor, geral. */
+const SEM_PERMISSAO_NA_PERGUNTA: ErroDaRota = {
+  codigo: 'SEM_PERMISSAO',
+  quando:
+    'sem a permissão `perguntas:gerenciar`, numa pergunta de um setor que não é da pessoa, numa pergunta geral ' +
+    'para quem não enxerga todos os setores (o Gestor) ou com a senha provisória.',
+  mensagem: MENSAGEM_FORA_DO_SETOR,
+}
+
+/** Só lê: o Gestor também. */
+const SEM_PERMISSAO_PARA_LER: ErroDaRota = {
+  codigo: 'SEM_PERMISSAO',
+  quando: 'sem a permissão `perguntas:gerenciar` (Super Admin e Gestor a têm) ou com a senha provisória.',
+}
+
+/** Muda o que vale para todos os setores: só quem enxerga todos eles (o Super Admin). */
+const SO_TODOS_OS_SETORES: ErroDaRota = {
+  codigo: 'SEM_PERMISSAO',
+  quando:
+    'sem a permissão `perguntas:gerenciar`, para quem não enxerga todos os setores (o Gestor) ou com a senha ' +
+    'provisória.',
+  mensagem: MENSAGEM_SO_TODOS_OS_SETORES,
 }
 
 const SETOR_INEXISTENTE: ErroDaRota = {
@@ -106,7 +146,8 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
     summary: 'Perguntas do setor, na ordem',
     description:
       'Ativas e inativas, na ordem da pesquisa e sem paginação. O Gestor só lê as dos seus setores; o Super ' +
-      'Admin, as de qualquer um.',
+      'Admin, as de qualquer um. As perguntas gerais, que a pesquisa mostra depois destas, vêm em ' +
+      '`GET /perguntas-gerais`.',
     security: EXIGE_LOGIN,
     requisicao: listarPerguntas,
     respostas: {
@@ -157,6 +198,63 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
   })
 
   documentarRota(registry, {
+    method: 'get',
+    path: '/api/v1/perguntas-gerais',
+    tags: TAGS,
+    summary: 'Perguntas gerais, de todos os setores, na ordem',
+    description:
+      'Ativas e inativas, na ordem e sem paginação. A pesquisa de cada setor mostra as ativas depois das ' +
+      'perguntas do setor. O Gestor também lê, para saber o que a pesquisa dos seus setores pergunta.',
+    security: EXIGE_LOGIN,
+    respostas: {
+      200: respostaJson('As perguntas gerais, na ordem.', envelope(z.array(perguntaSchema)), {
+        data: [LIMPEZA],
+      }),
+    },
+    erros: ['NAO_AUTENTICADO', SEM_PERMISSAO_PARA_LER],
+  })
+
+  documentarRota(registry, {
+    method: 'post',
+    path: '/api/v1/perguntas-gerais',
+    tags: TAGS,
+    summary: 'Cria uma pergunta geral, de todos os setores',
+    description:
+      'A pergunta nasce ativa, entra no fim da ordem das gerais e passa a aparecer na pesquisa de todos os ' +
+      'setores. Só quem enxerga todos os setores cria. A criação vai para a auditoria.',
+    security: EXIGE_LOGIN,
+    requisicao: criarPerguntaGeral,
+    respostas: {
+      201: respostaJson('Pergunta criada.', envelope(perguntaSchema), {
+        data: { ...LIMPEZA, id: 21, ordem: 2 },
+      }),
+    },
+    erros: [PERGUNTA_INVALIDA, 'NAO_AUTENTICADO', SO_TODOS_OS_SETORES],
+  })
+
+  documentarRota(registry, {
+    method: 'put',
+    path: '/api/v1/perguntas-gerais/ordem',
+    tags: TAGS,
+    summary: 'Salva a nova ordem das perguntas gerais',
+    description:
+      'Recebe os IDs de todas as perguntas gerais, ativas e inativas, na ordem nova. Só quem enxerga todos os ' +
+      'setores muda. A mudança vai para a auditoria, com a ordem de antes e a de depois.',
+    security: EXIGE_LOGIN,
+    requisicao: ordenarPerguntasGerais,
+    respostas: { 204: { description: 'Ordem salva.' } },
+    erros: [
+      {
+        codigo: 'VALIDACAO',
+        quando: 'a lista não tem todas as perguntas gerais, uma vez cada, e só elas (em `ids`).',
+        detalhes: [{ campo: 'ids', mensagem: MENSAGEM_LISTA_INCOMPLETA_DAS_GERAIS }],
+      },
+      'NAO_AUTENTICADO',
+      SO_TODOS_OS_SETORES,
+    ],
+  })
+
+  documentarRota(registry, {
     method: 'patch',
     path: '/api/v1/perguntas/{id}',
     tags: TAGS,
@@ -165,7 +263,7 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
       'Recebe a pergunta inteira, como na criação; a ordem e a situação não mudam. Sem o campo `sugestoes`, ' +
       'ficam as que a pergunta já tem (e nenhuma, se ela deixar de ser de 1 a 5). As respostas antigas ' +
       'guardam o texto que o paciente leu. Uma pergunta que já tem respostas não muda de tipo. A edição vai ' +
-      'para a auditoria, com o antes e o depois.',
+      'para a auditoria, com o antes e o depois. A pergunta geral só muda por quem enxerga todos os setores.',
     security: EXIGE_LOGIN,
     requisicao: editarPergunta,
     respostas: {
@@ -174,7 +272,7 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
     erros: [
       PERGUNTA_INVALIDA,
       'NAO_AUTENTICADO',
-      SEM_PERMISSAO,
+      SEM_PERMISSAO_NA_PERGUNTA,
       PERGUNTA_INEXISTENTE,
       {
         codigo: 'CONFLITO',
@@ -186,32 +284,32 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
 
   documentarRota(registry, {
     method: 'get',
-    path: '/api/v1/setores/{setorId}/sugestoes-do-comentario',
+    path: '/api/v1/sugestoes-do-comentario',
     tags: TAGS,
-    summary: 'Sugestões do comentário no fim da pesquisa do setor',
+    summary: 'Sugestões do comentário no fim da pesquisa',
     description:
-      'As frases prontas que a pesquisa do setor oferece no comentário depois da nota de 0 a 10, uma lista para ' +
-      'cada tipo de comentário. O setor que nunca as escolheu vem com as quatro listas vazias. O Gestor só lê as ' +
-      'dos seus setores.',
+      'As frases prontas que a pesquisa oferece no comentário depois da nota de 0 a 10, uma lista para cada ' +
+      'tipo de comentário. São as mesmas em todos os setores, como a nota. Enquanto ninguém as escolhe, vêm as ' +
+      'quatro listas vazias. O Gestor também lê.',
     security: EXIGE_LOGIN,
-    requisicao: lerSugestoesDoComentario,
     respostas: {
-      200: respostaJson('As sugestões do comentário do setor.', envelope(sugestoesDoComentarioSchema), {
+      200: respostaJson('As sugestões do comentário.', envelope(sugestoesDoComentarioSchema), {
         data: EXEMPLO_DAS_SUGESTOES_DO_COMENTARIO,
       }),
     },
-    erros: ['NAO_AUTENTICADO', SEM_PERMISSAO, SETOR_INEXISTENTE],
+    erros: ['NAO_AUTENTICADO', SEM_PERMISSAO_PARA_LER],
   })
 
   documentarRota(registry, {
     method: 'put',
-    path: '/api/v1/setores/{setorId}/sugestoes-do-comentario',
+    path: '/api/v1/sugestoes-do-comentario',
     tags: TAGS,
-    summary: 'Troca as sugestões do comentário no fim da pesquisa do setor',
+    summary: 'Troca as sugestões do comentário no fim da pesquisa',
     description:
-      'Recebe as quatro listas, que substituem as do setor inteiras: a lista vazia tira as sugestões daquele ' +
-      'tipo. A frase escolhida na pesquisa vai para a caixa de texto, e o comentário continua texto livre. A ' +
-      'troca vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.',
+      'Recebe as quatro listas, que substituem as atuais inteiras, em todos os setores: a lista vazia tira as ' +
+      'sugestões daquele tipo. Só quem enxerga todos os setores muda. A frase escolhida na pesquisa vai para a ' +
+      'caixa de texto, e o comentário continua texto livre. A troca vai para a auditoria, com o antes e o ' +
+      'depois; um pedido que não muda nada não grava.',
     security: EXIGE_LOGIN,
     requisicao: trocarSugestoesDoComentario,
     respostas: {
@@ -228,8 +326,7 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
         detalhes: [{ campo: 'RECLAMACAO', mensagem: MENSAGENS_DAS_SUGESTOES.repetida }],
       },
       'NAO_AUTENTICADO',
-      SEM_PERMISSAO,
-      SETOR_INEXISTENTE,
+      SO_TODOS_OS_SETORES,
     ],
   })
 
@@ -247,7 +344,7 @@ export function documentarPerguntas(registry: OpenAPIRegistry) {
     erros: [
       { codigo: 'VALIDACAO', detalhes: [{ campo: 'ativa', mensagem: 'Obrigatório' }] },
       'NAO_AUTENTICADO',
-      SEM_PERMISSAO,
+      SEM_PERMISSAO_NA_PERGUNTA,
       PERGUNTA_INEXISTENTE,
     ],
   })

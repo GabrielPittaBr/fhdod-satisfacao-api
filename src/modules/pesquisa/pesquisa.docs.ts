@@ -191,9 +191,10 @@ export function documentarPesquisa(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Abre a pesquisa do setor',
     description:
-      'Sem login. O nome do setor, as perguntas ativas na ordem, os turnos e os textos e tempos que a tela ' +
-      'usa, lidos das configurações. As sugestões de resposta vêm prontas: as do motivo, em cada pergunta de 1 ' +
-      'a 5 (`motivo.sugestoes`), e as do comentário, por tipo, no setor (`setor.sugestoesDoComentario`).',
+      'Sem login. O nome do setor, as perguntas ativas na ordem (as do setor e depois as gerais, que valem ' +
+      'para todos os setores), os turnos e os textos e tempos que a tela usa, lidos das configurações. As ' +
+      'sugestões de resposta vêm prontas: as do motivo, em cada pergunta de 1 a 5 (`motivo.sugestoes`), e as do ' +
+      'comentário, por tipo, no setor (`setor.sugestoesDoComentario`), as mesmas em todos os setores.',
     requisicao: abrirPesquisa,
     respostas: {
       200: respostaJson('A pesquisa do setor.', envelope(pesquisaPublicaSchema), {
@@ -211,8 +212,9 @@ export function documentarPesquisa(registry: OpenAPIRegistry) {
     description:
       'Sem login. A pesquisa do link geral (`/avaliar`), em que a pessoa escolhe um ou mais setores e responde ' +
       'só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ' +
-      'ativas na ordem, os turnos e os textos que a tela usa. Cada setor traz as sugestões do comentário, e ' +
-      'cada pergunta de 1 a 5, as do motivo. Sem setores ativos, a lista vem vazia.',
+      'ativas na ordem (as do setor e depois as gerais, que se repetem em todos), os turnos e os textos que a ' +
+      'tela usa. Cada setor traz as sugestões do comentário, as mesmas em todos, e cada pergunta de 1 a 5, as ' +
+      'do motivo. Sem setores ativos, a lista vem vazia.',
     respostas: {
       200: respostaJson('A pesquisa geral.', envelope(pesquisaGeralSchema), {
         data: PESQUISA_GERAL_DE_EXEMPLO,

@@ -7,18 +7,20 @@ import { perguntasController } from './perguntas.controller'
 import {
   alterarStatusDaPergunta,
   criarPergunta,
+  criarPerguntaGeral,
   editarPergunta,
-  lerSugestoesDoComentario,
   listarPerguntas,
   ordenarPerguntas,
+  ordenarPerguntasGerais,
   trocarSugestoesDoComentario,
 } from './perguntas.schemas'
 
 /**
- * Rotas das perguntas de cada setor e das sugestões do comentário no fim da pesquisa do setor. Todas exigem
- * `perguntas:gerenciar` (Super Admin e Gestor) e o escopo do setor: nas rotas com `:setorId`, o `setorScope` barra
- * o setor que não é da pessoa; nas rotas pelo ID da pergunta, quem confere o setor dela é o service, com o
- * `podeAcessarSetor`.
+ * Rotas das perguntas de cada setor, das perguntas gerais (de todos os setores) e das sugestões do comentário no
+ * fim da pesquisa, que também valem para todos. Todas exigem `perguntas:gerenciar` (Super Admin e Gestor) e o
+ * escopo do setor: nas rotas com `:setorId`, o `setorScope` barra o setor que não é da pessoa; nas rotas pelo ID
+ * da pergunta e nas do que vale para todos os setores, quem confere é o service, com o `podeAcessarSetor`: o
+ * Gestor lê as gerais e as sugestões do comentário, mas não as muda.
  */
 const router = Router()
 
@@ -47,18 +49,35 @@ router.put(
   perguntasController.ordenar,
 )
 router.get(
-  '/setores/:setorId/sugestoes-do-comentario',
+  '/perguntas-gerais',
   authenticate,
   authorize('perguntas:gerenciar'),
-  setorScope('setorId'),
-  validate(lerSugestoesDoComentario),
+  perguntasController.listarGerais,
+)
+router.post(
+  '/perguntas-gerais',
+  authenticate,
+  authorize('perguntas:gerenciar'),
+  validate(criarPerguntaGeral),
+  perguntasController.criarGeral,
+)
+router.put(
+  '/perguntas-gerais/ordem',
+  authenticate,
+  authorize('perguntas:gerenciar'),
+  validate(ordenarPerguntasGerais),
+  perguntasController.ordenarGerais,
+)
+router.get(
+  '/sugestoes-do-comentario',
+  authenticate,
+  authorize('perguntas:gerenciar'),
   perguntasController.lerSugestoesDoComentario,
 )
 router.put(
-  '/setores/:setorId/sugestoes-do-comentario',
+  '/sugestoes-do-comentario',
   authenticate,
   authorize('perguntas:gerenciar'),
-  setorScope('setorId'),
   validate(trocarSugestoesDoComentario),
   perguntasController.trocarSugestoesDoComentario,
 )
