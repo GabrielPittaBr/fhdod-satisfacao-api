@@ -231,6 +231,33 @@ O registro a pedir, com o IP do servidor:
 
 Nos dois caminhos, a VPS é a mesma: **Ubuntu 24.04 LTS, 2 vCPU, 4 GB de RAM e 40 GB de disco**, de preferência num data center no Brasil. Um servidor do hospital também serve, se o TI liberar as portas 80 e 443 para a internet: os pacientes respondem de casa.
 
+### ▲ Demonstração pública na Vercel
+
+Para quem quer testar o sistema sem o hospital (a banca, os colegas, o professor), há uma demonstração pública, com os dados inventados do `pnpm db:demo`:
+
+| | Endereço |
+| --- | --- |
+| Site | https://fhdod-satisfacao.vercel.app |
+| API e Swagger | https://fhdod-satisfacao-api-weld.vercel.app/api/docs |
+| TV de demonstração | https://fhdod-satisfacao.vercel.app/tv#demo-recepcao-fhdod |
+
+No login, **"Testar sem senha"** tem um botão por perfil (Super Admin, Gestor, Ouvidoria e Visualizador), que entra na conta de demonstração daquele perfil sem pedir a senha (`POST /api/v1/auth/demonstracao`). Isso só existe com `DEMO_LOGIN_ENABLED=true`: ligada, as contas de demonstração não mudam (409), sair encerra só a sessão de quem saiu e a auditoria não grava o IP. **Nunca ligue a variável no servidor do hospital**: qualquer pessoa entraria como Super Admin.
+
+Como está montada:
+
+- **API:** projeto `fhdod-satisfacao-api` na Vercel, ligado a este repositório. O `vercel.json` gera o bundle (`tsup.vercel.config.ts`) e manda tudo para a função `api/index.js`, na região `gru1` (São Paulo). Variáveis de produção: `DATABASE_URL` (o pooler de transação do Supabase, porta 6543, com `sslmode=no-verify`), `JWT_ACCESS_SECRET`, `ENCRYPTION_KEY`, `CORS_ORIGIN`, `DOCS_ENABLED=true` e `DEMO_LOGIN_ENABLED=true`.
+- **Front:** projeto `fhdod-satisfacao` na Vercel, ligado ao repositório do front, com o `/api` repassado para a API pelo `vercel.json` de lá: o site e a API ficam no mesmo domínio, como com o Caddy, e o cookie do refresh funciona.
+- **Banco:** projeto `fhdod-satisfacao` no Supabase, em `sa-east-1`, com o papel `fhdod_app` dono das tabelas e o RLS ligado em todas, sem política (a chave pública do Supabase não lê nada).
+- **Deploys:** os dois projetos só constroem a produção, e só com o `vercel.json` no commit; as prévias dos PRs são ignoradas.
+
+Para voltar os dados da demonstração ao começo (os visitantes mudam setores, perguntas e telas), rode os dados de demonstração contra o Supabase, com a `DATABASE_URL` do pooler de sessão (porta 5432) e a mesma `ENCRYPTION_KEY` da Vercel:
+
+```bash
+DEMO_CONFIRM=postgres NODE_ENV=production DATABASE_URL=<sessão> ENCRYPTION_KEY=<a da Vercel>   CORS_ORIGIN=https://fhdod-satisfacao.vercel.app JWT_ACCESS_SECRET=<qualquer>   DEMO_PASSWORD_SUPER_ADMIN=<aleatória> DEMO_PASSWORD_GESTOR=<aleatória> DEMO_PASSWORD_OUVIDORIA=<aleatória>   DEMO_PASSWORD_VISUALIZADOR=<aleatória> DEMO_PASSWORD_PRIMEIRO_ACESSO=<aleatória> pnpm db:demo
+```
+
+As senhas podem ser aleatórias e esquecidas: a entrada da demonstração não usa senha. Uma migration nova entra pelo `pnpm db:deploy` com a mesma URL de sessão.
+
 ### 🛠️ Passo a passo da homologação
 
 **1. Prepare a VPS.** Entre por SSH com o acesso que o provedor mandou e instale o Docker:
