@@ -10,6 +10,7 @@ import { cifrar } from '../../../src/shared/security/crypto'
 import { gerarHashDaSenha } from '../../../src/shared/security/password'
 import { hashDoToken } from '../../../src/shared/security/tokens'
 import { CATEGORIAS_INICIAIS, ErroDoSeed } from '../base'
+import { gerarAtendimentos, type QuemAtende } from './atendimentos'
 import {
   ARQUIVO_DA_ESCALA_DE_DEMONSTRACAO,
   ESCALA_DE_DEMONSTRACAO,
@@ -140,7 +141,8 @@ async function categoriasDoSeedBase(tx: Prisma.TransactionClient): Promise<Map<N
 
 /**
  * Grava os dados de demonstração: os seis setores do mock do front, com as perguntas, as cinco contas, as duas
- * telas de TV e cerca de quatro meses de avaliações até hoje. Precisa do seed base (as categorias, os turnos e
+ * telas de TV e cerca de quatro meses de avaliações até hoje, com pedidos de retorno em todos os pontos do
+ * atendimento. Precisa do seed base (as categorias, os turnos e
  * as configurações).
  *
  * Rodar de novo substitui tudo o que é da demonstração, sem duplicar: os setores são achados pelo slug, as contas
@@ -198,7 +200,7 @@ export async function semearDemonstracao(
       const setorIds = [...setores.values()]
 
       // As avaliações e as perguntas dos setores saem e voltam do zero (os itens, os comentários e os pedidos de
-      // retorno saem junto com a avaliação).
+      // retorno, com o histórico deles, saem junto com a avaliação).
       await tx.resposta.deleteMany({ where: { setorId: { in: setorIds } } })
       await tx.pergunta.deleteMany({ where: { setorId: { in: setorIds } } })
       const perguntas = await tx.pergunta.createManyAndReturn({
@@ -253,9 +255,9 @@ export async function semearDemonstracao(
       })
 
       // Telas: achadas pelo hash do token, que é o que o banco guarda.
-      const superAdminId = usuarioIds.get(
-        USUARIOS_DE_DEMONSTRACAO.find(({ perfil }) => perfil === 'SUPER_ADMIN')!,
-      )!
+      const contaDoPerfil = (perfil: QuemAtende) =>
+        usuarioIds.get(USUARIOS_DE_DEMONSTRACAO.find((usuario) => usuario.perfil === perfil)!)!
+      const superAdminId = contaDoPerfil('SUPER_ADMIN')
       for (const { nome, token, ativa } of TELAS_DE_DEMONSTRACAO) {
         const tokenHash = hashDoToken(token)
         await tx.tvTela.upsert({
@@ -333,20 +335,35 @@ export async function semearDemonstracao(
       for (const lote of emLotes(comentarios)) await tx.comentario.createMany({ data: lote })
 
       // O pedido de retorno é gravado como o complemento da pesquisa grava: os dígitos cifrados e os 4 últimos
-      // em claro, com o consentimento na hora do envio, e nasce NOVO.
+      // em claro, com o consentimento na hora do envio. O atendimento de cada um segue um roteiro inventado, com o
+      // histórico que a API gravaria, e os pedidos ficam nos quatro status.
       const pedidos = comId.flatMap(({ id, telefone, enviadoEm }) =>
-        telefone
-          ? [
-              {
-                respostaId: id,
-                telefoneCifrado: cifrar(telefone),
-                telefoneFinal: finalDoTelefone(telefone),
-                consentimentoEm: enviadoEm,
-              },
-            ]
-          : [],
+        telefone ? [{ respostaId: id, telefone, em: enviadoEm }] : [],
       )
-      for (const lote of emLotes(pedidos)) await tx.contatoRetorno.createMany({ data: lote })
+      const atendimentos = gerarAtendimentos(pedidos, agora)
+      const historico: Prisma.ContatoHistoricoCreateManyInput[] = []
+      for (const [indice, { respostaId, telefone, em }] of pedidos.entries()) {
+        const { status, responsavel, assumidoEm, encerramento, passos } = atendimentos[indice]!
+        const { id: contatoId } = await tx.contatoRetorno.create({
+          data: {
+            respostaId,
+            telefoneCifrado: cifrar(telefone),
+            telefoneFinal: finalDoTelefone(telefone),
+            consentimentoEm: em,
+            status,
+            responsavelId: responsavel && contaDoPerfil(responsavel),
+            assumidoEm,
+            desfecho: encerramento?.desfecho,
+            observacoes: encerramento?.mensagem,
+            resolvidoEm: encerramento?.em,
+          },
+          select: { id: true },
+        })
+        for (const { quem, em: criadoEm, ...passo } of passos) {
+          historico.push({ ...passo, contatoId, usuarioId: contaDoPerfil(quem), criadoEm })
+        }
+      }
+      for (const lote of emLotes(historico)) await tx.contatoHistorico.createMany({ data: lote })
 
       // A escala: a de demonstração sai e volta do zero, desde o primeiro dia do histórico; os profissionais,
       // achados pelo registro, ficam com os mesmos IDs. Os vínculos das avaliações saíram com elas.

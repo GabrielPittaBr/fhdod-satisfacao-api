@@ -7,6 +7,7 @@ import path from 'node:path'
 import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ErroDoSeed, semearBase } from '../../prisma/seeds/base'
+import { gerarAtendimentos } from '../../prisma/seeds/demonstracao/atendimentos'
 import { SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO } from '../../prisma/seeds/demonstracao/dados'
 import { semearDemonstracao, type OpcoesDaDemonstracao } from '../../prisma/seeds/demonstracao/semear'
 import { createApp } from '../../src/app'
@@ -115,7 +116,12 @@ function lerAvaliacoes() {
       setor: { select: { slug: true } },
       itens: { orderBy: { id: 'asc' }, include: { pergunta: true } },
       comentario: true,
-      contato: true,
+      contato: {
+        include: {
+          responsavel: { select: { email: true } },
+          historico: { orderBy: { id: 'asc' }, include: { usuario: { select: { email: true } } } },
+        },
+      },
     },
   })
 }
@@ -150,6 +156,18 @@ function conteudo({
     ]),
     comentario: comentario && [comentario.tipo, comentario.texto],
     telefone: contato && decifrar(contato.telefoneCifrado),
+    atendimento: contato && {
+      status: contato.status,
+      responsavel: contato.responsavel?.email,
+      encerramento: [contato.desfecho, contato.observacoes, contato.resolvidoEm],
+      passos: contato.historico.map(({ evento, resultado, observacao, usuario, criadoEm }) => [
+        evento,
+        resultado,
+        observacao,
+        usuario.email,
+        criadoEm,
+      ]),
+    },
   }
 }
 
@@ -323,20 +341,104 @@ describe('dados de demonstração: o que é gravado', () => {
       expect(telefoneValido(telefone)).toBe(true)
       expect(contato).toMatchObject({
         telefoneFinal: telefone.slice(-4),
-        status: 'NOVO',
         consentimentoEm: enviadoEm,
       })
       expect(contato!.telefoneCifrado).toMatch(/^v1\./)
       expect(contato!.telefoneCifrado).not.toContain(telefone)
     }
 
-    // A Ouvidoria revela o número pela rota de sempre: a cifra é a mesma da pesquisa.
+    // A Ouvidoria revela o número de um pedido que está com ela, pela rota de sempre: a cifra é a da pesquisa.
+    const daRenata = comPedido.find(
+      ({ contato }) =>
+        contato!.status === 'EM_ATENDIMENTO' && contato!.responsavel?.email === 'renata@fhdod.example',
+    )!.contato!
     const { tokenAcesso } = await entrar(app, 'renata@fhdod.example', 'ouvidoria-demo-2026')
     const revelado = await request(app)
-      .post(`/api/v1/contatos/${comPedido[0]!.contato!.id}/revelar-telefone`)
+      .post(`/api/v1/contatos/${daRenata.id}/revelar-telefone`)
       .set('Authorization', bearer(tokenAcesso))
     expect(revelado.status).toBe(200)
-    expect(revelado.body.data.telefone).toBe(decifrar(comPedido[0]!.contato!.telefoneCifrado))
+    expect(revelado.body.data.telefone).toBe(decifrar(daRenata.telefoneCifrado))
+  })
+
+  it('pedidos nos quatro status, com o histórico que as ações da API teriam gravado (ticket 32)', () => {
+    const pedidos = avaliacoes.flatMap(({ contato }) => (contato ? [contato] : []))
+    const status = contar(pedidos.map((pedido) => pedido.status))
+    const passos = pedidos.flatMap(({ historico }) => historico)
+
+    expect(Object.keys(status).sort()).toEqual(['EM_ATENDIMENTO', 'NOVO', 'PENDENTE', 'RESOLVIDO'])
+    expect(Object.keys(contar(passos.map(({ evento }) => evento))).sort()).toEqual([
+      'ASSUMIU',
+      'DEVOLVEU',
+      'ENCERROU',
+      'LIGACAO',
+    ])
+    expect(Object.keys(contar(pedidos.flatMap(({ desfecho }) => desfecho ?? []))).sort()).toEqual([
+      'CONTATO_FEITO',
+      'NUMERO_ERRADO',
+      'SEM_CONTATO',
+    ])
+
+    for (const pedido of pedidos) {
+      // Refaz o atendimento pelas regras da API, passo a passo, e confere cada linha e como o pedido ficou.
+      let atual = 'NOVO'
+      let com: number | null = null
+      let anterior = pedido.consentimentoEm
+      const ligacoes: (string | null)[] = []
+      for (const passo of pedido.historico) {
+        expect(passo.statusAnterior).toBe(atual)
+        expect(passo.criadoEm.getTime()).toBeGreaterThan(anterior.getTime())
+        expect(passo.criadoEm.getTime()).toBeLessThan(AGORA.getTime())
+        expect(passo.resultado === null).toBe(passo.evento !== 'LIGACAO')
+        if (passo.evento === 'ASSUMIU') {
+          expect(['NOVO', 'PENDENTE']).toContain(atual)
+          com = passo.usuarioId
+          atual = 'EM_ATENDIMENTO'
+        } else {
+          expect(atual).toBe('EM_ATENDIMENTO')
+          expect(passo.usuarioId).toBe(com)
+          if (passo.evento === 'LIGACAO') ligacoes.push(passo.resultado)
+          if (passo.evento === 'LIGACAO' && passo.resultado === 'ATENDEU') {
+            expect(passo.observacao).toBeTruthy()
+          }
+          if (passo.evento === 'DEVOLVEU') {
+            com = null
+            atual = ligacoes.length > 0 ? 'PENDENTE' : 'NOVO'
+          }
+          if (passo.evento === 'ENCERROU') atual = 'RESOLVIDO'
+        }
+        expect(passo.statusNovo).toBe(atual)
+        anterior = passo.criadoEm
+      }
+
+      expect(pedido).toMatchObject({ status: atual, responsavelId: com })
+      const ultimo = pedido.historico.at(-1)
+      if (atual === 'RESOLVIDO') {
+        expect(pedido).toMatchObject({ observacoes: ultimo!.observacao, resolvidoEm: ultimo!.criadoEm })
+        expect(ligacoes.length).toBeGreaterThan(0)
+        if (pedido.desfecho === 'CONTATO_FEITO') expect(ligacoes).toContain('ATENDEU')
+      } else {
+        expect(pedido).toMatchObject({ desfecho: null, observacoes: null, resolvidoEm: null })
+      }
+      const assumiu = pedido.historico.findLast(({ evento }) => evento === 'ASSUMIU')
+      expect(pedido.assumidoEm).toEqual(com === null ? null : assumiu!.criadoEm)
+    }
+  })
+
+  it('o atendimento de um pedido de minutos atrás cabe entre o pedido e agora, na ordem dos passos', () => {
+    // Doze pedidos na última hora: nenhum roteiro, que conta em dias úteis, caberia até agora.
+    const pedidos = Array.from({ length: 12 }, (_, i) => ({
+      em: new Date(AGORA.getTime() - (i + 1) * 300_000),
+    }))
+
+    const atendimentos = gerarAtendimentos(pedidos, AGORA)
+
+    expect(new Set(atendimentos.map(({ status }) => status)).size).toBe(4)
+    for (const [indice, { passos }] of atendimentos.entries()) {
+      const instantes = [pedidos[indice]!.em, ...passos.map(({ em }) => em), AGORA].map((em) => em.getTime())
+      for (const [posicao, instante] of instantes.slice(1).entries()) {
+        expect(instante).toBeGreaterThan(instantes[posicao]!)
+      }
+    }
   })
 
   it('os itens copiam o texto, o tipo e a categoria das perguntas ativas do setor', () => {
