@@ -7,7 +7,7 @@ Como a API do Sistema de Satisfação Hospitalar é organizada, os padrões de p
 ```mermaid
 flowchart LR
     paciente["Paciente no celular<br/>(QR Code ou link)"] --> caddy
-    totem["Totem do setor"] --> caddy
+    totem["Totem"] --> caddy
     gestao["Gestão no painel"] --> caddy
     tv["TV Wall"] --> caddy
     caddy["Caddy<br/>HTTPS, arquivos do front<br/>e /api para a API"] -->|/api| api["API<br/>Node.js 26 + Express 5"]
