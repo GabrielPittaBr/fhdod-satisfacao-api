@@ -106,7 +106,8 @@ const DA_TELA = [campo('nome')]
 type Leitura =
   /**
    * Nada mudou num registro: o login, as senhas, a revelação do telefone. A exclusão de uma tela de TV também:
-   * o que a tela era fica em `dados`, e o nome dela, no alvo. Nas escalas, a importação e a confirmação guardam
+   * o que a tela era fica em `dados`, e o nome dela, no alvo. O atendimento de um pedido de retorno guarda em
+   * `dados` os status e o resultado ou o desfecho, sem os textos; quem pode ver o pedido os lê no histórico dele. Nas escalas, a importação e a confirmação guardam
    * em `dados` o arquivo, o tipo, a data de início e as contagens, e os setores ficam nos setores da ação; as
    * mudanças nos turnos e nos setores que a confirmação aplica têm as linhas delas.
    */
@@ -138,6 +139,10 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   exportacao_de_resumo_em_pdf: EXPORTACAO,
   exportacao_de_respostas: EXPORTACAO,
   revelacao_de_telefone: NADA,
+  assumiu_pedido_de_retorno: NADA,
+  registrou_ligacao: NADA,
+  devolveu_pedido_de_retorno: NADA,
+  encerrou_pedido_de_retorno: NADA,
   criacao_de_usuario: { tipo: 'criacao', campos: DO_USUARIO_CRIADO },
   alteracao_de_nome_do_usuario: { tipo: 'troca', campo: campo('nome') },
   alteracao_de_perfil: { tipo: 'troca', campo: campo('perfil') },
@@ -188,7 +193,8 @@ const CADASTRO_DO_ALVO: Record<TipoDoAlvo, Cadastro | 'usuarios' | null> = {
 
 /**
  * Sobre o que a ação foi, ainda sem o nome. A nova ordem das perguntas mexe em várias: o alvo é o setor delas. A
- * revelação do telefone fica na tabela dos pedidos de retorno, mas o alvo é a resposta do pedido, que o painel abre.
+ * revelação do telefone e o atendimento ficam na tabela dos pedidos de retorno, mas o alvo é a resposta do pedido,
+ * que o painel abre.
  */
 function alvoDaLinha({
   acao,
@@ -201,7 +207,7 @@ function alvoDaLinha({
     return id === null ? null : { tipo, id }
   }
   if (acao === 'reordenacao_de_perguntas') return doDado('setor', 'setorId')
-  if (acao === 'revelacao_de_telefone') return doDado('resposta', 'respostaId')
+  if (entidade === 'contatos_retorno') return doDado('resposta', 'respostaId')
 
   const tipo = ALVO_DA_ENTIDADE[entidade]
   const id = entidadeId !== null && /^[1-9]\d*$/.test(entidadeId) ? Number(entidadeId) : null

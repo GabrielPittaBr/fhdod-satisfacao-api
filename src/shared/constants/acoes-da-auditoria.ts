@@ -18,8 +18,12 @@ export const ACOES_DA_AUDITORIA = [
   'exportacao_de_resumo',
   'exportacao_de_resumo_em_pdf',
   'exportacao_de_respostas',
-  // Telefones dos pedidos de retorno.
+  // Pedidos de retorno: o telefone e o atendimento.
   'revelacao_de_telefone',
+  'assumiu_pedido_de_retorno',
+  'registrou_ligacao',
+  'devolveu_pedido_de_retorno',
+  'encerrou_pedido_de_retorno',
   // Usuários.
   'criacao_de_usuario',
   'alteracao_de_nome_do_usuario',

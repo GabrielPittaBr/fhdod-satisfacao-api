@@ -20,8 +20,9 @@ export const acaoDaAuditoriaSchema = z.enum(ACOES_DA_AUDITORIA, { error: MENSAGE
   id: 'AcaoDaAuditoria',
   description:
     'O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do ' +
-    'comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as ' +
-    'de usuário, setor, categoria, turno e tela de TV, do Super Admin.',
+    'comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone` ' +
+    'e as do atendimento dos pedidos de retorno (assumir, registrar a ligação, devolver e encerrar), do Super Admin ' +
+    'e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin.',
 })
 
 /** Os campos que uma ação muda, com os mesmos nomes do contrato; o front dá um nome a cada um. */
@@ -102,7 +103,7 @@ export const alvoSchema = z
       id: 'TipoDoAlvo',
       description:
         'O registro da ação. A nova ordem das perguntas e as sugestões do comentário são sobre o `setor`; a ' +
-        'revelação do telefone, sobre a `resposta` do pedido de retorno.',
+        'revelação do telefone e o atendimento de um pedido de retorno, sobre a `resposta` do pedido.',
     }),
     id: z.number().int(),
     nome: z
@@ -180,8 +181,9 @@ export const acaoRegistradaSchema = z
     mudancas: z.array(mudancaSchema).meta({
       description:
         'Só os campos que mudaram, com o antes e o depois; numa criação, o que foi criado. Vazio no login, na ' +
-        'troca e na redefinição de senha, nas exportações e na revelação do telefone. Nunca traz senha, token, ' +
-        'telefone ou texto do paciente.',
+        'troca e na redefinição de senha, nas exportações, na revelação do telefone e no atendimento dos pedidos de ' +
+        'retorno, que têm o próprio histórico em `/contatos/{id}`. Nunca traz senha, token, telefone ou texto do ' +
+        'paciente.',
     }),
     exportacao: exportacaoAuditadaSchema
       .nullable()
