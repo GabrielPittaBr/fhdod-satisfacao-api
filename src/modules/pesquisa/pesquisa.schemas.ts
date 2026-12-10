@@ -120,6 +120,15 @@ const textoLimiteCaracteresSchema = z
   .int()
   .meta({ description: 'Tamanho máximo das respostas em texto e dos comentários.' })
 
+/** Os tempos do totem, das configurações: os mesmos no totem de um setor e no da pesquisa geral. */
+const temposDoTotemSchema = z.object({
+  reinicioSegundos: z.number().int().meta({ description: 'Espera antes de o totem reiniciar a pesquisa.' }),
+  inatividadeSegundos: z
+    .number()
+    .int()
+    .meta({ description: 'Segundos sem toque até o totem perguntar se a pessoa ainda está lá.' }),
+})
+
 export const pesquisaPublicaSchema = z
   .object({
     setor: z.object({
@@ -133,16 +142,7 @@ export const pesquisaPublicaSchema = z
       .meta({ description: 'Todos os turnos, na ordem definida. O totem usa o do horário atual.' }),
     npsTexto: npsTextoSchema,
     textoLimiteCaracteres: textoLimiteCaracteresSchema,
-    totem: z.object({
-      reinicioSegundos: z
-        .number()
-        .int()
-        .meta({ description: 'Espera antes de o totem reiniciar a pesquisa.' }),
-      inatividadeSegundos: z
-        .number()
-        .int()
-        .meta({ description: 'Segundos sem toque até o totem perguntar se a pessoa ainda está lá.' }),
-    }),
+    totem: temposDoTotemSchema,
   })
   .meta({
     id: 'PesquisaPublica',
@@ -177,15 +177,20 @@ export const pesquisaGeralSchema = z
     setores: z
       .array(setorDaPesquisaSchema)
       .meta({ description: 'Os setores ativos, em ordem alfabética. Vazia quando nenhum está ativo.' }),
-    turnos: z.array(turnoDaPesquisaSchema).meta({ description: 'Todos os turnos, na ordem definida.' }),
+    turnos: z
+      .array(turnoDaPesquisaSchema)
+      .meta({ description: 'Todos os turnos, na ordem definida. O totem usa o do horário atual.' }),
     npsTexto: npsTextoSchema,
     textoLimiteCaracteres: textoLimiteCaracteresSchema,
+    totem: temposDoTotemSchema.optional().meta({
+      description: 'Os tempos do totem, os mesmos da pesquisa do setor. A API sempre os manda.',
+    }),
   })
   .meta({
     id: 'PesquisaGeral',
     description:
-      'A pesquisa do link geral (`/avaliar`): a pessoa escolhe um ou mais setores e responde só as perguntas ' +
-      'deles. Os limites de nota baixa não vêm: a classificação é da API.',
+      'A pesquisa do link geral (`/avaliar`) e do totem geral (`/totem`): a pessoa escolhe um ou mais setores ' +
+      'e responde só as perguntas deles. Os limites de nota baixa não vêm: a classificação é da API.',
   })
 
 export type PesquisaGeral = z.output<typeof pesquisaGeralSchema>

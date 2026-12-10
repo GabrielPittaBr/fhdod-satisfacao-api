@@ -33,7 +33,7 @@ O **Sistema de Satisfação Hospitalar** substitui a pesquisa em papel e o formu
 | Turno | Período do dia (Manhã, Tarde, Noite) |
 | Escala e plantão | A escala é a planilha do hospital que diz quem trabalha em cada setor, dia e turno; cada linha dela é um plantão ([`escalas.md`](escalas.md)) |
 | Canal | Por onde a avaliação chegou: `WEB` ou `TOTEM` (e `WHATSAPP`, na fase 3) |
-| Totem | Aparelho fixo de um setor, em modo quiosque |
+| Totem | Aparelho fixo do hospital, em modo quiosque: de um setor ou da pesquisa geral, para todos os setores |
 | TV Wall | Tela com os indicadores gerais, para exibição pública |
 | Complemento | Comentário e telefone enviados depois do NPS |
 | Slug | Identificador do setor no endereço, como `pronto-atendimento` |
@@ -64,7 +64,7 @@ O sistema é novo e independente: um front web e uma API com banco próprio, sem
 ```mermaid
 flowchart LR
     pac["Paciente ou acompanhante<br/>celular, computador"] -->|QR Code ou link| sis
-    tot["Totem do setor"] --> sis
+    tot["Totem"] --> sis
     ges["Gestão e Ouvidoria<br/>painel"] --> sis
     tv["TV Wall"] --> sis
     sis["Sistema de Satisfação<br/>Hospitalar"] --> arq["Excel e PDF"]
@@ -119,7 +119,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 
 | Tipo | Descrição |
 | --- | --- |
-| Usuário | Quatro áreas num só front: pesquisa (`/s/:setor`, `/avaliar`), totem (`/totem/:setor`), TV (`/tv#<token>`) e painel (`/login`, `/painel/...`) |
+| Usuário | Quatro áreas num só front: pesquisa (`/s/:setor`, `/avaliar`), totem (`/totem/:setor` e, na pesquisa geral, `/totem`, do ticket 26 do front), TV (`/tv#<token>`) e painel (`/login`, `/painel/...`) |
 | Software | API REST em `/api/v1`, JSON, documentada em OpenAPI (Swagger em `/api/docs`); erros sempre no formato `{ "erro": { codigo, mensagem, detalhes, requestId } }` |
 | Hardware | Totem com tela de toque em modo quiosque; TV em tela cheia (1920 × 1080); celulares, tablets e computadores |
 | Comunicação | HTTPS; front e API no mesmo domínio; sessão em cookie `HttpOnly`, `Secure` e `SameSite=Strict` |
@@ -142,7 +142,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-PES-08 | Deixar um comentário depois do NPS. **Aceite:** "Quer contar o que aconteceu?" na avaliação baixa e "Quer deixar um elogio ou uma sugestão?" nas outras; tipos elogio, reclamação, sugestão ou outro; até 500 caracteres; vale só com o token da avaliação, depois da nota (antes dela, 409), uma vez, até 30 minutos depois da última gravação | E | B-05 | `POST /publico/respostas/:id/complemento` | `complemento.test.ts` |
 | RF-PES-09 | Pedir retorno do hospital. **Aceite:** telefone e consentimento explícito (desmarcado por padrão); na web, oferecido a todos; no totem, só na avaliação baixa; o telefone é gravado cifrado | E | B-05, RN-05 | Mesma rota | `complemento.test.ts`, `src/shared/rules/telefone.test.ts` |
 | RF-PES-10 | Na pesquisa geral com vários setores, escolher o setor do comentário. **Aceite:** "Sobre qual setor?"; o comentário e o telefone vão para a avaliação desse setor | E | L-01, RN-07 | Complemento | `pesquisa-geral.test.ts`; front `fluxo-geral.test.ts` |
-| RF-PES-11 | Modo totem. **Aceite:** depois do envio, volta ao início sozinho no tempo configurado (10 a 15 s); com 60 s sem toque no meio da pesquisa, pergunta "Ainda está aí?"; nada fica guardado no navegador | E | RN-09 | `/totem/:setor` | Front `fluxo.test.ts`; os tempos, a conferir no totem na homologação |
+| RF-PES-11 | Modo totem. **Aceite:** depois do envio, volta ao início sozinho no tempo configurado (10 a 15 s); com 60 s sem toque no meio da pesquisa, pergunta "Ainda está aí?"; nada fica guardado no navegador; os tempos vêm da API, na pesquisa do setor e na geral | E | RN-09 | `GET /publico/setores/:slug/pesquisa`, `GET /publico/pesquisa` · `/totem/:setor`; o `/totem`, da pesquisa geral, é o ticket 26 do front | `pesquisa.test.ts`, `pesquisa-geral.test.ts`; front `fluxo.test.ts`; os tempos, a conferir no totem na homologação |
 | RF-PES-12 | Mostrar o progresso sem dizer quantas perguntas faltam | D | RN-12 | Pesquisa | Inspeção da tela |
 | RF-PES-13 | Recusar robôs. **Aceite:** um campo isca preenchido é recusado (400); mais de 30 criações de avaliação em 15 min do mesmo IP recebem 429, menos o IP do hospital; a pesquisa geral conta uma vez, e as gravações pelo token da avaliação não contam | E | Segurança | Rotas públicas | `pesquisa.test.ts`, `pesquisa-geral.test.ts`, `gravacao-de-cada-resposta.test.ts` |
 | RF-PES-14 | Contar o motivo da nota ruim. **Aceite:** na escala de 1 a 5, a nota até o limite que a pesquisa recebe da API (2, no padrão) pergunta o motivo, que dá para pular; o motivo vai no item, até 500 caracteres; motivo em nota acima do limite ou noutro tipo de pergunta é recusado (400); o detalhe da resposta e a planilha mostram o motivo | E | RN-20 | `GET /publico/setores/:slug/pesquisa`, os dois envios, `GET /respostas/:id` e a planilha das respostas | `pesquisa.test.ts`, `pesquisa-geral.test.ts`, `respostas.test.ts`, `exportacao.test.ts` |
@@ -284,10 +284,10 @@ A ISO/IEC 25010 ganhou uma revisão em 2023, que renomeia algumas característic
 | RN-03 | Demais perguntas | Todas podem ser puladas; pergunta pulada não gera registro, e voltar e pular uma pergunta apaga a resposta dada. Avaliação sem resposta nenhuma não existe |
 | RN-04 | Notas baixas | Escala de 1 a 5: 3 ou menos é baixa, 1 é baixíssima. NPS: 0 a 6 é baixa, 0 a 2 é baixíssima. Os limites ficam no banco e são ajustáveis |
 | RN-05 | Retorno ao paciente | Telefone opcional, com consentimento: na web, oferecido a todos no fim; no totem, só na avaliação baixa |
-| RN-06 | Setor | Definido pelo endereço (`/s/:setor`, `/totem/:setor`), cada setor com o seu totem |
+| RN-06 | Setor | Definido pelo endereço (`/s/:setor`, `/totem/:setor`), cada setor com o seu totem, ou escolhido na pesquisa geral (`/avaliar` e, no aparelho do hospital que atende todos, `/totem`) |
 | RN-07 | Vários setores | Na pesquisa geral, uma nota de 0 a 10 vale para todos os setores escolhidos; uma avaliação por setor, cada uma classificada pelas notas do próprio setor; comentário e telefone vão para o setor que a pessoa indicar |
 | RN-08 | Envio repetido | A mesma chave de idempotência devolve a avaliação já gravada, com um token novo |
-| RN-09 | Totem | Reinicia sozinho de 10 a 15 s depois do envio, limpando tudo |
+| RN-09 | Totem | Reinicia sozinho de 10 a 15 s depois do envio, limpando tudo. Nos aparelhos do hospital abre-se sempre um link de totem, e nunca o `/avaliar`, que não tem limite de tempo |
 | RN-10 | Cadastros | O Super Admin cria setores; os gestores criam e editam as perguntas dos seus setores |
 | RN-11 | Dispositivos | Celular, computador, tablet e totem; a mesma tela atende todos |
 | RN-12 | Progresso | Barra discreta, sem mostrar quantas perguntas existem |

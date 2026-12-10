@@ -363,7 +363,7 @@
           "WEB",
           "TOTEM"
         ],
-        "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor."
+        "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral."
       },
       "Categoria": {
         "type": "object",
@@ -2117,7 +2117,7 @@
                 "horaFim"
               ]
             },
-            "description": "Todos os turnos, na ordem definida."
+            "description": "Todos os turnos, na ordem definida. O totem usa o do horário atual."
           },
           "npsTexto": {
             "type": "string",
@@ -2126,6 +2126,24 @@
           "textoLimiteCaracteres": {
             "type": "integer",
             "description": "Tamanho máximo das respostas em texto e dos comentários."
+          },
+          "totem": {
+            "type": "object",
+            "properties": {
+              "reinicioSegundos": {
+                "type": "integer",
+                "description": "Espera antes de o totem reiniciar a pesquisa."
+              },
+              "inatividadeSegundos": {
+                "type": "integer",
+                "description": "Segundos sem toque até o totem perguntar se a pessoa ainda está lá."
+              }
+            },
+            "required": [
+              "reinicioSegundos",
+              "inatividadeSegundos"
+            ],
+            "description": "Os tempos do totem, os mesmos da pesquisa do setor. A API sempre os manda."
           }
         },
         "required": [
@@ -2134,7 +2152,7 @@
           "npsTexto",
           "textoLimiteCaracteres"
         ],
-        "description": "A pesquisa do link geral (`/avaliar`): a pessoa escolhe um ou mais setores e responde só as perguntas deles. Os limites de nota baixa não vêm: a classificação é da API."
+        "description": "A pesquisa do link geral (`/avaliar`) e do totem geral (`/totem`): a pessoa escolhe um ou mais setores e responde só as perguntas deles. Os limites de nota baixa não vêm: a classificação é da API."
       },
       "PesquisaPublica": {
         "type": "object",
@@ -4595,7 +4613,7 @@
           "Pesquisa pública"
         ],
         "summary": "Abre a pesquisa geral",
-        "description": "Sem login. A pesquisa do link geral (`/avaliar`), em que a pessoa escolhe um ou mais setores e responde só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ativas na ordem (as do setor e depois as gerais, que se repetem em todos), os turnos e os textos que a tela usa. Cada setor traz as sugestões do comentário, as mesmas em todos, e cada pergunta de 1 a 5, as do motivo. Sem setores ativos, a lista vem vazia.",
+        "description": "Sem login. A pesquisa do link geral (`/avaliar`) e do totem geral (`/totem`), em que a pessoa escolhe um ou mais setores e responde só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ativas na ordem (as do setor e depois as gerais, que se repetem em todos), os turnos e os textos e tempos que a tela usa, lidos das configurações. Cada setor traz as sugestões do comentário, as mesmas em todos, e cada pergunta de 1 a 5, as do motivo. Sem setores ativos, a lista vem vazia, e os outros campos vêm do mesmo jeito.",
         "responses": {
           "200": {
             "description": "A pesquisa geral.",
@@ -4701,7 +4719,11 @@
                       }
                     ],
                     "npsTexto": "De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?",
-                    "textoLimiteCaracteres": 500
+                    "textoLimiteCaracteres": 500,
+                    "totem": {
+                      "reinicioSegundos": 15,
+                      "inatividadeSegundos": 60
+                    }
                   }
                 },
                 "schema": {
@@ -10143,7 +10165,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           },
@@ -12132,7 +12154,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           }
@@ -12326,7 +12348,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           }
@@ -12532,7 +12554,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           },
@@ -12749,7 +12771,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           }
@@ -12958,7 +12980,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           }
@@ -13174,7 +13196,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           },
@@ -13420,7 +13442,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           }
@@ -13610,7 +13632,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           }
@@ -13800,7 +13822,7 @@
               "$ref": "#/components/schemas/Canal"
             },
             "required": false,
-            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.",
+            "description": "`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.",
             "name": "canal",
             "in": "query"
           }

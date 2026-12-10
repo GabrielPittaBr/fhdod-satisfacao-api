@@ -43,7 +43,7 @@ As divergências do levantamento foram resolvidas assim. Cada regra já vem com 
 | Sugestões de resposta | Frases prontas para a pessoa não precisar escrever: no motivo da nota ruim e no comentário depois da nota de 0 a 10. Tocar numa sugestão põe a frase na caixa de texto, onde dá para mudá-la | O catálogo de frases fica no front; a API guarda só as escolhidas, até 5 por lista, com até 80 caracteres cada e sem repetir: as do motivo na pergunta de 1 a 5 (`perguntas.sugestoes`) e as do comentário, as mesmas em todos os setores, uma lista por tipo (a linha `sugestoes_do_comentario` das `configuracoes`, em JSONB). A pesquisa as recebe da API. O motivo e o comentário continuam texto livre |
 | Retorno ao paciente | Telefone opcional, oferecido a todos no fim da pesquisa pela web; no totem, só em avaliação negativa | Tela no fim da pesquisa (no totem, condicional); telefone cifrado no banco e visível só para quem tem permissão e assumiu o pedido |
 | Atendimento do pedido de retorno | Quem vai ligar assume o pedido, que sai da fila das outras pessoas; registra cada ligação, com o resultado e como foi a conversa; e encerra com um desfecho e uma mensagem. Pedido `NOVO` ou `PENDENTE` está na fila; `EM_ATENDIMENTO`, com o responsável; `RESOLVIDO`, encerrado, só para consulta | Só o responsável registra ligações, encerra e vê o telefone completo; ele devolve o pedido para a fila (`PENDENTE` se já teve ligação, `NOVO` se não teve), e o Super Admin devolve o de qualquer pessoa e vê qualquer telefone. `CONTATO_FEITO` exige uma ligação atendida; `SEM_CONTATO` e `NUMERO_ERRADO`, pelo menos uma ligação. Cada passo fica em `contato_historico`, com quem fez e quando, e na auditoria, sem os textos: eles são dados do paciente, como o telefone, e só aparecem para quem tem `contatos:ver` |
-| Setor | Definido pela URL ou escolhido na pesquisa geral; cada setor terá seu totem | Rotas `/s/:setor` e `/totem/:setor` com o identificador do setor na URL (slug), e `/avaliar`, o link geral, em que a pessoa escolhe um ou mais setores e responde só as perguntas deles |
+| Setor | Definido pela URL ou escolhido na pesquisa geral; cada setor terá seu totem | Rotas `/s/:setor` e `/totem/:setor` com o identificador do setor na URL (slug), e `/avaliar`, o link geral, em que a pessoa escolhe um ou mais setores e responde só as perguntas deles. O mesmo fluxo em modo totem fica em `/totem`, sem setor, para um aparelho que atende todos. Nos aparelhos do hospital abre-se sempre um link de totem, e nunca o `/avaliar` |
 | Vários setores | Na pesquisa geral, uma nota de 0 a 10 no fim, que vale para todos os setores escolhidos | Uma avaliação por setor, gravadas juntas, cada uma classificada pelas notas do próprio setor; o NPS geral conta cada setor avaliado, como quando a mesma pessoa lê dois QR Codes. Comentário e telefone vão para a avaliação do setor que a pessoa indicar |
 | Totem | Depois do envio, a pesquisa reinicia sozinha em 10 a 15 s | Modo totem com contagem regressiva configurável e limpeza total do estado |
 | Dispositivos | Celular, computador, tablet e totens | Layout mobile-first e responsivo; a mesma tela atende todos |
@@ -704,7 +704,7 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | PUT | `/publico/respostas/:id/itens/:perguntaId` | Token da avaliação | Grava ou troca a resposta de uma pergunta; devolve a classificação até ali | MVP |
 | DELETE | `/publico/respostas/:id/itens/:perguntaId` | Token da avaliação | Apaga a resposta da pergunta que a pessoa voltou e pulou | MVP |
 | PUT | `/publico/respostas/:id/nps` | Token da avaliação | Grava a nota de 0 a 10 e conclui a avaliação; devolve a classificação final | MVP |
-| GET | `/publico/pesquisa` | Público | Pesquisa geral: setores ativos com as perguntas, turnos e texto do NPS | MVP |
+| GET | `/publico/pesquisa` | Público | Pesquisa geral: setores ativos com as perguntas, turnos, texto do NPS, limite dos textos e tempos do totem | MVP |
 | POST | `/publico/respostas` | Público, com limite | Grava a nota de 0 a 10 na avaliação de um ou mais setores, numa transação só: conclui as que já nasceram e cria as outras; devolve a classificação e o token de cada uma | MVP |
 | POST | `/publico/respostas/:id/complemento` | Token da avaliação, depois da nota | Anexa comentário e/ou telefone para retorno | MVP |
 | GET | `/tv/indicadores` | Token da TV | Indicadores gerais agregados, sem comentários | MVP |
@@ -840,7 +840,8 @@ Um único app React atende quatro áreas: pesquisa, totem, painel e TV Wall. Cad
 | Rota | Área | Quem acessa | Fase |
 | --- | --- | --- | --- |
 | `/s/:setor` | Pesquisa no celular ou computador | Público | MVP |
-| `/avaliar` | Pesquisa geral: a pessoa escolhe os setores que quer avaliar | Público | MVP |
+| `/avaliar` | Pesquisa geral: a pessoa escolhe os setores que quer avaliar | Público, no aparelho da própria pessoa; nunca nos do hospital | MVP |
+| `/totem` | Pesquisa geral em modo totem | Público, no aparelho do hospital que atende todos os setores | MVP |
 | `/totem/:setor` | Pesquisa em modo totem | Público, no aparelho fixo do setor | MVP |
 | `/tv#<token>` | TV Wall | Quem tem o link da tela | MVP |
 | `/login` | Entrada do painel | Público | MVP |
@@ -865,7 +866,9 @@ O token da TV vai depois do `#` porque essa parte da URL nunca é enviada ao ser
 
 No celular, a pesquisa termina no agradecimento; no totem, ela volta sozinha ao início para o próximo paciente.
 
-1. **Abertura:** o front busca `GET /publico/setores/:slug/pesquisa`, com perguntas, turnos, limites e tempos. Na pesquisa geral (`/avaliar`), busca `GET /publico/pesquisa`, e a abertura é a escolha dos setores, um ou mais.
+**Qual link usar:** nos aparelhos do hospital, sempre o do totem: `/totem/:setor` no aparelho de um setor e `/totem` no que atende todos, como o tablet da recepção. O `/avaliar` e o `/s/:setor` são para o celular ou o computador da própria pessoa e não têm limite de tempo: num aparelho do hospital, quem começasse a avaliação e fosse embora deixaria as respostas à vista do próximo paciente.
+
+1. **Abertura:** o front busca `GET /publico/setores/:slug/pesquisa`, com perguntas, turnos, limites e tempos. Na pesquisa geral (`/avaliar` e `/totem`), busca `GET /publico/pesquisa`, que traz também os tempos do totem, e a abertura é a escolha dos setores, um ou mais.
 2. **Data e turno:** no celular, botões “Hoje”, “Ontem” e “Outra data” e os turnos em botões. No totem não há essa tela: vale a data de hoje e o turno do horário atual.
 3. **Perguntas do setor:** uma por tela, na ordem da jornada. Um toque responde e avança, e o botão “Pular” fica sempre visível. Na escala de 1 a 5, a nota até o `motivo.ateNota` da pergunta (no padrão, 1 e 2) abre antes “Quer contar o que não foi bom?”, com uma caixa de texto opcional e as sugestões da pergunta (`motivo.sugestoes`) como botões acima dela; o motivo vai no item da resposta. Cada resposta é gravada na hora: a primeira cria a avaliação (`POST /publico/setores/:slug/respostas`, sem a nota), as seguintes vão pelo token dela (`PUT /publico/respostas/:id/itens/:perguntaId`), e voltar e pular uma pergunta respondida apaga a resposta (`DELETE` no mesmo endereço). Na pesquisa geral, vêm as perguntas de cada setor escolhido, um setor depois do outro, na ordem em que a pessoa os escolheu, com o nome do setor acima de cada pergunta; a avaliação de cada setor nasce na primeira resposta dele, com a `chaveDaPesquisaGeral` que o front gera na abertura.
 4. **NPS de 0 a 10:** obrigatório para terminar, em botões grandes (duas linhas no celular). Ao tocar, `PUT /publico/respostas/:id/nps` conclui a avaliação; se alguma gravação do meio falhou, o front manda tudo de uma vez pela criação, com a mesma chave. Na pesquisa geral, a nota é dada uma vez e o `POST /publico/respostas` a grava em todos os setores escolhidos: conclui as avaliações que já nasceram e cria as dos setores sem resposta.
@@ -880,7 +883,8 @@ Gravar cada resposta na hora guarda o que a pessoa respondeu mesmo se ela desist
 - Com 60 s sem toque no meio da pesquisa, pergunta “Ainda está aí?” e volta ao início 10 s depois.
 - Tela cheia ao primeiro toque, tela sempre acesa (Screen Wake Lock) e sem zoom ou rolagem acidental.
 - Nada é salvo no navegador, então nenhuma resposta anterior pode aparecer para o próximo paciente.
-- O aparelho abre direto em `/totem/<setor>`, em modo quiosque: Chrome em modo kiosk no Windows ou Linux, app de quiosque ou fixação de tela no Android, Acesso Guiado no iPad.
+- Vale igual para o totem de um setor e para o da pesquisa geral: os tempos vêm da API, das mesmas configurações, e as avaliações ficam com o canal `TOTEM`.
+- O aparelho abre direto em `/totem/<setor>`, ou em `/totem` se atende todos os setores, em modo quiosque: Chrome em modo kiosk no Windows ou Linux, app de quiosque ou fixação de tela no Android, Acesso Guiado no iPad.
 
 ### Painel
 
@@ -888,7 +892,7 @@ Gravar cada resposta na hora guarda o que a pessoa respondeu mesmo se ela desist
 - Dashboard: cartões de NPS, total de respostas, promotores, neutros, detratores e notas baixas; NPS por setor; evolução mensal; médias por categoria; ranking de melhores e piores pontos; comentários recentes. O NPS, os promotores, os neutros e os detratores contam só as avaliações com a nota de 0 a 10, e o número ao lado do NPS é o de quem deu a nota (no dashboard, na TV e nas exportações); as médias, as notas 4 e 5, as categorias, o ranking e as notas baixas contam todas as notas gravadas, de avaliações concluídas ou interrompidas. O resumo traz também o total de avaliações.
 - Filtros no topo (período, base da data, setor, turno, canal) ficam na URL. Assim a mesma visão pode ser compartilhada, e a exportação sai exatamente com o que está na tela.
 - Perguntas: lista arrastável para ordenar, prévia no formato do celular e aviso quando passar de 8 perguntas ativas, sem bloquear.
-- Setores: links da pesquisa e do totem e QR Code prontos para imprimir; e, para o Super Admin, o link geral (`/avaliar`), também com QR Code.
+- Setores: links da pesquisa e do totem e QR Code prontos para imprimir; e, para o Super Admin, o link geral (`/avaliar`), também com QR Code, e o do totem geral (`/totem`).
 
 ### TV Wall
 
