@@ -1,11 +1,13 @@
-// Modelo de dados (PostgreSQL 18): as 14 tabelas do MVP da seção "Modelo de dados" do plano e as 4 das escalas.
+// Modelo de dados (PostgreSQL 18): as 14 tabelas do MVP da seção "Modelo de dados" do plano, as 4 das escalas e a
+// do histórico dos pedidos de retorno.
 // No banco, tabelas, colunas e tipos enumerados ficam em snake_case; no código, os nomes do Prisma.
 // O que o Prisma não declara (os CHECKs e o índice único sobre lower(nome) das categorias) está em SQL, no fim
-// da migration modelo_de_dados_do_mvp e, nas escalas, no fim da migration escalas.
+// da migration modelo_de_dados_do_mvp, nas escalas, no fim da migration escalas, e nos pedidos de retorno, no fim
+// da migration atendimento_dos_pedidos_de_retorno.
 // Todo instante é timestamptz(3), gravado em UTC; os relatórios convertem para o horário de Brasília.
 // Referências que o histórico usa são RESTRICT (nada é apagado de verdade: setores, perguntas, categorias e
 // usuários são desativados). Só saem junto com o dono as partes de uma resposta (itens, comentário e pedido
-// de retorno), as sessões e os setores de um usuário. A exceção é a tela de TV, que nada referencia: a
+// de retorno, este com o seu histórico), as sessões e os setores de um usuário. A exceção é a tela de TV, que nada referencia: a
 // excluída sai do banco, e a auditoria guarda o que ela era.
 // A conexão fica no prisma7.config.ts, e a API conecta pelo src/database/prisma.ts.
 
@@ -64,7 +66,8 @@ enum TipoComentario {
   @@map("tipo_comentario")
 }
 
-/// No MVP todo pedido de retorno fica NOVO; os outros status são do fluxo da fase 2.
+/// O ciclo de um pedido de retorno: NOVO, na fila, sem ninguém ter ligado; EM_ATENDIMENTO, com quem assumiu;
+/// PENDENTE, de volta à fila depois de pelo menos uma ligação; RESOLVIDO, encerrado, só para consulta.
 enum StatusRetorno {
   NOVO
   PENDENTE
@@ -72,6 +75,35 @@ enum StatusRetorno {
   RESOLVIDO
 
   @@map("status_retorno")
+}
+
+/// O que aconteceu num pedido de retorno: uma linha do histórico para cada passo.
+enum EventoDoRetorno {
+  ASSUMIU
+  LIGACAO
+  DEVOLVEU
+  ENCERROU
+
+  @@map("evento_retorno")
+}
+
+/// Como terminou uma tentativa de ligação para o paciente.
+enum ResultadoDaLigacao {
+  ATENDEU
+  NAO_ATENDEU
+  CAIXA_POSTAL
+  NUMERO_ERRADO
+
+  @@map("resultado_ligacao")
+}
+
+/// Como terminou um pedido de retorno encerrado.
+enum DesfechoDoRetorno {
+  CONTATO_FEITO
+  SEM_CONTATO
+  NUMERO_ERRADO
+
+  @@map("desfecho_retorno")
 }
 
 /// Escala importada: RASCUNHO guarda só a prévia, que não vale para nada; CONFIRMADA tem os plantões.
@@ -119,6 +151,7 @@ model Usuario {
   setores                UsuarioSetor[]
   refreshTokens          RefreshToken[]
   contatosResponsavel    ContatoRetorno[]
+  contatosHistorico      ContatoHistorico[]
   telasCriadas           TvTela[]
   configuracoesAlteradas Configuracao[]
   auditoria              Auditoria[]
@@ -316,23 +349,54 @@ model Comentario {
 }
 
 /// Pedido de retorno ao paciente, um por resposta. O telefone fica cifrado (AES-256-GCM), com os 4 últimos
-/// dígitos em claro para a tela mostrar o número mascarado sem decifrar.
+/// dígitos em claro para a tela mostrar o número mascarado sem decifrar. Os CHECKs da migration amarram o status
+/// ao responsável (só EM_ATENDIMENTO e RESOLVIDO têm um) e ao encerramento (só RESOLVIDO tem).
 model ContatoRetorno {
-  id              Int           @id @default(autoincrement())
-  respostaId      Int           @unique @map("resposta_id")
-  telefoneCifrado String        @map("telefone_cifrado")
-  telefoneFinal   String        @map("telefone_final") @db.Char(4)
-  consentimentoEm DateTime      @map("consentimento_em") @db.Timestamptz(3)
-  status          StatusRetorno @default(NOVO)
-  responsavelId   Int?          @map("responsavel_id")
+  id              Int                @id @default(autoincrement())
+  respostaId      Int                @unique @map("resposta_id")
+  telefoneCifrado String             @map("telefone_cifrado")
+  telefoneFinal   String             @map("telefone_final") @db.Char(4)
+  consentimentoEm DateTime           @map("consentimento_em") @db.Timestamptz(3)
+  status          StatusRetorno      @default(NOVO)
+  /// Quem está com o pedido ou, no encerrado, quem o encerrou; nulo na fila.
+  responsavelId   Int?               @map("responsavel_id")
+  assumidoEm      DateTime?          @map("assumido_em") @db.Timestamptz(3)
+  desfecho        DesfechoDoRetorno?
+  /// A mensagem do encerramento: texto sobre o paciente, só para quem tem `contatos:ver`.
   observacoes     String?
-  resolvidoEm     DateTime?     @map("resolvido_em") @db.Timestamptz(3)
+  resolvidoEm     DateTime?          @map("resolvido_em") @db.Timestamptz(3)
 
-  resposta    Resposta @relation(fields: [respostaId], references: [id], onDelete: Cascade)
-  responsavel Usuario? @relation(fields: [responsavelId], references: [id], onDelete: Restrict)
+  resposta    Resposta           @relation(fields: [respostaId], references: [id], onDelete: Cascade)
+  responsavel Usuario?           @relation(fields: [responsavelId], references: [id], onDelete: Restrict)
+  historico   ContatoHistorico[]
 
   @@index([status])
+  // Os pedidos que estão com uma pessoa (`GET /contatos?meus=true`).
+  @@index([responsavelId])
   @@map("contatos_retorno")
+}
+
+/// Um passo do atendimento de um pedido de retorno: quem assumiu, ligou, devolveu ou encerrou, e quando. Só se
+/// acrescenta linha: nenhuma é editada, e elas só saem junto com o pedido.
+model ContatoHistorico {
+  id             Int                 @id @default(autoincrement())
+  contatoId      Int                 @map("contato_id")
+  evento         EventoDoRetorno
+  statusAnterior StatusRetorno       @map("status_anterior")
+  statusNovo     StatusRetorno       @map("status_novo")
+  /// Só na ligação.
+  resultado      ResultadoDaLigacao?
+  /// Como foi a conversa, por que o pedido voltou para a fila ou a mensagem do encerramento: texto sobre o
+  /// paciente, só para quem tem `contatos:ver`.
+  observacao     String?
+  usuarioId      Int                 @map("usuario_id")
+  criadoEm       DateTime            @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  contato ContatoRetorno @relation(fields: [contatoId], references: [id], onDelete: Cascade)
+  usuario Usuario        @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+
+  @@index([contatoId])
+  @@map("contato_historico")
 }
 
 // ---------- Escalas (fase 2) ----------

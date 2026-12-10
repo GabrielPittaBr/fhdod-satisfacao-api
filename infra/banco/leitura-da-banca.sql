@@ -6,8 +6,10 @@
 --   psql "<DATABASE_URL>" -v senha='<senha forte>' -v validade='2026-12-31' -f infra/banco/leitura-da-banca.sql
 --
 -- A conta lê todas as tabelas, menos as colunas de segredo: o hash das senhas, os hashes dos tokens e o
--- telefone cifrado (fica o telefone_final, os 4 últimos dígitos). Não grava nada: não tem permissão de escrita, e
--- toda transação dela é só de leitura. Deixa de entrar na data da validade. Para apagá-la antes:
+-- telefone cifrado (fica o telefone_final, os 4 últimos dígitos). Também não lê o que foi conversado com o
+-- paciente num pedido de retorno (contatos_retorno.observacoes e contato_historico.observacao). Não grava nada:
+-- não tem permissão de escrita, e toda transação dela é só de leitura. Deixa de entrar na data da validade. Para
+-- apagá-la antes:
 --
 --   DROP OWNED BY banca_leitura; DROP ROLE banca_leitura;
 
@@ -30,8 +32,12 @@ GRANT SELECT (id, nome, email, perfil, ativo, trocar_senha, ultimo_login_em, cri
   ON usuarios TO banca_leitura;
 GRANT SELECT (id, setor_id, canal, data_atendimento, turno_id, nps, classificacao, enviado_em, chave_idempotencia)
   ON respostas TO banca_leitura;
-GRANT SELECT (id, resposta_id, telefone_final, consentimento_em, status, responsavel_id, observacoes, resolvido_em)
-  ON contatos_retorno TO banca_leitura;
+-- Numa conta criada antes do ticket 32, tire a coluna da mensagem do encerramento:
+--   REVOKE SELECT (observacoes) ON contatos_retorno FROM banca_leitura;
+GRANT SELECT (id, resposta_id, telefone_final, consentimento_em, status, responsavel_id, assumido_em, desfecho,
+  resolvido_em) ON contatos_retorno TO banca_leitura;
+GRANT SELECT (id, contato_id, evento, status_anterior, status_novo, resultado, usuario_id, criado_em)
+  ON contato_historico TO banca_leitura;
 GRANT SELECT (id, nome, ativa, ultimo_acesso_em, criado_por_id, criado_em, atualizado_em)
   ON tv_telas TO banca_leitura;
 -- refresh_tokens fica de fora: só tem sessões e hashes.
