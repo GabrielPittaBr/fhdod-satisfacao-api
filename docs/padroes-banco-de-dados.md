@@ -27,7 +27,7 @@ O modelo em si está em [`modelo-de-dados-e-requisitos.md`](modelo-de-dados-e-re
 | Regra | Exemplos |
 | --- | --- |
 | Plural do substantivo principal | `setores`, `perguntas`, `respostas`, `categorias`, `turnos`, `usuarios` |
-| Tabela que pertence a outra ou liga duas: o dono no singular + o item no plural | `resposta_itens` (itens de uma resposta), `usuario_setores` (setores de um usuário) |
+| Tabela que pertence a outra ou liga duas: o dono no singular + o item no plural | `resposta_itens` (itens de uma resposta), `usuario_setores` (setores de um usuário), `contato_historico` (o histórico de um pedido de retorno, no singular por ser coletivo) |
 | Complemento depois do substantivo, quando ele sozinho seria vago | `contatos_retorno`, `tv_telas` |
 
 **Exceção:** `auditoria`, no singular, porque a palavra já é coletiva ("a auditoria do sistema"); "auditorias" mudaria o sentido.
@@ -40,7 +40,7 @@ O modelo em si está em [`modelo-de-dados-e-requisitos.md`](modelo-de-dados-e-re
 | Chave primária natural ou composta | O próprio dado | `configuracoes.chave`; `usuario_setores` (`usuario_id`, `setor_id`) |
 | Chave estrangeira | `<entidade no singular>_id` | `setor_id`, `turno_id`, `pergunta_id`, `resposta_id`, `categoria_id`, `usuario_id` |
 | Chave estrangeira com papel | `<papel>_id` | `responsavel_id`, `criado_por_id`, `atualizado_por_id`, `substituido_por_id` |
-| Instante (data e hora) | Sufixo `_em`, tipo `timestamptz(3)` | `criado_em`, `atualizado_em`, `enviado_em`, `expira_em`, `revogado_em`, `consentimento_em`, `ultimo_login_em`, `ultimo_acesso_em`, `resolvido_em` |
+| Instante (data e hora) | Sufixo `_em`, tipo `timestamptz(3)` | `criado_em`, `atualizado_em`, `enviado_em`, `expira_em`, `revogado_em`, `consentimento_em`, `ultimo_login_em`, `ultimo_acesso_em`, `assumido_em`, `resolvido_em` |
 | Dia sem hora | Prefixo `data_`, tipo `date` | `data_atendimento` |
 | Hora do dia | Prefixo `hora_`, `varchar(5)` no formato `HH:mm` | `hora_inicio`, `hora_fim` |
 | Booleano | Adjetivo ou verbo que se lê como pergunta de sim ou não | `ativo`, `ativa`, `trocar_senha` |
@@ -77,7 +77,7 @@ O modelo em si está em [`modelo-de-dados-e-requisitos.md`](modelo-de-dados-e-re
 
 | Situação | `ON DELETE` | Exemplos |
 | --- | --- | --- |
-| Partes de uma avaliação, vínculos e sessões: não existem sem o dono | `CASCADE` | `resposta_itens`, `comentarios` e `contatos_retorno` → `respostas`; `usuario_setores`; `refresh_tokens` → `usuarios` |
+| Partes de uma avaliação, vínculos e sessões: não existem sem o dono | `CASCADE` | `resposta_itens`, `comentarios` e `contatos_retorno` → `respostas`; `contato_historico` → `contatos_retorno`; `usuario_setores`; `refresh_tokens` → `usuarios` |
 | Referência que o histórico usa | `RESTRICT` (o padrão) | `respostas` → `setores`; `resposta_itens` → `perguntas`; `auditoria` → `usuarios` |
 | Elo opcional numa cadeia | `SET NULL` | `refresh_tokens.substituido_por_id` |
 

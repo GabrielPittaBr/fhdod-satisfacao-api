@@ -28,7 +28,8 @@ flowchart LR
 | `Resposta` | `respostas` | pesquisa, respostas; SQL do dashboard, da exportação e dos contatos |
 | `RespostaItem` | `resposta_itens` | pesquisa (grava), perguntas (confere se há respostas); SQL do dashboard e da exportação |
 | `Comentario` | `comentarios` | pesquisa (grava); SQL do dashboard, das respostas, da exportação e dos contatos |
-| `ContatoRetorno` | `contatos_retorno` | pesquisa (grava), contatos; SQL das respostas e da exportação |
+| `ContatoRetorno` | `contatos_retorno` | pesquisa (grava o pedido), contatos (o atendimento); SQL das respostas e da exportação |
+| `ContatoHistorico` | `contato_historico` | contatos |
 | `TvTela` | `tv_telas` | tv-wall |
 | `Configuracao` | `configuracoes` | `src/database/configuracoes.ts` |
 | `Auditoria` | `auditoria` | grava: auth, perguntas, usuarios, contatos, exportacao, setores, categorias, turnos e tv-wall, com o `src/database/auditoria.ts`; lê: auditoria |
@@ -42,7 +43,7 @@ Um por módulo, em `src/modules/<modulo>/<modulo>.repository.ts`, cada um um obj
 | [auth](../src/modules/auth/auth.repository.ts) | `buscarParaLogin`, `buscarParaAutenticar`, `buscarSenhaHash`, `buscarSetores`, `registrarLogin`, `buscarRefresh`, `trocarRefresh`, `revogarSessoes`, `trocarSenha` | `usuario` (find, update), `refreshToken` (create, find, update, updateMany), `setor.findMany`, `auditoria.create` | `UPDATE usuarios SET ultimo_login_em` | Login (sessão + último login + auditoria), troca do refresh, troca de senha |
 | [auditoria](../src/modules/auditoria/auditoria.repository.ts) | `listar`, `pessoas`, `usuarios`, `setores`, `categorias`, `perguntas`, `turnos`, `telas` | `usuario`, `setor`, `categoria`, `pergunta`, `turno` e `tvTela` (findMany, para os nomes) | O registro de ações e o total; quem aparece nele | Lista + total |
 | [categorias](../src/modules/categorias/categorias.repository.ts) | `listar`, `criar`, `editar` | `categoria` (findMany, aggregate da maior ordem, create, findUnique, update), `auditoria.create` | — | Mudança + auditoria |
-| [contatos](../src/modules/contatos/contatos.repository.ts) | `listar`, `buscarTelefone`, `registrarRevelacao` | `contatoRetorno.findUnique`, `auditoria.create` | Lista dos pedidos e total | Lista + total |
+| [contatos](../src/modules/contatos/contatos.repository.ts) | `listar`, `buscar`, `historico`, `buscarSituacao`, `buscarTelefone`, `assumir`, `avancar`, `registrarRevelacao` | `contatoRetorno` (findUnique, updateMany, update), `contatoHistorico` (create, findMany, groupBy), `auditoria.create` | Lista dos pedidos, total e um pedido pelo ID | Lista + total; cada passo do atendimento (o pedido + o histórico + a auditoria) |
 | [dashboard](../src/modules/dashboard/dashboard.repository.ts) | `resumo`, `npsPorSetor`, `evolucao`, `categorias`, `notasPorPonto`, `comentarios` | — | Todas as 7 consultas (só leitura) | Comentários + total |
 | [exportacao](../src/modules/exportacao/exportacao.repository.ts) | `respostasDoArquivo`, `respostas`, `itens`, `comentarios`, `nomeDoSetor`, `nomeDoTurno`, `setores`, `registrarExportacao` | `setor` (find), `turno.findUnique`, `auditoria.create` | As respostas, os itens e os comentários do arquivo | — |
 | [health](../src/modules/health/health.repository.ts) | `consultarBanco` | — | `SELECT 1` | — |
@@ -142,8 +143,10 @@ O `total` ao lado do NPS conta só as avaliações com a nota, e `avaliacoes` co
 | --- | --- | --- | --- | --- | --- | --- |
 | Q07 | Lista de respostas + total | `respostasRepository.listar` | `GET /respostas` | `setores`, `turnos`, `LEFT JOIN comentarios` e `contatos_retorno` | Painel + classificação, com comentário, com pedido de retorno | Coluna e sentido pedidos, desempate pelo ID; `LIMIT`/`OFFSET`; o total na mesma transação |
 | Q08 | Detalhe de uma resposta | `buscar` + `partesDoDetalhe` | `GET /respostas/:id` | As de Q07; depois itens, comentário e pedido pelo Prisma | O ID | Itens na ordem em que foram gravados (a que o paciente viu) |
-| Q09 | Pedidos de retorno + total | `contatosRepository.listar` | `GET /contatos` | `respostas`, `setores`, `LEFT JOIN comentarios` | Painel | Do consentimento mais recente; `LIMIT`/`OFFSET`; total na mesma transação |
-| Q10 | Telefone de um pedido | `buscarTelefone` | `POST /contatos/:id/revelar-telefone` | `respostas` (o setor, para o escopo) | O ID | A revelação vai para a auditoria |
+| Q09 | Pedidos de retorno + total | `contatosRepository.listar` | `GET /contatos` | `respostas`, `setores`, `LEFT JOIN comentarios` e `usuarios` (o responsável), `LEFT JOIN LATERAL` na última ligação do `contato_historico`, com a contagem | Painel + status e os que estão com quem pergunta | Do consentimento mais recente; `LIMIT`/`OFFSET`; total na mesma transação |
+| Q09a | Um pedido com o histórico | `buscar` + `historico` | `GET /contatos/:id` | As de Q09; depois o histórico, com quem fez, pelo Prisma | O ID | Os passos pelo ID, do mais antigo para o mais recente |
+| Q09b | Um passo do atendimento | `buscarSituacao` + `assumir` ou `avancar` | `POST /contatos/:id/assumir`, `/ligacoes`, `/devolver` e `/encerrar` | `respostas` (o setor) e `usuarios` (o responsável) | O ID, o status e o responsável lidos, conferidos no próprio `UPDATE` | Numa transação: o `UPDATE` que trava o pedido, a contagem das ligações (menos no assumir), o pedido, a linha do histórico e a da auditoria |
+| Q10 | Telefone de um pedido | `buscarTelefone` | `POST /contatos/:id/revelar-telefone` | `respostas` (o setor, para o escopo) e `usuarios` (o responsável) | O ID | A revelação vai para a auditoria |
 | Q10a | Registro de ações + total | `auditoriaRepository.listar` | `GET /auditoria` | Nenhuma; os nomes (pessoas, setores, perguntas, categorias, turnos e telas) vêm depois, numa consulta por tipo, só dos IDs da página | Período nos dias de Brasília, quem fez, ação, setor (`setores_da_acao @>`) e o escopo do Gestor (`setores_do_autor &&` e `setores_da_acao <@` os setores dele) | Do `criado_em` mais recente, desempate pelo ID; `LIMIT`/`OFFSET`; total na mesma transação |
 | Q10b | Quem aparece no registro | `auditoriaRepository.pessoas` | `GET /auditoria/pessoas` | `EXISTS` na `auditoria`, com o mesmo escopo de Q10a | O escopo | Em ordem alfabética, no código (`porNome`) |
 
