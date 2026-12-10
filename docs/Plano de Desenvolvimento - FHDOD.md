@@ -6,6 +6,8 @@ Revisado em Nov 20, 2026: o banco passou de MySQL para PostgreSQL (o motivo est�
 
 Revisado em Dec 3, 2026, no ticket 25: a importação das escalas e o vínculo da avaliação com a equipe do plantão vieram antes da fase 2, com as rotas `/escalas` e as tabelas `escalas`, `profissionais`, `plantoes` e `resposta_vinculos`.
 
+Revisado em Dec 9, 2026, no ticket 32: o atendimento dos pedidos de retorno (assumir, registrar as ligações, devolver e encerrar) também veio antes da fase 2, com as rotas de `/contatos/:id` e a tabela `contato_historico`. Ver o telefone completo passou a exigir o pedido assumido.
+
 ## Resumo
 
 O sistema será um monólito modular em TypeScript: uma API Node.js + Express 5 sobre PostgreSQL 18 e um front-end React + Vite, em dois repositórios separados. A primeira versão (MVP) fica pronta até Nov 27, 2026, em quatro semanas.
@@ -21,9 +23,9 @@ O sistema será um monólito modular em TypeScript: uma API Node.js + Express 5 
 | Hospedagem | Ainda indefinida, por isso tudo em Docker | Roda igual em VPS, no servidor do hospital ou em plataforma gerenciada |
 | Time | 2 a 3 pessoas, todos em tudo | Cada pessoa entrega funcionalidades completas: rota, regra, tela e teste |
 
-**Entra no MVP:** pesquisa por setor no celular, no computador e no totem, e a pesquisa geral, em que a pessoa escolhe os setores, com NPS obrigatório e telefone para retorno; cadastro de setores, categorias, turnos e perguntas; login com níveis de acesso por setor; dashboard básico; lista de pedidos de retorno; TV Wall; exportação em Excel e PDF.
+**Entra no MVP:** pesquisa por setor no celular, no computador e no totem, e a pesquisa geral, em que a pessoa escolhe os setores, com NPS obrigatório e telefone para retorno; cadastro de setores, categorias, turnos e perguntas; login com níveis de acesso por setor; dashboard básico; lista de pedidos de retorno e o atendimento deles; TV Wall; exportação em Excel e PDF.
 
-**Fica para depois:** gestão da ouvidoria e alertas por e-mail e as notas por equipe no dashboard (fase 2); atualização em tempo real por SSE e integração com WhatsApp (fase 3). A importação das escalas e o vínculo da avaliação com a equipe do plantão, também da fase 2, vieram antes, no ticket 25.
+**Fica para depois:** alertas por e-mail e as notas por equipe no dashboard (fase 2); atualização em tempo real por SSE e integração com WhatsApp (fase 3). A importação das escalas e o vínculo da avaliação com a equipe do plantão, também da fase 2, vieram antes, no ticket 25, e o atendimento dos pedidos de retorno, no ticket 32.
 
 Cada seção traz a decisão e o motivo. O que ainda depende do hospital está em “Riscos e pontos em aberto”.
 
@@ -39,7 +41,8 @@ As divergências do levantamento foram resolvidas assim. Cada regra já vem com 
 | Notas baixas | Escala 1 a 5: 3 ou menos é baixa, 1 é baixíssima. NPS: 0 a 6 é baixa, 0 a 2 é baixíssima | Uma única função de classificação, dentro da API; limites guardados no banco e ajustáveis |
 | Motivo da nota ruim | Na escala de 1 a 5, a nota 1 ou 2 pergunta “Quer contar o que não foi bom?”, numa caixa de texto que dá para pular | Coluna `motivo` em `resposta_itens`, opcional; o limite (`escala_motivo_ate_nota`, 2) fica nas configurações, e a pesquisa o recebe da API, em cada pergunta de 1 a 5. O motivo não muda a classificação e é texto do paciente, como o comentário: aparece só para quem vê as respostas, nunca na TV nem no PDF do resumo |
 | Sugestões de resposta | Frases prontas para a pessoa não precisar escrever: no motivo da nota ruim e no comentário depois da nota de 0 a 10. Tocar numa sugestão põe a frase na caixa de texto, onde dá para mudá-la | O catálogo de frases fica no front; a API guarda só as escolhidas, até 5 por lista, com até 80 caracteres cada e sem repetir: as do motivo na pergunta de 1 a 5 (`perguntas.sugestoes`) e as do comentário, as mesmas em todos os setores, uma lista por tipo (a linha `sugestoes_do_comentario` das `configuracoes`, em JSONB). A pesquisa as recebe da API. O motivo e o comentário continuam texto livre |
-| Retorno ao paciente | Telefone opcional, oferecido a todos no fim da pesquisa pela web; no totem, só em avaliação negativa | Tela no fim da pesquisa (no totem, condicional); telefone cifrado no banco e visível só para quem tem permissão |
+| Retorno ao paciente | Telefone opcional, oferecido a todos no fim da pesquisa pela web; no totem, só em avaliação negativa | Tela no fim da pesquisa (no totem, condicional); telefone cifrado no banco e visível só para quem tem permissão e assumiu o pedido |
+| Atendimento do pedido de retorno | Quem vai ligar assume o pedido, que sai da fila das outras pessoas; registra cada ligação, com o resultado e como foi a conversa; e encerra com um desfecho e uma mensagem. Pedido `NOVO` ou `PENDENTE` está na fila; `EM_ATENDIMENTO`, com o responsável; `RESOLVIDO`, encerrado, só para consulta | Só o responsável registra ligações, encerra e vê o telefone completo; ele devolve o pedido para a fila (`PENDENTE` se já teve ligação, `NOVO` se não teve), e o Super Admin devolve o de qualquer pessoa e vê qualquer telefone. `CONTATO_FEITO` exige uma ligação atendida; `SEM_CONTATO` e `NUMERO_ERRADO`, pelo menos uma ligação. Cada passo fica em `contato_historico`, com quem fez e quando, e na auditoria, sem os textos: eles são dados do paciente, como o telefone, e só aparecem para quem tem `contatos:ver` |
 | Setor | Definido pela URL ou escolhido na pesquisa geral; cada setor terá seu totem | Rotas `/s/:setor` e `/totem/:setor` com o identificador do setor na URL (slug), e `/avaliar`, o link geral, em que a pessoa escolhe um ou mais setores e responde só as perguntas deles |
 | Vários setores | Na pesquisa geral, uma nota de 0 a 10 no fim, que vale para todos os setores escolhidos | Uma avaliação por setor, gravadas juntas, cada uma classificada pelas notas do próprio setor; o NPS geral conta cada setor avaliado, como quando a mesma pessoa lê dois QR Codes. Comentário e telefone vão para a avaliação do setor que a pessoa indicar |
 | Totem | Depois do envio, a pesquisa reinicia sozinha em 10 a 15 s | Modo totem com contagem regressiva configurável e limpeza total do estado |
@@ -224,7 +227,7 @@ fhdod-satisfacao-api/
 │   │   ├── perguntas/
 │   │   ├── pesquisa/              # rotas públicas: definição da pesquisa, envio e complemento
 │   │   ├── respostas/
-│   │   ├── contatos/              # pedidos de retorno
+│   │   ├── contatos/              # pedidos de retorno e o atendimento deles
 │   │   ├── dashboard/
 │   │   ├── tv-wall/
 │   │   ├── exportacao/
@@ -298,7 +301,7 @@ fhdod-satisfacao-api/
 └── README.md                      # como rodar a API do zero
 ```
 
-A infraestrutura de produção e a pasta `docs/` ficam na API, porque é ela que tem o banco e as regras. Na fase 2 entram os módulos `ouvidoria/` e `notificacoes/`, além de `src/worker.ts` (processo que envia os e-mails); o `escalas/` veio antes, no ticket 25. Na fase 3, `integracoes/whatsapp/`.
+A infraestrutura de produção e a pasta `docs/` ficam na API, porque é ela que tem o banco e as regras. Na fase 2 entram o módulo `notificacoes/` e o `src/worker.ts` (processo que envia os e-mails); o `escalas/` veio antes, no ticket 25, e a gestão da ouvidoria ficou no `contatos/`, no ticket 32. Na fase 3, `integracoes/whatsapp/`.
 
 ### Repositório do front-end (`fhdod-satisfacao-web`)
 
@@ -561,7 +564,7 @@ Os totens saem pelo mesmo IP do hospital. Esse IP entra numa lista de exceção 
 
 ## Modelo de dados (PostgreSQL)
 
-O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), e a fase 2 acrescenta mais 2. Cada avaliação guarda o NPS numa coluna própria, vazia só quando a pessoa parou antes da nota, e copia o texto das perguntas respondidas, para o histórico nunca mudar de sentido.
+O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), o atendimento dos pedidos de retorno, 1 (ticket 32), e a fase 2 acrescenta mais 1. Cada avaliação guarda o NPS numa coluna própria, vazia só quando a pessoa parou antes da nota, e copia o texto das perguntas respondidas, para o histórico nunca mudar de sentido.
 
 | Tabela | Guarda | Campos principais | Regras | Fase |
 | --- | --- | --- | --- | --- |
@@ -575,12 +578,12 @@ O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), e a fase 2 acresce
 | respostas | A avaliação de um setor | id, setor\_id, canal, data\_atendimento, turno\_id, nps, classificacao, enviado\_em, concluida\_em, atualizado\_em, chave\_idempotencia (única), token\_complemento\_hash, token\_complemento\_expira\_em | `nps` de 0 a 10, vazio só na avaliação interrompida: a nota e o `concluida_em` existem juntos (CHECK). `enviado_em` é o instante da primeira resposta. O token, chamado de complemento por história, é o da avaliação. Canal WEB ou TOTEM (WHATSAPP no futuro) | MVP |
 | resposta\_itens | Cada pergunta respondida | id, resposta\_id, pergunta\_id, categoria\_id, pergunta\_texto, tipo, valor\_numero, valor\_texto | Cópia do texto e da categoria no momento da resposta; um item por pergunta em cada resposta | MVP |
 | comentarios | Elogio, reclamação ou sugestão | id, resposta\_id (único), tipo, texto (até 500 caracteres), categoria\_id | Tipos: ELOGIO, RECLAMACAO, SUGESTAO, OUTRO | MVP |
-| contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, observacoes, resolvido\_em | No MVP todo pedido fica NOVO; o fluxo de status entra na fase 2 | MVP |
+| contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, assumido\_em, desfecho, observacoes, resolvido\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO. Só o assumido e o encerrado têm responsável, e só o encerrado tem desfecho (CONTATO\_FEITO, SEM\_CONTATO ou NUMERO\_ERRADO), mensagem (`observacoes`) e hora (CHECKs) | MVP; o atendimento, ticket 32 |
 | tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar. A tela excluída sai do banco de verdade, e a auditoria guarda o que ela era | MVP |
 | configuracoes | Parâmetros do sistema | chave (chave primária), valor (JSONB), atualizado\_por\_id, atualizado\_em | Limites de nota, tempos do totem e texto do NPS | MVP |
-| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos e telas de TV, exportações, acesso a telefones e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
+| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos e telas de TV, exportações, acesso a telefones, o atendimento dos pedidos de retorno (sem os textos) e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
 | notificacoes | Fila de e-mails (outbox) | id, tipo, destinatario, payload (JSONB), status, tentativas, proxima\_tentativa\_em, enviado\_em, erro | O worker envia e reagenda as falhas | Fase 2 |
-| contato\_historico | Histórico de cada retorno | id, contato\_id, status\_anterior, status\_novo, usuario\_id, observacao, criado\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO | Fase 2 |
+| contato\_historico | Histórico de cada retorno | id, contato\_id, evento, status\_anterior, status\_novo, resultado, observacao, usuario\_id, criado\_em | Uma linha por passo. Eventos: ASSUMIU, LIGACAO, DEVOLVEU, ENCERROU. O resultado só na ligação: ATENDEU, NAO\_ATENDEU, CAIXA\_POSTAL ou NUMERO\_ERRADO | Ticket 32 |
 | escalas | Importação da planilha de escala | id, tipo (SEMANAL ou DATAS), status, vigente\_desde, vigente\_ate, arquivo\_nome, previa (JSONB), importado\_por\_id, importado\_em, confirmado\_em | Cobre os setores que estão na planilha: a semanal, a partir de `vigente_desde`; a com datas, de `vigente_desde` a `vigente_ate`. Reimportar cria outra, sem apagar a anterior, e vale a mais nova. Até a confirmação é um RASCUNHO, com a prévia em JSONB, porque ela pode citar setores e turnos que ainda não existem | Ticket 25 |
 | profissionais | Pessoas das escalas | id, nome, funcao, registro, ativo | Reaproveitado entre importações: achado pelo registro, quando há, ou pelo nome | Ticket 25 |
 | plantoes | Linhas da escala | id, escala\_id, setor\_id, profissional\_id, turno\_id, dia\_da\_semana (1 a 7) ou data, inicio, fim, funcao | Base do cruzamento setor + dia + turno. O plantão de 12 horas vira um plantão em cada turno que cobre | Ticket 25 |
@@ -612,7 +615,7 @@ Neste volume, qualquer um dos dois bancos dá conta com folga. O que pesou foi o
 - **IDs inteiros autoincrementais.** São simples e eficientes; as rotas públicas usam slugs e tokens, então nenhum ID fica exposto ao paciente.
 - **Datas.** `enviado_em` como `timestamptz` (o instante exato da primeira resposta, guardado em UTC), `concluida_em` (o da nota de 0 a 10) e `atualizado_em` (o da última gravação) também, e `data_atendimento` como `date`. Os relatórios convertem para o horário de Brasília na consulta, com `AT TIME ZONE 'America/Sao_Paulo'`. No Prisma, `DateTime` vira `timestamp` sem fuso por padrão; por isso as colunas de instante levam `@db.Timestamptz(3)`.
 - **Restrições CHECK** (`nps` entre 0 e 10, a nota junto da conclusão, `valor_numero` entre 1 e 5) são escritas em SQL na migration, porque o Prisma não as declara no schema.
-- **Índices** em `respostas(setor_id, enviado_em)`, `respostas(data_atendimento)`, `resposta_itens(categoria_id)` e `contatos_retorno(status)`, os filtros mais usados no dashboard. No PostgreSQL, ao contrário do MySQL, chave estrangeira não cria índice sozinha: as colunas usadas para buscar os registros filhos (`resposta_itens.resposta_id`, `perguntas.setor_id`, `usuario_setores.setor_id`, `refresh_tokens.usuario_id`) ganham `@@index` no schema.
+- **Índices** em `respostas(setor_id, enviado_em)`, `respostas(data_atendimento)`, `resposta_itens(categoria_id)` e `contatos_retorno(status)`, os filtros mais usados no painel. No PostgreSQL, ao contrário do MySQL, chave estrangeira não cria índice sozinha: as colunas usadas para buscar os registros filhos (`resposta_itens.resposta_id`, `perguntas.setor_id`, `usuario_setores.setor_id`, `refresh_tokens.usuario_id`, `contatos_retorno.responsavel_id`, `contato_historico.contato_id`) ganham `@@index` no schema.
 - **Maiúsculas e minúsculas.** O PostgreSQL diferencia maiúsculas ao comparar texto, e o MySQL não. O e-mail é gravado em minúsculas pelo service, e as categorias têm índice único sobre `lower(nome)`, escrito na migration como os CHECKs.
 - **UTF-8** em tudo, que no PostgreSQL já cobre acentos e emojis dos comentários.
 - **Telefone** guardado cifrado, mais os 4 últimos dígitos em claro, para exibir mascarado sem decifrar.
@@ -723,9 +726,13 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | GET, PUT | `/sugestoes-do-comentario` | Leitura: perguntas:gerenciar; troca: só quem enxerga todos os setores | Lê e troca as sugestões do comentário no fim da pesquisa, as mesmas em todos os setores, uma lista por tipo; a troca fica na auditoria | MVP |
 | GET | `/respostas` | respostas:ver + escopo | Lista com filtros e paginação, com a situação de cada avaliação (concluída ou interrompida antes da nota) | MVP |
 | GET | `/respostas/:id` | respostas:ver + escopo | Detalhe com itens e comentário; telefone mascarado; na interrompida, a nota vazia | MVP |
-| GET | `/contatos` | contatos:ver | Pedidos de retorno com filtros | MVP |
-| POST | `/contatos/:id/revelar-telefone` | contatos:ver | Mostra o número completo e registra na auditoria | MVP |
-| PATCH | `/contatos/:id/status` | contatos:gerenciar | Avança o status do retorno | Fase 2 |
+| GET | `/contatos` | contatos:ver | Pedidos de retorno com filtros, também por status e só os de quem pergunta, com o responsável, as ligações e o encerramento | MVP |
+| GET | `/contatos/:id` | contatos:ver | Um pedido, com o histórico do atendimento | Ticket 32 |
+| POST | `/contatos/:id/assumir` | contatos:gerenciar | Assume um pedido da fila | Ticket 32 |
+| POST | `/contatos/:id/ligacoes` | contatos:gerenciar, só o responsável | Registra uma tentativa de ligação, com o resultado e como foi a conversa | Ticket 32 |
+| POST | `/contatos/:id/devolver` | contatos:gerenciar, o responsável ou o Super Admin | Devolve o pedido para a fila | Ticket 32 |
+| POST | `/contatos/:id/encerrar` | contatos:gerenciar, só o responsável | Encerra o pedido, com o desfecho e a mensagem | Ticket 32 |
+| POST | `/contatos/:id/revelar-telefone` | contatos:ver, o responsável ou o Super Admin | Mostra o número completo e registra na auditoria | MVP |
 | GET | `/dashboard/resumo` | dashboard:ver + escopo | NPS, quem deu a nota, total de avaliações, promotores, neutros, detratores, médias e notas baixas | MVP |
 | GET | `/dashboard/nps-por-setor` | dashboard:ver + escopo | NPS e volume de cada setor | MVP |
 | GET | `/dashboard/evolucao` | dashboard:ver + escopo | Série por dia, semana ou mês | MVP |
@@ -951,7 +958,7 @@ As permissões não ficam dentro do token. A cada requisição, a API lê o perf
 | dashboard:ver | ✓ | ✓ nos seus setores | ✓ | ✓ nos seus setores |
 | respostas:ver, comentarios:ver | ✓ | ✓ nos seus setores | ✓ | — |
 | contatos:ver (telefones) | ✓ | — | ✓ | — |
-| contatos:gerenciar (fase 2) | ✓ | — | ✓ | — |
+| contatos:gerenciar | ✓ | — | ✓ | — |
 | exportacao:resumo | ✓ | ✓ nos seus setores | ✓ | ✓ nos seus setores |
 | exportacao:detalhada | ✓ | ✓ nos seus setores | ✓ | — |
 | escalas:gerenciar | ✓ | ✓ nos seus setores | — | — |
@@ -1014,7 +1021,8 @@ A fila no banco (padrão outbox) garante que nenhum alerta se perca se o servido
 ### LGPD e dados pessoais
 
 - Coleta mínima: a pesquisa é anônima, e o único dado pessoal é o telefone, opcional e com consentimento explícito.
-- O telefone é cifrado no banco, mascarado nas telas e só revelado com permissão, sempre com registro na auditoria.
+- O telefone é cifrado no banco, mascarado nas telas e só revelado com permissão, a quem assumiu o pedido de retorno (ou ao Super Admin), sempre com registro na auditoria.
+- O que foi conversado com o paciente (as ligações, as devoluções e o encerramento de um pedido de retorno) tem a mesma proteção do telefone: só aparece para quem tem `contatos:ver`, e nunca nos logs, na auditoria, na TV, no PDF ou nas planilhas.
 - Nenhum dado pessoal vai para logs, para a TV Wall ou para exportações de quem não tem permissão.
 - O IP do paciente não é gravado no banco.
 - O prazo de retenção depende do hospital; na fase 2, uma rotina apaga os telefones vencidos.
@@ -1171,7 +1179,7 @@ Para homologação e MVP, uma VPS de entrada (por volta de 2 vCPU e 4 GB de RAM)
 
 ## Roadmap
 
-O MVP fica pronto em Nov 27, 2026, depois de quatro semanas; a última é de homologação com o hospital. Ouvidoria e e-mails vêm na fase 2; as escalas vieram antes, no ticket 25.
+O MVP fica pronto em Nov 27, 2026, depois de quatro semanas; a última é de homologação com o hospital. Os e-mails vêm na fase 2; as escalas e o atendimento dos pedidos de retorno vieram antes, nos tickets 25 e 32.
 
 &#91;embedded content: linha do tempo do MVP · 7 frentes e a entrega\]
 
@@ -1211,7 +1219,7 @@ As frentes se sobrepõem porque o time trabalha em paralelo. A última semana fi
 
 ### Fase 2
 
-- Gestão da ouvidoria: status Novo, Pendente, Em atendimento e Resolvido, com responsável e histórico.
+- Gestão da ouvidoria: o ciclo dos pedidos de retorno, com responsável e histórico, veio antes, no ticket 32. Ficam para depois reabrir um pedido encerrado, passar um pedido direto para outra pessoa, o prazo e o alerta para pedido parado e os indicadores de retorno no dashboard.
 - Alertas por e-mail em nota baixíssima (outbox + worker) e recuperação de senha por e-mail.
 - Notas por plantão, equipe e profissional no dashboard (`GET /dashboard/equipes`), sobre as escalas importadas. A importação, da planilha que o hospital já mantém (`docs/escalas.md`), e o vínculo da avaliação com a equipe do plantão vieram antes, no ticket 25.
 - Tela de configurações e permissões extras por usuário.

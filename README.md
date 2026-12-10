@@ -139,7 +139,7 @@ O primeiro Super Admin entra com o `SEED_ADMIN_EMAIL` e o `SEED_ADMIN_PASSWORD` 
 
 ### 🎭 Dados de demonstração
 
-O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV, cerca de quatro meses de avaliações até hoje, com comentários, pedidos de retorno e algumas avaliações interrompidas antes da nota de 0 a 10, e uma escala semanal confirmada da Internação e do Pronto Atendimento, com as avaliações ligadas à equipe do plantão (o detalhe da avaliação mostra quem estava lá). **Tudo é inventado**, os nomes e os registros dos profissionais também. Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
+O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV, cerca de quatro meses de avaliações até hoje, com comentários, pedidos de retorno (na fila, em atendimento e encerrados) e algumas avaliações interrompidas antes da nota de 0 a 10, e uma escala semanal confirmada da Internação e do Pronto Atendimento, com as avaliações ligadas à equipe do plantão (o detalhe da avaliação mostra quem estava lá). **Tudo é inventado**, os nomes e os registros dos profissionais também. Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
 
 | Conta | Perfil | Senha na sua máquina |
 | --- | --- | --- |
@@ -256,7 +256,7 @@ Para voltar os dados da demonstração ao começo (os visitantes mudam setores, 
 DEMO_CONFIRM=postgres NODE_ENV=production DATABASE_URL=<sessão> ENCRYPTION_KEY=<a da Vercel>   CORS_ORIGIN=https://fhdod-satisfacao.vercel.app JWT_ACCESS_SECRET=<qualquer>   DEMO_PASSWORD_SUPER_ADMIN=<aleatória> DEMO_PASSWORD_GESTOR=<aleatória> DEMO_PASSWORD_OUVIDORIA=<aleatória>   DEMO_PASSWORD_VISUALIZADOR=<aleatória> DEMO_PASSWORD_PRIMEIRO_ACESSO=<aleatória> pnpm db:demo
 ```
 
-As senhas podem ser aleatórias e esquecidas: a entrada da demonstração não usa senha. Uma migration nova entra pelo `pnpm db:deploy` com a mesma URL de sessão.
+As senhas podem ser aleatórias e esquecidas: a entrada da demonstração não usa senha. Uma migration nova entra pelo `pnpm db:deploy` com a mesma URL de sessão; se ela cria uma tabela, ligue o RLS nela (`ALTER TABLE <tabela> ENABLE ROW LEVEL SECURITY;`), como nas outras.
 
 ### 🛠️ Passo a passo da homologação
 

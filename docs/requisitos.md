@@ -18,7 +18,7 @@ O **Sistema de Satisfação Hospitalar** substitui a pesquisa em papel e o formu
 
 | Entra no MVP | Fica para depois | Fora do projeto |
 | --- | --- | --- |
-| Pesquisa por setor (celular, computador e totem) e pesquisa geral (`/avaliar`), com NPS obrigatório, comentário e telefone para retorno · Cadastros de setores, categorias, turnos, perguntas e usuários · Login com perfis e escopo por setor · Dashboard · Respostas e pedidos de retorno · TV Wall · Exportação em Excel e PDF · Registro de ações (auditoria) · Importação das escalas e vínculo da avaliação com a equipe do plantão (ticket 25) | **Fase 2:** gestão da ouvidoria (status e responsável), alertas por e-mail, notas por equipe no dashboard, configurações pela tela · **Fase 3:** atualização em tempo real (SSE), WhatsApp, taxa de adesão | Leitura da pulseira e dados de prontuário |
+| Pesquisa por setor (celular, computador e totem) e pesquisa geral (`/avaliar`), com NPS obrigatório, comentário e telefone para retorno · Cadastros de setores, categorias, turnos, perguntas e usuários · Login com perfis e escopo por setor · Dashboard · Respostas e pedidos de retorno, com o atendimento de cada pedido (ticket 32) · TV Wall · Exportação em Excel e PDF · Registro de ações (auditoria) · Importação das escalas e vínculo da avaliação com a equipe do plantão (ticket 25) | **Fase 2:** alertas por e-mail, notas por equipe no dashboard, configurações pela tela · **Fase 3:** atualização em tempo real (SSE), WhatsApp, taxa de adesão | Leitura da pulseira e dados de prontuário |
 
 ### 1.3 Definições e siglas
 
@@ -73,7 +73,7 @@ flowchart LR
 ### 2.2 Funções do produto
 
 1. **Pesquisa:** por setor (pelo QR Code ou pelo totem) ou geral (a pessoa escolhe os setores); data e turno do atendimento; perguntas da jornada, todas opcionais, cada resposta gravada na hora; NPS obrigatório para terminar; comentário e telefone para retorno.
-2. **Painel:** indicadores com filtros, NPS por setor, evolução, médias por categoria, ranking, comentários, lista de avaliações e pedidos de retorno.
+2. **Painel:** indicadores com filtros, NPS por setor, evolução, médias por categoria, ranking, comentários, lista de avaliações e pedidos de retorno, que a Ouvidoria assume, atende e encerra.
 3. **Cadastros:** setores com links e QR Codes, categorias, turnos, perguntas de cada setor, usuários e telas da TV.
 4. **TV Wall:** indicadores gerais em tela cheia, sem dados pessoais.
 5. **Exportação:** resumo em Excel e PDF; respostas detalhadas em Excel.
@@ -105,7 +105,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 
 | Requisito | Fase | Por quê |
 | --- | --- | --- |
-| Status, responsável e histórico dos pedidos de retorno | 2 | O MVP registra os pedidos; o fluxo de atendimento depende da rotina da Ouvidoria |
+| Reabrir um pedido de retorno encerrado, passar um pedido direto para outra pessoa, e prazo e alerta para pedido parado | 2 | O atendimento (status, responsável e histórico) veio antes, no ticket 32; o resto depende do uso da Ouvidoria |
 | E-mail em nota baixíssima e recuperação de senha por e-mail | 2 | Precisa do servidor de e-mail do hospital; a classificação já é gravada desde o MVP |
 | Notas por plantão, equipe e profissional no dashboard | 2 | Precisa de escalas importadas. A importação e o vínculo da avaliação com a equipe vieram antes, no ticket 25 ([`escalas.md`](escalas.md)); notas por profissional, só com o aval do hospital |
 | Tela de configurações | 2 | Os padrões atendem o MVP |
@@ -195,8 +195,12 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-DSH-08 | Atualizar os números sozinho a cada 60 s | E | B-08 | `/painel` | Inspeção do código (`refetchInterval`) |
 | RF-RES-01 | Listar as avaliações com filtros (classificação, situação, com comentário, com pedido de retorno), ordem e páginas. **Aceite:** cada avaliação diz se foi concluída; a interrompida vem com a nota de 0 a 10 vazia | E | Ouvidoria | `GET /respostas` · `/painel/respostas` | `respostas.test.ts` |
 | RF-RES-02 | Ver o detalhe de uma avaliação, com as perguntas que a pessoa leu e o telefone mascarado; na interrompida, só as perguntas respondidas até ali e a nota vazia | E | Ouvidoria | `GET /respostas/:id` | `respostas.test.ts` |
-| RF-CON-01 | Listar os pedidos de retorno (Super Admin e Ouvidoria) | E | B-05 | `GET /contatos` · `/painel/contatos` | `contatos.test.ts` |
-| RF-CON-02 | Revelar o telefone completo de um pedido. **Aceite:** só com `contatos:ver`, e cada revelação vai para a auditoria | E | B-05, LGPD | `POST /contatos/:id/revelar-telefone` | `contatos.test.ts` |
+| RF-CON-01 | Listar os pedidos de retorno (Super Admin e Ouvidoria), com filtros por status e pelos que estão com a pessoa. **Aceite:** cada pedido diz quem está com ele, quantas ligações teve, a última e como foi encerrado | E | B-05 | `GET /contatos` · `/painel/contatos` | `contatos.test.ts` |
+| RF-CON-02 | Revelar o telefone completo de um pedido. **Aceite:** só com `contatos:ver` e com o pedido assumido por quem revela (o Super Admin, em qualquer pedido), e cada revelação vai para a auditoria | E | B-05, LGPD | `POST /contatos/:id/revelar-telefone` | `contatos.test.ts` |
+| RF-CON-03 | Assumir um pedido da fila e devolvê-lo. **Aceite:** de dois cliques ao mesmo tempo, só um assume; o devolvido volta como `PENDENTE` se já teve ligação e `NOVO` se não teve; o Super Admin devolve o de outra pessoa | E | B-05, RN-23 | `POST /contatos/:id/assumir`, `POST /contatos/:id/devolver` | `contatos.test.ts` |
+| RF-CON-04 | Registrar cada ligação, com o resultado e como foi a conversa. **Aceite:** só o responsável; a conversa é obrigatória quando a pessoa atendeu | E | B-05, RN-23 | `POST /contatos/:id/ligacoes` | `contatos.test.ts` |
+| RF-CON-05 | Encerrar um pedido com o desfecho e a mensagem. **Aceite:** só o responsável; o desfecho é conferido com as ligações registradas; encerrado, o pedido não aceita mais nenhuma ação | E | B-05, RN-23 | `POST /contatos/:id/encerrar` | `contatos.test.ts` |
+| RF-CON-06 | Ver o histórico de um pedido, com quem fez cada passo e quando. **Aceite:** os textos só aparecem para quem tem `contatos:ver`, e nunca na auditoria, nos logs, na TV ou nos arquivos | E | B-05, LGPD | `GET /contatos/:id` | `contatos.test.ts` |
 
 #### TV Wall
 
@@ -297,6 +301,7 @@ A ISO/IEC 25010 ganhou uma revisão em 2023, que renomeia algumas característic
 | RN-20 | Motivo da nota ruim | Na escala de 1 a 5, a nota até `escala_motivo_ate_nota` (2) pergunta o motivo, que dá para pular; o motivo fica no item, não muda a classificação e só aparece para quem vê as respostas |
 | RN-21 | Sugestões de resposta | O motivo da nota ruim e o comentário podem oferecer frases prontas, que a pessoa toca e pode mudar antes de enviar; até 5 por lista, escolhidas por quem cuida das perguntas do setor. O motivo e o comentário continuam texto livre |
 | RN-22 | Avaliação interrompida | Quem para antes da nota de 0 a 10 deixa as respostas que deu: elas contam nas médias, nas categorias, no ranking e nas notas baixas. O NPS, os promotores, os neutros e os detratores contam só as avaliações com a nota, e o número ao lado do NPS é o de quem deu a nota |
+| RN-23 | Atendimento do pedido de retorno | O pedido fica na fila (`NOVO` ou `PENDENTE`) até alguém o assumir (`EM_ATENDIMENTO`); só o responsável vê o telefone, registra ligações e encerra (`RESOLVIDO`), e o Super Admin pode devolver o de qualquer pessoa e ver qualquer telefone. `CONTATO_FEITO` exige uma ligação atendida; os outros desfechos, pelo menos uma ligação. Cada passo fica no histórico, com quem fez e quando |
 
 ### 3.5 Requisitos de dados
 
@@ -305,7 +310,8 @@ As entidades, os atributos, as chaves e as restrições estão em [`modelo-de-da
 ### 3.6 Privacidade e LGPD
 
 - Coleta mínima: a pesquisa é anônima; o único dado pessoal é o telefone, opcional e com consentimento explícito.
-- O telefone é cifrado no banco, mascarado nas telas e revelado só com permissão, sempre com registro na auditoria.
+- O telefone é cifrado no banco, mascarado nas telas e revelado só com permissão, a quem assumiu o pedido (ou ao Super Admin), sempre com registro na auditoria.
+- O que foi conversado com o paciente num pedido de retorno tem a mesma proteção do telefone: só aparece para quem pode ver os pedidos.
 - Nenhum dado pessoal vai para os logs, para a TV ou para as exportações de quem não tem permissão.
 - O texto da pesquisa evita prometer anonimato absoluto ("Você pode responder sem informar nome ou telefone"), porque um comentário livre pode identificar alguém.
 - O prazo de retenção das respostas e dos telefones depende do hospital (seção 5).
@@ -320,7 +326,7 @@ As entidades, os atributos, as chaves e as restrições estão em [`modelo-de-da
 | B-02 | Apenas uma pergunta obrigatória (a classificação geral); as demais opcionais | RN-01, RN-02, RN-03 | RF-PES-04, RF-PES-05 | `respostas.nps` vazio só na avaliação interrompida, amarrado a `concluida_em` | ✅ MVP | **Mudança registrada:** no levantamento de setembro, a classificação geral era de 1 a 5; o plano de 29/10 adotou o NPS de 0 a 10 como a única nota obrigatória, e as notas de 1 a 5 ficaram nas perguntas de cada etapa. Em 03/12/2026 (ticket 30), a pedido do professor, cada resposta passou a ser gravada na hora: a nota de 0 a 10 continua obrigatória para terminar, mas a avaliação existe sem ela. A confirmação do hospital está na seção 5 |
 | B-03 | Só toques: rostinhos, botões grandes, etapas curtas, no celular e no tablet | RN-11 | RF-PES-04, RNF-USA-01..03 | Escala de rostinhos com texto, uma pergunta por tela | ✅ MVP | |
 | B-04 | Perguntas pela jornada do paciente (Recepção, Triagem, Enfermagem, Médico), exibidas só quando fizerem sentido | RN-03, RN-10 | RF-PER-01..03, RF-CAT-01, RF-DSH-04 | Categorias comuns e perguntas próprias de cada setor, na ordem da jornada | 🟡 MVP | "Quando fizer sentido" foi resolvido **por setor**: cada setor só tem as perguntas que se aplicam a ele. Não há pergunta condicional dentro do mesmo setor; o modelo comporta isso no futuro |
-| B-05 | Espaço para elogio, reclamação ou sugestão, sem identificação ou com telefone para retorno da Ouvidoria | RN-05 | RF-PES-08..10, RF-CON-01..02 | Complemento depois do NPS; pedidos de retorno no painel | ✅ MVP | O elogio é convidado também nas avaliações boas |
+| B-05 | Espaço para elogio, reclamação ou sugestão, sem identificação ou com telefone para retorno da Ouvidoria | RN-05, RN-23 | RF-PES-08..10, RF-CON-01..06 | Complemento depois do NPS; pedidos de retorno no painel, com o atendimento de cada um (ticket 32) | ✅ MVP | O elogio é convidado também nas avaliações boas |
 | B-06 | Cruzar a avaliação com a escala mensal (setor + data + turno) para saber a equipe envolvida | — | RF-PES-03, RF-TUR-01, RF-ESC-01..05 | A importação das escalas (`/escalas`) liga cada avaliação aos plantões do setor, do dia e do turno; o detalhe da avaliação mostra a equipe | ✅ Ticket 25 | O formato da planilha e as regras do vínculo estão em [`escalas.md`](escalas.md). A tela é o ticket 23 do front, e as notas por equipe no dashboard ficam para a fase 2. O cruzamento não atribui nota a um profissional sem evidência |
 | B-07 | Perfis: Super Admin, Admin de Setor, Gestão, Ouvidoria e Visualizador | RN-10 | RF-AUT-01..05, RF-USU-01..04 | 4 perfis: `SUPER_ADMIN`, `GESTOR`, `OUVIDORIA`, `VISUALIZADOR` | 🟡 MVP | O plano definiu 4 perfis: as funções de "Admin de Setor" e de "Gestão" ficaram no `GESTOR`, que gerencia as perguntas e vê os indicadores e as avaliações dos seus setores. Permissões extras por usuário, para o que o perfil não cobrir, ficam para a fase 2 |
 | B-08 | Dashboard em tempo real, do hospital ao setor, ao turno e à equipe | — | RF-DSH-01..08 | Painel com filtros por setor, turno, canal e período; atualização a cada 60 s | 🟡 MVP | "Tempo real" por consulta a cada 60 s (SSE na fase 3); o nível da equipe vem com as escalas (fase 2) |

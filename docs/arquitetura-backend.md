@@ -139,7 +139,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | `perguntas:gerenciar` | ✓ | ✓ nos seus setores | | |
 | `dashboard:ver`, `exportacao:resumo` | ✓ | ✓ nos seus setores | ✓ | ✓ nos seus setores |
 | `respostas:ver`, `comentarios:ver`, `exportacao:detalhada` | ✓ | ✓ nos seus setores | ✓ | |
-| `contatos:ver` (telefones) | ✓ | | ✓ | |
+| `contatos:ver` (telefones) e `contatos:gerenciar` | ✓ | | ✓ | |
 
 - **Escopo de setor em três camadas:** o `setorScope` barra o setor da rota ou do filtro; o service confere o setor de um registro buscado pelo ID (`podeAcessarSetor`); e as listagens aplicam o escopo **dentro da consulta**, então um gestor nunca recebe dados de outro setor, mesmo pedindo "todos".
 - **Limite de tentativas** ([`rate-limit.ts`](../src/middlewares/rate-limit.ts)): login com 5 erros em 15 minutos por IP e e-mail; pesquisa pública com 30 envios em 15 minutos por IP, com o IP do hospital (por onde saem os totens) fora do limite. Passou, 429.
@@ -157,9 +157,9 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 
 | Medida | Onde |
 | --- | --- |
-| Telefone cifrado com AES-256-GCM, mascarado nas telas, revelado só com `contatos:ver` e sempre auditado | [`crypto.ts`](../src/shared/security/crypto.ts), módulo `contatos` |
-| Logs sem dados sensíveis: `authorization`, `cookie`, tokens, senhas e `telefone` são trocados por `[oculto]` em qualquer nível do objeto | [`src/config/logger.ts`](../src/config/logger.ts) |
-| Auditoria de login, troca e redefinição de senha, mudanças em usuários, perguntas, sugestões do comentário, setores, categorias, turnos e telas de TV, exportações e telefones revelados, com o registro só para leitura: o Super Admin vê tudo, com o IP, e o Gestor, as ações das pessoas dos seus setores, sem o IP | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria`, módulo `auditoria` |
+| Telefone cifrado com AES-256-GCM, mascarado nas telas, revelado só com `contatos:ver`, a quem assumiu o pedido (ou ao Super Admin), e sempre auditado. Os textos do atendimento só saem nas rotas dos contatos | [`crypto.ts`](../src/shared/security/crypto.ts), módulo `contatos` |
+| Logs sem dados sensíveis: `authorization`, `cookie`, tokens, senhas, `telefone` e os textos do atendimento são trocados por `[oculto]` em qualquer nível do objeto | [`src/config/logger.ts`](../src/config/logger.ts) |
+| Auditoria de login, troca e redefinição de senha, mudanças em usuários, perguntas, sugestões do comentário, setores, categorias, turnos e telas de TV, exportações, telefones revelados e o atendimento dos pedidos de retorno (sem os textos), com o registro só para leitura: o Super Admin vê tudo, com o IP, e o Gestor, as ações das pessoas dos seus setores, sem o IP | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria`, módulo `auditoria` |
 | HTTPS no Caddy; `helmet` com os cabeçalhos de segurança; `x-powered-by` desligado; CORS só para a origem configurada | Infra, [`src/app.ts`](../src/app.ts) |
 | TV sem dados pessoais: o endpoint da TV nem devolve comentários | Módulo `tv-wall` |
 | IP do paciente nunca gravado | Modelo de dados |
@@ -172,7 +172,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Permissão por perfil e escopo de setor (401, 403, listas sem outro setor) | `tests/integration/permissoes.test.ts`, `src/shared/constants/permissoes.test.ts` e o teste de cada módulo |
 | Cadeia de middlewares, formato do erro, 404, corpo grande | `tests/integration/middlewares.test.ts`, `respostas-e-erros.test.ts` |
 | Limite de envios, isca, idempotência, token da avaliação e do complemento | `tests/integration/pesquisa.test.ts`, `pesquisa-geral.test.ts`, `complemento.test.ts`, `gravacao-de-cada-resposta.test.ts` |
-| Cifra do telefone e revelação auditada | `src/shared/security/crypto.test.ts`, `tests/integration/contatos.test.ts` |
+| Cifra do telefone, revelação auditada e atendimento dos pedidos de retorno | `src/shared/security/crypto.test.ts`, `tests/integration/contatos.test.ts` |
 | Entrada maliciosa tratada como dado | `tests/integration/injecao.test.ts` |
 
 ## 7. Escalabilidade e expansão
@@ -196,7 +196,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Exportações geradas na própria requisição | Volume baixo | Uma fila de geração, como a dos e-mails da fase 2 |
 | Painel e TV por consulta periódica | Indicadores mudam devagar | SSE (fase 3), avisando quando chega uma resposta |
 
-**Próximos módulos, já previstos no plano:** `ouvidoria/` e `notificacoes/`, com `src/worker.ts` (fase 2); `integracoes/whatsapp/` (fase 3). O `escalas/` veio antes, no ticket 25.
+**Próximos módulos, já previstos no plano:** `notificacoes/`, com `src/worker.ts` (fase 2); `integracoes/whatsapp/` (fase 3). O `escalas/` veio antes, no ticket 25, e a gestão da ouvidoria ficou no `contatos/`, no ticket 32.
 
 ## 8. Configuração e ambientes
 

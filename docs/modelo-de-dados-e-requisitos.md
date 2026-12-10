@@ -1,6 +1,6 @@
 # Modelo de dados e escolha do paradigma
 
-O que o Sistema de Satisfação Hospitalar guarda, por que num banco relacional e como as tabelas se ligam: as 14 do MVP e as 4 das escalas (ticket 25). O modelo está em [`prisma/schema.prisma`](../prisma/schema.prisma), e o SQL que o cria, nas migrations de [`prisma/migrations/`](../prisma/migrations/): a primeira, [`20261121221631_modelo_de_dados_do_mvp`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql), cria as do MVP, e a [`20261203210000_escalas`](../prisma/migrations/20261203210000_escalas/migration.sql), as das escalas. As decisões vêm do [Plano de Desenvolvimento](Plano%20de%20Desenvolvimento%20-%20FHDOD.md), em "Modelo de dados (PostgreSQL)".
+O que o Sistema de Satisfação Hospitalar guarda, por que num banco relacional e como as tabelas se ligam: as 14 do MVP, as 4 das escalas (ticket 25) e a do histórico dos pedidos de retorno (ticket 32). O modelo está em [`prisma/schema.prisma`](../prisma/schema.prisma), e o SQL que o cria, nas migrations de [`prisma/migrations/`](../prisma/migrations/): a primeira, [`20261121221631_modelo_de_dados_do_mvp`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql), cria as do MVP, e a [`20261203210000_escalas`](../prisma/migrations/20261203210000_escalas/migration.sql), as das escalas. O histórico dos pedidos de retorno vem da [`20261209220000_atendimento_dos_pedidos_de_retorno`](../prisma/migrations/20261209220000_atendimento_dos_pedidos_de_retorno/migration.sql). As decisões vêm do [Plano de Desenvolvimento](Plano%20de%20Desenvolvimento%20-%20FHDOD.md), em "Modelo de dados (PostgreSQL)".
 
 | Documento relacionado | Assunto |
 | --- | --- |
@@ -25,6 +25,7 @@ Cada necessidade vem do pedido do hospital ou de uma regra do plano, e cada uma 
 | Não gravar a mesma avaliação duas vezes | Clique duplo, rede instável no totem | `respostas.chave_idempotencia` única (`uuid`) |
 | As respostas seguintes, a nota, o comentário e o telefone só por quem está respondendo | A avaliação é gravada aos poucos, e o comentário e o telefone são complemento | O token da avaliação: só o hash e o prazo, em `respostas`, estendido a cada gravação e gasto pelo complemento |
 | Telefone opcional, com consentimento e acesso restrito | Retorno da Ouvidoria e LGPD | `contatos_retorno` com o telefone cifrado, os 4 últimos dígitos em claro e o instante do consentimento |
+| Duas pessoas não ligam para o mesmo paciente, e cada tentativa fica registrada | Atendimento dos pedidos de retorno (ticket 32) | `contatos_retorno` com o status, o responsável e o encerramento, amarrados por `CHECK`; cada passo é uma linha em `contato_historico` |
 | Pesquisa anônima | LGPD, coleta mínima | Nenhuma coluna de nome, documento ou IP do paciente |
 | Perfis e setores de cada pessoa do painel | Níveis de acesso por setor | `usuarios.perfil` e a tabela `usuario_setores` |
 | Sessões revogáveis | Segurança do login | `refresh_tokens`, só com o hash, e a cadeia de substituição |
@@ -123,6 +124,7 @@ erDiagram
 - Um **setor** tem várias **perguntas**, cada uma de uma **categoria** (Recepção, Triagem...).
 - Uma **avaliação** é de um setor, num dia e num **turno**, e contém zero ou mais **itens respondidos**: todas as perguntas podem ser puladas.
 - Uma avaliação tem no máximo um **comentário** e no máximo um **pedido de retorno**.
+- Um pedido de retorno está com no máximo uma pessoa de cada vez e guarda o **histórico** do atendimento, um passo por linha, com quem fez cada um.
 - **Configurações** não se ligam a outras entidades, a não ser a quem as alterou.
 
 ## 4. Modelo lógico
@@ -148,6 +150,8 @@ erDiagram
     categorias |o--o{ comentarios : "categoria_id"
     respostas ||--o| contatos_retorno : "resposta_id"
     usuarios |o--o{ contatos_retorno : "responsavel_id"
+    contatos_retorno ||--o{ contato_historico : "contato_id"
+    usuarios ||--o{ contato_historico : "usuario_id"
     usuarios ||--o{ tv_telas : "criado_por_id"
     usuarios |o--o{ configuracoes : "atualizado_por_id"
     usuarios |o--o{ auditoria : "usuario_id"
@@ -230,7 +234,16 @@ erDiagram
         int resposta_id FK, UK
         text telefone_cifrado
         char telefone_final
+        status_retorno status
         int responsavel_id FK
+        desfecho_retorno desfecho
+    }
+    contato_historico {
+        int id PK
+        int contato_id FK
+        evento_retorno evento
+        resultado_ligacao resultado "só na ligação"
+        int usuario_id FK
     }
     tv_telas {
         int id PK
@@ -299,7 +312,9 @@ erDiagram
 | `comentarios.resposta_id` | `respostas` | `CASCADE` | Parte da avaliação |
 | `comentarios.categoria_id` | `categorias` | `RESTRICT` | Histórico |
 | `contatos_retorno.resposta_id` | `respostas` | `CASCADE` | Parte da avaliação |
-| `contatos_retorno.responsavel_id` | `usuarios` | `RESTRICT` | Histórico (fluxo da fase 2) |
+| `contatos_retorno.responsavel_id` | `usuarios` | `RESTRICT` | Histórico |
+| `contato_historico.contato_id` | `contatos_retorno` | `CASCADE` | Parte do pedido de retorno |
+| `contato_historico.usuario_id` | `usuarios` | `RESTRICT` | Histórico |
 | `tv_telas.criado_por_id` | `usuarios` | `RESTRICT` | Histórico |
 | `configuracoes.atualizado_por_id` | `usuarios` | `RESTRICT` | Histórico |
 | `auditoria.usuario_id` | `usuarios` | `RESTRICT` | O rastro não pode sumir |
@@ -330,6 +345,9 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 | `plantoes_dia_da_semana_check` e `plantoes_dia_check` | O dia da semana de 1 (segunda) a 7 (domingo), o ISODOW do PostgreSQL, ou a data: um dos dois, nunca os dois |
 | `plantoes_inicio_check` e `plantoes_fim_check` | Horário no formato `HH:mm`, como nos turnos |
 | `resposta_vinculos_plantao_check` | `VINCULADA_EQUIPE` aponta um plantão; `NAO_VINCULADA`, nenhum |
+| `contatos_retorno_responsavel_check` | O pedido `EM_ATENDIMENTO` ou `RESOLVIDO` tem `responsavel_id` e `assumido_em`; o da fila (`NOVO` ou `PENDENTE`), nenhum dos dois |
+| `contatos_retorno_encerramento_check` | O pedido `RESOLVIDO` tem `desfecho`, `observacoes` e `resolvido_em`; os outros, nenhum dos três |
+| `contato_historico_resultado_check` | `resultado` só no evento `LIGACAO`, e nele sempre |
 
 ### 4.4 Índices
 
@@ -339,7 +357,9 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 | `respostas (data_atendimento)` | Filtros do painel pelo dia do atendimento (o padrão) |
 | `resposta_itens (categoria_id)` | Médias por categoria |
 | `resposta_itens (pergunta_id)` | Saber se uma pergunta já tem respostas antes de mudar o tipo |
-| `contatos_retorno (status)` | Lista de pedidos de retorno |
+| `contatos_retorno (status)` | Lista de pedidos de retorno, pela fila ou por outro status |
+| `contatos_retorno (responsavel_id)` | Os pedidos que estão com uma pessoa (`meus=true`) |
+| `contato_historico (contato_id)` | O histórico, as ligações e a última ligação de um pedido |
 | `perguntas (setor_id)` | Perguntas de um setor |
 | `usuario_setores (setor_id)` | Quem enxerga um setor |
 | `refresh_tokens (usuario_id)` | Revogar as sessões de uma pessoa |
@@ -352,7 +372,7 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 | `plantoes (setor_id)` e `plantoes (profissional_id)` | Se o setor tem escala, e os plantões de uma pessoa |
 | `resposta_vinculos (plantao_id)` | As avaliações de um plantão |
 
-No PostgreSQL, chave estrangeira não cria índice sozinha. O teste `tests/integration/modelo-de-dados.test.ts` falha quando aparece uma chave sem índice que não esteja na lista de exceções, cada uma com o motivo. Hoje são 7: `comentarios.categoria_id`, `configuracoes.atualizado_por_id`, `contatos_retorno.responsavel_id`, `perguntas.categoria_id`, `plantoes.turno_id` (o turno vem sempre com a escala e o setor, no mesmo índice), `respostas.turno_id` e `tv_telas.criado_por_id`.
+No PostgreSQL, chave estrangeira não cria índice sozinha. O teste `tests/integration/modelo-de-dados.test.ts` falha quando aparece uma chave sem índice que não esteja na lista de exceções, cada uma com o motivo. Hoje são 7: `comentarios.categoria_id`, `configuracoes.atualizado_por_id`, `contato_historico.usuario_id`, `perguntas.categoria_id`, `plantoes.turno_id` (o turno vem sempre com a escala e o setor, no mesmo índice), `respostas.turno_id` e `tv_telas.criado_por_id`.
 
 ### 4.5 Tipos enumerados
 
@@ -363,7 +383,10 @@ No PostgreSQL, chave estrangeira não cria índice sozinha. O teste `tests/integ
 | `canal` | `WEB`, `TOTEM`, `WHATSAPP` (este, pronto para a fase 3) | `respostas.canal` |
 | `classificacao` | `NORMAL`, `BAIXA`, `BAIXISSIMA` | `respostas.classificacao` |
 | `tipo_comentario` | `ELOGIO`, `RECLAMACAO`, `SUGESTAO`, `OUTRO` | `comentarios.tipo` |
-| `status_retorno` | `NOVO`, `PENDENTE`, `EM_ATENDIMENTO`, `RESOLVIDO` (no MVP, todo pedido fica `NOVO`) | `contatos_retorno.status` |
+| `status_retorno` | `NOVO`, `PENDENTE`, `EM_ATENDIMENTO`, `RESOLVIDO` | `contatos_retorno.status`, `contato_historico.status_anterior` e `status_novo` |
+| `evento_retorno` | `ASSUMIU`, `LIGACAO`, `DEVOLVEU`, `ENCERROU` | `contato_historico.evento` |
+| `resultado_ligacao` | `ATENDEU`, `NAO_ATENDEU`, `CAIXA_POSTAL`, `NUMERO_ERRADO` | `contato_historico.resultado` |
+| `desfecho_retorno` | `CONTATO_FEITO`, `SEM_CONTATO`, `NUMERO_ERRADO` | `contatos_retorno.desfecho` |
 | `tipo_escala` | `SEMANAL`, `DATAS` | `escalas.tipo` |
 | `status_escala` | `RASCUNHO`, `CONFIRMADA` | `escalas.status` |
 | `status_vinculo` | `VINCULADA_EQUIPE`, `NAO_VINCULADA` | `resposta_vinculos.status` |
@@ -502,10 +525,28 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `telefone_cifrado` | `text` | Não | | | AES-256-GCM, no formato `v1.<iv>.<etiqueta>.<cifrado>` |
 | `telefone_final` | `char(4)` | Não | | | Os 4 últimos dígitos, para mostrar o número mascarado |
 | `consentimento_em` | `timestamptz(3)` | Não | | | Quando a pessoa autorizou o contato |
-| `status` | `status_retorno` | Não | `NOVO` | | |
-| `responsavel_id` | `integer` | Sim | | FK → `usuarios` | Fase 2 |
-| `observacoes` | `text` | Sim | | | Fase 2 |
-| `resolvido_em` | `timestamptz(3)` | Sim | | | Fase 2 |
+| `status` | `status_retorno` | Não | `NOVO` | | `NOVO` e `PENDENTE`, na fila; `EM_ATENDIMENTO`, com o responsável; `RESOLVIDO`, encerrado |
+| `responsavel_id` | `integer` | Sim | | FK → `usuarios`; `CHECK` com o status | Quem está com o pedido ou, no encerrado, quem o encerrou |
+| `assumido_em` | `timestamptz(3)` | Sim | | `CHECK` com o status | Quando o responsável assumiu |
+| `desfecho` | `desfecho_retorno` | Sim | | `CHECK` com o status | Como o pedido terminou |
+| `observacoes` | `text` | Sim | | `CHECK` com o status | A mensagem do encerramento, até 2.000 caracteres (conferido pela API). Dado do paciente: só para quem tem `contatos:ver` |
+| `resolvido_em` | `timestamptz(3)` | Sim | | `CHECK` com o status | Quando foi encerrado |
+
+### `contato_historico`: os passos do atendimento de um pedido de retorno
+
+Uma linha por passo, que nenhuma rota edita nem apaga; o `id` dá a ordem.
+
+| Coluna | Tipo | Nulo | Padrão | Chave / restrição | Descrição |
+| --- | --- | --- | --- | --- | --- |
+| `id` | `serial` | Não | | PK | |
+| `contato_id` | `integer` | Não | | FK → `contatos_retorno` | Com índice |
+| `evento` | `evento_retorno` | Não | | | Assumiu, ligou, devolveu ou encerrou |
+| `status_anterior` | `status_retorno` | Não | | | O status antes do passo |
+| `status_novo` | `status_retorno` | Não | | | O status depois; na ligação, o mesmo |
+| `resultado` | `resultado_ligacao` | Sim | | Só na `LIGACAO` (`CHECK`) | Como terminou a ligação |
+| `observacao` | `text` | Sim | | | Como foi a conversa, por que o pedido voltou para a fila ou a mensagem do encerramento, até 2.000 caracteres. Dado do paciente, como `observacoes` |
+| `usuario_id` | `integer` | Não | | FK → `usuarios` | Quem fez |
+| `criado_em` | `timestamptz(3)` | Não | agora | | Quando, pela hora do servidor |
 
 ### `tv_telas`: telas de TV Wall
 
@@ -599,6 +640,7 @@ O modelo está na terceira forma normal: cada coluna depende só da chave da pr�
 | `resposta_itens.pergunta_texto`, `tipo` e `categoria_id` | `perguntas` | É o que a pessoa leu **naquele dia**. Se o gestor reescrever a pergunta, a resposta antiga continua com o sentido original |
 | `respostas.classificacao` | O NPS, as notas e os limites de `configuracoes` | Os limites podem mudar; a avaliação fica com a classificação da última gravação |
 | `contatos_retorno.telefone_final` | `telefone_cifrado` | Mostrar o número mascarado sem decifrar, nem precisar da permissão de ver telefones |
+| `contatos_retorno.status`, `responsavel_id`, `observacoes` e as outras do atendimento | A última linha de `contato_historico` | É como o pedido está agora: a lista filtra por elas, e o `UPDATE` que as confere impede duas pessoas de assumirem o mesmo pedido. A mesma transação grava o pedido e a linha do histórico |
 | `auditoria.setores_do_autor` | `usuario_setores` | É a lista **no momento da ação**. Se a pessoa troca de setor, o que ela fez antes continua aparecendo para o gestor do setor antigo |
 
 As duas listas de setores da `auditoria` (`integer[]`) fogem da primeira forma normal, como as opções das perguntas. Uma tabela de ligação (`auditoria_setores`) faria o mesmo, com uma junção a mais em cada consulta do registro. Como as listas só são gravadas uma vez, nunca editadas, e o escopo do Gestor é uma comparação entre listas (`&&` e `<@`, com índice GIN), elas ficam na própria linha. Os IDs não têm chave estrangeira: um setor nunca é apagado (só desativado), e o registro mostra o nome de hoje.
@@ -611,7 +653,7 @@ Os scripts ficam em [`prisma/`](../prisma/), o equivalente da pasta `database/` 
 | --- | --- | --- | --- |
 | Criação (DDL) | [`prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql) | A primeira migration, com os 6 tipos, as 14 tabelas, os índices, as chaves estrangeiras e, no fim, os `CHECK`s e o índice sobre `lower(nome)`. As seguintes mudam o modelo aos poucos, como a [`20261203210000_escalas`](../prisma/migrations/20261203210000_escalas/migration.sql), com as 4 tabelas e os 3 tipos das escalas | `pnpm db:deploy` (aplica as migrations pendentes) |
 | Povoamento base | [`prisma/seed.ts`](../prisma/seed.ts) e [`prisma/seeds/base.ts`](../prisma/seeds/base.ts) | As 7 categorias, os 3 turnos da planilha de escala (Manhã, Tarde e Noite), as configurações padrão e o primeiro Super Admin, numa transação. Pode rodar de novo: só grava o que falta | `pnpm db:seed` |
-| Dados de demonstração | [`prisma/demonstracao.ts`](../prisma/demonstracao.ts) e [`prisma/seeds/demonstracao/`](../prisma/seeds/demonstracao/) | 6 setores com perguntas, 5 contas (uma por perfil e uma de primeiro acesso), 2 telas de TV, o histórico de avaliações até hoje e uma escala confirmada na Internação e no Pronto Atendimento, com as avaliações ligadas à equipe do plantão, tudo inventado | `$env:DEMO_CONFIRM='satisfacao'; pnpm db:demo; Remove-Item Env:DEMO_CONFIRM` (exige o seed base) |
+| Dados de demonstração | [`prisma/demonstracao.ts`](../prisma/demonstracao.ts) e [`prisma/seeds/demonstracao/`](../prisma/seeds/demonstracao/) | 6 setores com perguntas, 5 contas (uma por perfil e uma de primeiro acesso), 2 telas de TV, o histórico de avaliações até hoje, com pedidos de retorno nos quatro status, e uma escala confirmada na Internação e no Pronto Atendimento, com as avaliações ligadas à equipe do plantão, tudo inventado | `$env:DEMO_CONFIRM='satisfacao'; pnpm db:demo; Remove-Item Env:DEMO_CONFIRM` (exige o seed base) |
 
 A criação é SQL, gerado pelo Prisma e revisado no PR. O povoamento é TypeScript porque grava **como a API grava**: a senha com argon2id, o telefone cifrado, o token só em hash e a classificação pelas regras da API. Um `INSERT` em SQL puro teria de repetir essas regras à mão.
 
@@ -619,9 +661,8 @@ Para recriar um banco do zero na máquina: `docker compose up -d --wait`, depois
 
 ## 8. O que vem na fase 2
 
-O plano prevê mais duas tabelas, que se ligam ao modelo atual sem mudar as que existem. As quatro das escalas, também da fase 2, vieram antes, no ticket 25 (seção 5).
+O plano prevê mais uma tabela, que entra sem mudar as que existem. As quatro das escalas e o histórico dos pedidos de retorno, também da fase 2, vieram antes, nos tickets 25 e 32 (seção 5).
 
 | Tabela | Liga-se a | Para quê |
 | --- | --- | --- |
 | `notificacoes` | — | Fila de e-mails de nota baixíssima (padrão outbox) |
-| `contato_historico` | `contatos_retorno`, `usuarios` | Histórico do status de cada pedido de retorno |

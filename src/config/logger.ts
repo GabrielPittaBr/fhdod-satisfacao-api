@@ -16,6 +16,10 @@ export const CHAVES_OCULTAS = [
   'tokenComplemento',
   'token',
   'telefone',
+  // O que foi conversado com o paciente num pedido de retorno: as ligações, a devolução e o encerramento.
+  'observacao',
+  'observacoes',
+  'mensagem',
 ] as const
 
 /** O pino não tem curinga recursivo: cada chave é ocultada na raiz e até quatro níveis abaixo dela. */

@@ -61,7 +61,7 @@ O passo a passo completo está no README, em "Passo a passo da homologação". N
 
 A conta `banca_leitura`:
 
-- lê todas as tabelas, **menos as colunas de segredo**: `usuarios.senha_hash`, `respostas.token_complemento_hash` e `token_complemento_expira_em`, `contatos_retorno.telefone_cifrado` (fica o `telefone_final`), `tv_telas.token_hash` e a tabela `refresh_tokens` inteira;
+- lê todas as tabelas, **menos as colunas de segredo**: `usuarios.senha_hash`, `respostas.token_complemento_hash` e `token_complemento_expira_em`, `contatos_retorno.telefone_cifrado` (fica o `telefone_final`), `tv_telas.token_hash` e a tabela `refresh_tokens` inteira, e menos o que foi conversado com o paciente: `contatos_retorno.observacoes` e `contato_historico.observacao` (ticket 32);
 - não grava: não tem permissão de escrita, e toda transação dela é só de leitura (`default_transaction_read_only`);
 - deixa de entrar na data da validade (`VALID UNTIL`).
 
@@ -79,7 +79,7 @@ Quem usa o painel nunca toca no banco: a API decide o que cada pessoa vê.
 | Perguntas | ✓ | ✓ nos seus setores | | |
 | Dashboard e exportação do resumo | ✓ | ✓ nos seus setores | ✓ | ✓ nos seus setores |
 | Avaliações, comentários e exportação detalhada | ✓ | ✓ nos seus setores | ✓ | |
-| Telefones de retorno | ✓ | | ✓ | |
+| Pedidos de retorno: telefone (de quem assumiu; o Super Admin, de todos) e atendimento | ✓ | | ✓ | |
 
 O escopo de setor vai **dentro da consulta**: para o Gestor e o Visualizador, toda lista leva `r.setor_id = ANY($setores)`, mesmo quando a pessoa pede "todos". O detalhe está em [`arquitetura-backend.md`](arquitetura-backend.md), seção 6.
 
@@ -133,7 +133,8 @@ Os scripts ficam em [`infra/backup/`](../infra/backup/). No plano gratuito do Su
 - **Coleta mínima:** a pesquisa é anônima. O único dado pessoal é o telefone, opcional, com consentimento explícito e a hora do consentimento.
 - **O IP do paciente nunca é gravado.** A auditoria guarda só o IP de quem usa o painel, e só o Super Admin o vê no registro de ações; o Gestor vê as ações da equipe sem ele.
 - **Logs sem dados pessoais:** senha, tokens, cookies e telefone viram `[oculto]` em qualquer nível do log.
-- **Telefone revelado só com permissão**, e cada revelação vai para a auditoria.
+- **Telefone revelado só com permissão**, a quem assumiu o pedido (ou ao Super Admin), e cada revelação vai para a auditoria.
+- **O que foi conversado com o paciente** (as ligações, as devoluções e o encerramento de um pedido de retorno) só aparece para quem pode ver os pedidos; a auditoria, os logs e os arquivos ficam sem os textos.
 - **TV e exportações** sem dados pessoais para quem não tem permissão.
 - **Dados no Brasil:** VPS de preferência no Brasil; Supabase na região de São Paulo.
 - **Retenção:** pendente. O prazo para guardar as avaliações e os telefones depende do hospital; na fase 2, uma rotina apaga os telefones vencidos.
