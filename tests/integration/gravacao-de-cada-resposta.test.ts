@@ -585,6 +585,64 @@ describe('pesquisa geral', () => {
     expect(await prisma.resposta.count()).toBe(3)
   })
 
+  it('no totem da pesquisa geral, o canal TOTEM fica em todos os setores: nos que nasceram aos poucos e nos que a nota cria', async () => {
+    const { pronto, raioX, turno, recepcao, espera, exame } = await cenario()
+    const laboratorio = await criarSetor({ nome: 'Laboratório', slug: 'laboratorio' })
+    const chaveDaPesquisaGeral = randomUUID()
+    const chaves = { pronto: randomUUID(), raioX: randomUUID(), laboratorio: randomUUID() }
+    const doPronto = await criada(
+      'pronto-atendimento',
+      primeiraResposta(turno.id, [{ perguntaId: recepcao.id, valorNumero: 5 }], {
+        canal: 'TOTEM',
+        chaveIdempotencia: chaves.pronto,
+        chaveDaPesquisaGeral,
+      }),
+    )
+    await gravarItem(doPronto.id, espera.id, doPronto.tokenComplemento, { valorNumero: 4 }).expect(200)
+    await criada(
+      'raio-x',
+      primeiraResposta(turno.id, [{ perguntaId: exame.id, valorNumero: 5 }], {
+        canal: 'TOTEM',
+        chaveIdempotencia: chaves.raioX,
+        chaveDaPesquisaGeral,
+      }),
+    )
+
+    const resposta = await enviarGeral({
+      canal: 'TOTEM',
+      dataAtendimento: '2026-11-20',
+      turnoId: turno.id,
+      nps: 10,
+      chaveDaPesquisaGeral,
+      setores: [
+        {
+          slug: 'pronto-atendimento',
+          chaveIdempotencia: chaves.pronto,
+          itens: [
+            { perguntaId: recepcao.id, valorNumero: 5 },
+            { perguntaId: espera.id, valorNumero: 4 },
+          ],
+        },
+        {
+          slug: 'raio-x',
+          chaveIdempotencia: chaves.raioX,
+          itens: [{ perguntaId: exame.id, valorNumero: 5 }],
+        },
+        { slug: 'laboratorio', chaveIdempotencia: chaves.laboratorio, itens: [] },
+      ],
+    })
+
+    expect(resposta.status, JSON.stringify(resposta.body)).toBe(201)
+    const gravadas = await prisma.resposta.findMany({ orderBy: { id: 'asc' } })
+    expect(
+      gravadas.map(({ setorId, canal, nps, concluidaEm }) => [setorId, canal, nps, concluidaEm !== null]),
+    ).toEqual([
+      [pronto.id, 'TOTEM', 10, true],
+      [raioX.id, 'TOTEM', 10, true],
+      [laboratorio.id, 'TOTEM', 10, true],
+    ])
+  })
+
   it('só parte das avaliações concluída dá 409, sem gravar nada', async () => {
     const { turno, recepcao, exame } = await cenario()
     const chaves = { pronto: randomUUID(), raioX: randomUUID() }

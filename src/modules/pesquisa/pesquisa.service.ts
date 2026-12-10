@@ -346,6 +346,14 @@ async function reenviadasGerais(
   return trocas.map(({ slug, gravada, token }) => ({ slug, ...criada(gravada, token) }))
 }
 
+/** Os tempos do totem, como a pesquisa do setor e a geral os mostram. */
+function temposDoTotem(configuracoes: Configuracoes): PesquisaPublica['totem'] {
+  return {
+    reinicioSegundos: configuracoes.totem_reinicio_segundos,
+    inatividadeSegundos: configuracoes.totem_inatividade_segundos,
+  }
+}
+
 export const pesquisaService = {
   /**
    * A pesquisa do setor: perguntas ativas na ordem, com as sugestões do motivo, as sugestões do comentário,
@@ -369,17 +377,14 @@ export const pesquisaService = {
       turnos,
       npsTexto: configuracoes.nps_texto,
       textoLimiteCaracteres: configuracoes.texto_limite_caracteres,
-      totem: {
-        reinicioSegundos: configuracoes.totem_reinicio_segundos,
-        inatividadeSegundos: configuracoes.totem_inatividade_segundos,
-      },
+      totem: temposDoTotem(configuracoes),
     }
   },
 
   /**
-   * A pesquisa geral (`/avaliar`): os setores ativos em ordem alfabética, cada um com as perguntas ativas na
-   * ordem e as sugestões do comentário, e os turnos e o texto do NPS, para a pessoa escolher os setores por onde
-   * passou.
+   * A pesquisa geral (`/avaliar`, e `/totem` no aparelho do hospital): os setores ativos em ordem alfabética,
+   * cada um com as perguntas ativas na ordem e as sugestões do comentário, e os turnos, o texto do NPS e os
+   * tempos do totem, para a pessoa escolher os setores por onde passou.
    */
   async abrirGeral(): Promise<PesquisaGeral> {
     const [setores, turnos, configuracoes, gravadas] = await Promise.all([
@@ -400,6 +405,7 @@ export const pesquisaService = {
       turnos,
       npsTexto: configuracoes.nps_texto,
       textoLimiteCaracteres: configuracoes.texto_limite_caracteres,
+      totem: temposDoTotem(configuracoes),
     }
   },
 
