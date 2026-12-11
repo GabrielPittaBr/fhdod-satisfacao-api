@@ -12,6 +12,8 @@ Revisado em Dec 10, 2026, no ticket 34: os dois tempos do totem passaram a mudar
 
 Revisado em Dec 11, 2026, no ticket 35: os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos também passaram a mudar pelas rotas `/configuracoes`, cada um com a sua faixa. **Não é recomendado mudá-los**, e a tela avisa em destaque. Cada avaliação passou a guardar os limites com que nasceu: mudar um limite vale só para as avaliações novas e nunca reclassifica o passado.
 
+Revisado em Dec 11, 2026, no ticket 36: a conta nova deixou de nascer com uma senha provisória. O Super Admin recebe um convite, com um link de uso único e um código de 6 números, e a própria pessoa cria a primeira senha, pelas rotas `/auth/convite`. A senha provisória continua em “Redefinir senha” e no primeiro Super Admin.
+
 ## Resumo
 
 O sistema será um monólito modular em TypeScript: uma API Node.js + Express 5 sobre PostgreSQL 18 e um front-end React + Vite, em dois repositórios separados. A primeira versão (MVP) fica pronta até Nov 27, 2026, em quatro semanas.
@@ -541,7 +543,7 @@ Um formato único deixa o front tratar erros num só lugar. O `requestId` liga a
 ### Logs e saúde
 
 - Logs em JSON pelo pino, com `requestId`, usuário, rota, status e duração.
-- Campos sempre ocultados: `authorization`, `cookie`, `x-tv-token`, `senha` e `telefone`.
+- Campos sempre ocultados: `authorization`, `cookie`, `x-tv-token`, `token`, `codigoDeAcesso`, `senha` e `telefone`.
 - `GET /api/health` testa a conexão com o banco; serve para o Docker e para o monitoramento.
 
 ### Segurança
@@ -552,6 +554,8 @@ Um formato único deixa o front tratar erros num só lugar. O `requestId` liga a
 | Senhas com argon2id | Senhas expostas se o banco vazar |
 | Token de acesso curto e refresh rotativo e revogável | Sessões roubadas |
 | Login limitado a 5 tentativas a cada 15 min por IP e e-mail | Força bruta |
+| Convite com link e código separados, validade de 72 horas, uso único e bloqueio em 5 códigos errados, contados no banco | Conta nova aberta por quem achou a mensagem ou tentou adivinhar o código |
+| Convite limitado a 20 falhas a cada 15 min por IP | Força bruta |
 | Limite de envios na pesquisa pública e campo isca invisível | Robôs e envio em massa |
 | Chave de idempotência em cada envio | Respostas duplicadas por clique duplo ou rede instável |
 | Telefone cifrado com AES-256-GCM | Exposição de dados pessoais |
@@ -568,13 +572,14 @@ Os totens saem pelo mesmo IP do hospital. Esse IP entra numa lista de exceção 
 
 ## Modelo de dados (PostgreSQL)
 
-O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), o atendimento dos pedidos de retorno, 1 (ticket 32), e a fase 2 acrescenta mais 1. Cada avaliação guarda o NPS numa coluna própria, vazia só quando a pessoa parou antes da nota, e copia o texto das perguntas respondidas, para o histórico nunca mudar de sentido.
+O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), o atendimento dos pedidos de retorno, 1 (ticket 32), os convites de usuário, 1 (ticket 36), e a fase 2 acrescenta mais 1. Cada avaliação guarda o NPS numa coluna própria, vazia só quando a pessoa parou antes da nota, e copia o texto das perguntas respondidas, para o histórico nunca mudar de sentido.
 
 | Tabela | Guarda | Campos principais | Regras | Fase |
 | --- | --- | --- | --- | --- |
 | usuarios | Contas do painel | id, nome, email (único), senha\_hash, perfil, ativo, trocar\_senha, ultimo\_login\_em | Perfis: SUPER\_ADMIN, GESTOR, OUVIDORIA, VISUALIZADOR | MVP |
 | usuario\_setores | Setores de cada usuário | usuario\_id, setor\_id (chave composta) | Define o escopo de gestores e visualizadores | MVP |
 | refresh\_tokens | Sessões ativas | id, usuario\_id, token\_hash (único), expira\_em, revogado\_em, substituido\_por\_id | Guarda só o hash; um novo token a cada uso | MVP |
+| convites | O convite de quem ainda não criou a senha | usuario\_id (chave primária), token\_hash (único), codigo\_hash, tentativas, expira\_em, criado\_em | No máximo um por conta, só com os hashes. Gerar outro substitui a linha; aceitar, desativar a conta ou redefinir a senha a apaga | Ticket 36 |
 | setores | Unidades com pesquisa própria | id, nome, slug (único), descricao, ativo | O slug forma as URLs `/s/:slug` e `/totem/:slug` | MVP |
 | categorias | Etapas comparáveis entre setores | id, nome (único), ordem, ativa | Seed: Recepção, Triagem, Enfermagem, Médico, Higiene e Limpeza, Estrutura, Tempo de Espera | MVP |
 | turnos | Períodos do dia | id, nome, hora\_inicio, hora\_fim, ordem | Seed: Manhã (07:00–13:00), Tarde (13:00–19:00) e Noite (19:00–07:00), os da planilha de escala; a importação das escalas propõe o ajuste quando a planilha trouxer outros horários | MVP |
@@ -585,7 +590,7 @@ O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), o atendimento dos 
 | contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, assumido\_em, desfecho, observacoes, resolvido\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO. Só o assumido e o encerrado têm responsável, e só o encerrado tem desfecho (CONTATO\_FEITO, SEM\_CONTATO ou NUMERO\_ERRADO), mensagem (`observacoes`) e hora (CHECKs) | MVP; o atendimento, ticket 32 |
 | tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar. A tela excluída sai do banco de verdade, e a auditoria guarda o que ela era | MVP |
 | configuracoes | Parâmetros do sistema | chave (chave primária), valor (JSONB), atualizado\_por\_id, atualizado\_em | Limites de nota, tempos do totem e texto do NPS | MVP |
-| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos, telas de TV e configurações, exportações, acesso a telefones, o atendimento dos pedidos de retorno (sem os textos) e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
+| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, convites gerados (`geracao_de_convite`) e aceitos (`aceite_de_convite`), mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos, telas de TV e configurações, exportações, acesso a telefones, o atendimento dos pedidos de retorno (sem os textos) e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
 | notificacoes | Fila de e-mails (outbox) | id, tipo, destinatario, payload (JSONB), status, tentativas, proxima\_tentativa\_em, enviado\_em, erro | O worker envia e reagenda as falhas | Fase 2 |
 | contato\_historico | Histórico de cada retorno | id, contato\_id, evento, status\_anterior, status\_novo, resultado, observacao, usuario\_id, criado\_em | Uma linha por passo. Eventos: ASSUMIU, LIGACAO, DEVOLVEU, ENCERROU. O resultado só na ligação: ATENDEU, NAO\_ATENDEU, CAIXA\_POSTAL ou NUMERO\_ERRADO | Ticket 32 |
 | escalas | Importação da planilha de escala | id, tipo (SEMANAL ou DATAS), status, vigente\_desde, vigente\_ate, arquivo\_nome, previa (JSONB), importado\_por\_id, importado\_em, confirmado\_em | Cobre os setores que estão na planilha: a semanal, a partir de `vigente_desde`; a com datas, de `vigente_desde` a `vigente_ate`. Reimportar cria outra, sem apagar a anterior, e vale a mais nova. Até a confirmação é um RASCUNHO, com a prévia em JSONB, porque ela pode citar setores e turnos que ainda não existem | Ticket 25 |
@@ -702,6 +707,8 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | POST | `/auth/logout` | Logado | Revoga o refresh e apaga o cookie | MVP |
 | GET | `/auth/me` | Logado | Usuário, perfil, permissões e setores | MVP |
 | PATCH | `/auth/senha` | Logado | Troca a própria senha | MVP |
+| POST | `/auth/convite/conferir` | Público, com limite | Confere o token e o código do convite e devolve o nome, o e-mail e a validade, sem gastá-lo | Ticket 36 |
+| POST | `/auth/convite/aceitar` | Público, com limite | Cria a primeira senha, gasta o convite e abre a sessão, como o login | Ticket 36 |
 | GET | `/auth/demonstracao` | Público, só com `DEMO_LOGIN_ENABLED` | As contas da demonstração pública, uma por perfil; desligada, 404 | Demonstração |
 | POST | `/auth/demonstracao` | Público, com limite, só com `DEMO_LOGIN_ENABLED` | Entra na conta de demonstração do perfil, sem a senha, como o login; desligada, 404 | Demonstração |
 | GET | `/publico/setores/:slug/pesquisa` | Público | Setor, perguntas ativas em ordem, turnos, texto do NPS, limites e tempos do totem | MVP |
@@ -747,8 +754,9 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | GET | `/exportacoes/resumo.xlsx` | exportacao:resumo | Indicadores com os filtros atuais | MVP |
 | GET | `/exportacoes/respostas.xlsx` | exportacao:detalhada | Respostas, itens e comentários; telefones só com contatos:ver | MVP |
 | GET | `/exportacoes/resumo.pdf` | exportacao:resumo | Resumo dos indicadores em PDF | MVP |
-| GET | `/usuarios` | usuarios:gerenciar | Lista de usuários | MVP |
-| POST | `/usuarios` | usuarios:gerenciar | Cria usuário com senha provisória | MVP |
+| GET | `/usuarios` | usuarios:gerenciar | Lista de usuários, com a situação do convite de quem ainda não o aceitou | MVP |
+| POST | `/usuarios` | usuarios:gerenciar | Cria usuário e devolve o convite, com o token e o código, uma única vez | MVP; o convite, ticket 36 |
+| POST | `/usuarios/:id/convite` | usuarios:gerenciar | Gera outro convite para quem ainda não criou a senha; o anterior deixa de valer | Ticket 36 |
 | PATCH | `/usuarios/:id` | usuarios:gerenciar | Edita nome e perfil | MVP |
 | PUT | `/usuarios/:id/setores` | usuarios:gerenciar | Define os setores do usuário | MVP |
 | PATCH | `/usuarios/:id/status` | usuarios:gerenciar | Ativa ou desativa e revoga as sessões | MVP |
@@ -951,6 +959,7 @@ O login usa um token de acesso curto e um refresh token rotativo em cookie. Cada
 | --- | --- | --- | --- |
 | Token de acesso (JWT) | Memória do navegador | 15 min | Se vazar, expira logo; a API valida sem consultar sessões no banco |
 | Refresh token | Cookie HttpOnly, com o hash no banco | 7 dias, trocado a cada uso | O JavaScript não lê o cookie, e o banco permite revogar na hora |
+| Convite de usuário | O token, no link (`/convite#<token>`), depois do `#`; o código de 6 números, mandado separado; no banco, só os hashes | 72 horas, um uso só; 5 códigos errados o bloqueiam | Quem acha ou recebe só o link não entra, e um link antigo não vira porta dos fundos |
 | Token da TV | Link da tela, depois do `#`, com o hash no banco | Até ser desativado | A TV não tem quem digite senha e só lê números agregados |
 | Token da avaliação (o antigo token de complemento) | Resposta da criação da avaliação, com o hash no banco | 30 min depois da última gravação; o complemento o gasta | Só quem está respondendo grava as respostas seguintes, a nota, o comentário e o telefone |
 
@@ -989,8 +998,11 @@ O mapa de permissões por perfil fica só na API (`src/shared/constants/permisso
 
 ### Senhas e contas
 
-- O Super Admin cria a conta com senha provisória, e a troca é obrigatória no primeiro acesso.
-- Enquanto a conta está com a senha provisória (no primeiro acesso ou depois de “Redefinir senha”), a troca não pede a senha atual: a pessoa acabou de digitá-la no login. A sessão aberta com a senha provisória dura 30 minutos, e a renovação não estica esse prazo, para um navegador esquecido na tela de troca não deixar outra pessoa criar a senha da conta. A nova senha precisa ser diferente da provisória, e a API confere isso contra a senha gravada. Fora daí, a troca pelo menu “Trocar senha” continua pedindo a senha atual.
+- O Super Admin cria a conta e recebe um **convite**: um link de uso único (`/convite#<token>`) e um código de 6 números, que aparecem uma vez só. O sistema não envia nada: quem criou a conta manda o link e passa o código separado. A pessoa abre o link, digita o código, cria a própria senha e já entra.
+- O convite vale 72 horas, para um de sexta valer até segunda, e só cria a **primeira** senha. Abrir o link não o gasta, porque o WhatsApp o abre sozinho para montar o card: ele só é usado ao criar a senha. 5 códigos errados o bloqueiam, e a contagem fica no banco. O convite que não vale mais, qualquer que seja o motivo, dá sempre a mesma mensagem.
+- Até o convite ser aceito, nenhuma senha entra na conta: ela nasce com o hash de um segredo que ninguém conhece. O Super Admin pode gerar outro convite enquanto a pessoa não criou a senha, e o anterior (ou a senha provisória, se houver) deixa de valer. Desativar a conta ou redefinir a senha também acaba com o convite.
+- A senha provisória continua em dois casos, com a troca obrigatória no primeiro acesso: “Redefinir senha” e o primeiro Super Admin.
+- Enquanto a conta está com a senha provisória, a troca não pede a senha atual: a pessoa acabou de digitá-la no login. A sessão aberta com a senha provisória dura 30 minutos, e a renovação não estica esse prazo, para um navegador esquecido na tela de troca não deixar outra pessoa criar a senha da conta. A nova senha precisa ser diferente da provisória, e a API confere isso contra a senha gravada. Fora daí, a troca pelo menu “Trocar senha” continua pedindo a senha atual.
 - Senha com no mínimo 10 caracteres, misturando letras e números.
 - Recuperação de senha por e-mail entra na fase 2, junto com o SMTP; no MVP, o Super Admin redefine.
 - O primeiro Super Admin é criado pelo seed, com e-mail e senha vindos de variáveis de ambiente.

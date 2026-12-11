@@ -122,10 +122,11 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | --- | --- | --- | --- |
 | Token de acesso (JWT) | Memória do navegador, enviado em `Authorization: Bearer` | 15 min | Se vazar, expira logo; leva só o ID do usuário |
 | Refresh token | Cookie `HttpOnly`, `Secure` e `SameSite=Strict`, só em `/api/v1/auth`; no banco, só o hash SHA-256 | 7 dias, trocado a cada uso | O JavaScript não lê o cookie, e o banco permite revogar na hora |
+| Convite de usuário | O token, no link, depois do `#`; o código de 6 números, separado; no banco, só os hashes | 72 horas, um uso só; 5 códigos errados o bloqueiam | O link sozinho não basta, e um link antigo não abre a conta |
 | Token da TV | No link da tela, depois do `#` (nunca chega aos logs); no banco, só o hash | Até a tela ser desativada | A TV não tem quem digite senha e só lê números agregados |
 | Token da avaliação (o antigo token do complemento) | Devolvido na criação da avaliação, na primeira resposta; no banco, só o hash | 30 min depois da última gravação; o complemento o gasta | Só quem está respondendo grava as respostas seguintes, a nota, o comentário e o telefone |
 
-- Senhas com **argon2id** (`@node-rs/argon2`), mínimo de 10 caracteres com letras e números; a conta nasce com senha provisória e troca obrigatória.
+- Senhas com **argon2id** (`@node-rs/argon2`), mínimo de 10 caracteres com letras e números; a conta nasce com um convite, e a própria pessoa cria a primeira senha. A senha redefinida pelo Super Admin é provisória, com troca obrigatória.
 - **Logout, desativação da conta e troca de senha revogam todas as sessões** da pessoa.
 - O perfil e os setores **não ficam no token**: a cada requisição, o `authenticate` os lê do banco. Uma mudança feita pelo Super Admin vale na hora, e uma conta desativada recebe 401.
 
@@ -142,7 +143,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | `contatos:ver` (telefones) e `contatos:gerenciar` | ✓ | | ✓ | |
 
 - **Escopo de setor em três camadas:** o `setorScope` barra o setor da rota ou do filtro; o service confere o setor de um registro buscado pelo ID (`podeAcessarSetor`); e as listagens aplicam o escopo **dentro da consulta**, então um gestor nunca recebe dados de outro setor, mesmo pedindo "todos".
-- **Limite de tentativas** ([`rate-limit.ts`](../src/middlewares/rate-limit.ts)): login com 5 erros em 15 minutos por IP e e-mail; pesquisa pública com 30 envios em 15 minutos por IP, com o IP do hospital (por onde saem os totens) fora do limite. Passou, 429.
+- **Limite de tentativas** ([`rate-limit.ts`](../src/middlewares/rate-limit.ts)): login com 5 erros em 15 minutos por IP e e-mail; convite com 20 falhas em 15 minutos por IP, somadas as duas rotas, além das 5 tentativas de cada convite, contadas no banco; pesquisa pública com 30 envios em 15 minutos por IP, com o IP do hospital (por onde saem os totens) fora do limite. Passou, 429.
 - **Campo isca** invisível na pesquisa: um robô que o preenche é recusado.
 - O front esconde menus sem permissão, mas **quem decide é sempre a API**.
 
@@ -159,7 +160,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | --- | --- |
 | Telefone cifrado com AES-256-GCM, mascarado nas telas, revelado só com `contatos:ver`, a quem assumiu o pedido (ou ao Super Admin), e sempre auditado. Os textos do atendimento só saem nas rotas dos contatos | [`crypto.ts`](../src/shared/security/crypto.ts), módulo `contatos` |
 | Logs sem dados sensíveis: `authorization`, `cookie`, tokens, senhas, `telefone` e os textos do atendimento são trocados por `[oculto]` em qualquer nível do objeto | [`src/config/logger.ts`](../src/config/logger.ts) |
-| Auditoria de login, troca e redefinição de senha, mudanças em usuários, perguntas, sugestões do comentário, setores, categorias, turnos, telas de TV e configurações, exportações, telefones revelados e o atendimento dos pedidos de retorno (sem os textos), com o registro só para leitura: o Super Admin vê tudo, com o IP, e o Gestor, as ações das pessoas dos seus setores, sem o IP | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria`, módulo `auditoria` |
+| Auditoria de login, convite gerado e aceito, troca e redefinição de senha, mudanças em usuários, perguntas, sugestões do comentário, setores, categorias, turnos, telas de TV e configurações, exportações, telefones revelados e o atendimento dos pedidos de retorno (sem os textos), com o registro só para leitura: o Super Admin vê tudo, com o IP, e o Gestor, as ações das pessoas dos seus setores, sem o IP | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria`, módulo `auditoria` |
 | HTTPS no Caddy; `helmet` com os cabeçalhos de segurança; `x-powered-by` desligado; CORS só para a origem configurada | Infra, [`src/app.ts`](../src/app.ts) |
 | TV sem dados pessoais: o endpoint da TV nem devolve comentários | Módulo `tv-wall` |
 | IP do paciente nunca gravado | Modelo de dados |
@@ -169,6 +170,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | Medida | Testes |
 | --- | --- |
 | Login, refresh rotativo, logout, sessão revogada, limite de tentativas | `tests/integration/auth.test.ts`, `src/shared/security/tokens.test.ts`, `password.test.ts` |
+| Convite: uso único, validade, bloqueio, códigos errados e aceites simultâneos, nada no log nem na auditoria | `tests/integration/convites.test.ts`, `src/shared/security/convite.test.ts` |
 | Permissão por perfil e escopo de setor (401, 403, listas sem outro setor) | `tests/integration/permissoes.test.ts`, `src/shared/constants/permissoes.test.ts` e o teste de cada módulo |
 | Cadeia de middlewares, formato do erro, 404, corpo grande | `tests/integration/middlewares.test.ts`, `respostas-e-erros.test.ts` |
 | Limite de envios, isca, idempotência, token da avaliação e do complemento | `tests/integration/pesquisa.test.ts`, `pesquisa-geral.test.ts`, `complemento.test.ts`, `gravacao-de-cada-resposta.test.ts` |

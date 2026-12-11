@@ -77,7 +77,7 @@ O modelo em si está em [`modelo-de-dados-e-requisitos.md`](modelo-de-dados-e-re
 
 | Situação | `ON DELETE` | Exemplos |
 | --- | --- | --- |
-| Partes de uma avaliação, vínculos e sessões: não existem sem o dono | `CASCADE` | `resposta_itens`, `comentarios` e `contatos_retorno` → `respostas`; `contato_historico` → `contatos_retorno`; `usuario_setores`; `refresh_tokens` → `usuarios` |
+| Partes de uma avaliação, vínculos e sessões: não existem sem o dono | `CASCADE` | `resposta_itens`, `comentarios` e `contatos_retorno` → `respostas`; `contato_historico` → `contatos_retorno`; `usuario_setores`; `refresh_tokens` e `convites` → `usuarios` |
 | Referência que o histórico usa | `RESTRICT` (o padrão) | `respostas` → `setores`; `resposta_itens` → `perguntas`; `auditoria` → `usuarios` |
 | Elo opcional numa cadeia | `SET NULL` | `refresh_tokens.substituido_por_id` |
 
