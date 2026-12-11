@@ -1,4 +1,5 @@
 import { AVALIACAO_COM_RESPOSTA, condicoesDoPainel } from '../../database/filtros-do-painel'
+import { CAMPOS_DOS_LIMITES } from '../../database/limites-da-avaliacao'
 import { prisma } from '../../database/prisma'
 import { Prisma } from '../../generated/prisma/client'
 import type { Canal } from '../../shared/http/canal'
@@ -94,6 +95,8 @@ function condicoesDaLista(
 
 /** As partes de uma resposta que só o detalhe mostra. */
 const PARTES_DO_DETALHE = {
+  // Os limites com que a avaliação nasceu, para classificar cada nota de 1 a 5.
+  ...CAMPOS_DOS_LIMITES,
   itens: {
     select: {
       perguntaId: true,
@@ -175,7 +178,10 @@ export const respostasRepository = {
     return resposta
   },
 
-  /** Os itens, o comentário, o pedido de retorno (sem o telefone cifrado) e os vínculos de uma resposta. */
+  /**
+   * Os limites de nota, os itens, o comentário, o pedido de retorno (sem o telefone cifrado) e os vínculos de uma
+   * resposta.
+   */
   partesDoDetalhe(id: number): Promise<PartesDoDetalhe | null> {
     return prisma.resposta.findUnique({ where: { id }, select: PARTES_DO_DETALHE })
   },

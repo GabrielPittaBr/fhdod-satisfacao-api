@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FAIXAS_DAS_CONFIGURACOES } from '../../shared/constants/configuracoes'
 import { TIPOS_DE_COMENTARIO } from '../../shared/constants/tipos-de-comentario'
 import { hojeEmBrasilia } from '../../shared/rules/calendario'
 import { CLASSIFICACOES } from '../../shared/rules/classificar-nota'
@@ -6,6 +7,14 @@ import { telefoneValido } from '../../shared/rules/telefone'
 import { canalSchema } from '../../shared/http/canal'
 import { idNoCorpo, idParams, idSchema } from '../../shared/http/parametros'
 import { sugestoesDoComentarioSchema, tipoPerguntaSchema } from '../perguntas/perguntas.schemas'
+
+/**
+ * O que a API aceita nos textos do paciente e no motivo: o máximo da faixa de cada configuração, e não o valor de
+ * agora, que só diz o que a pesquisa mostra. Assim, quem está com a pesquisa aberta termina, mesmo que o limite baixe
+ * no meio.
+ */
+export const TEXTO_MAXIMO = FAIXAS_DAS_CONFIGURACOES.texto_limite_caracteres.maximo
+export const MOTIVO_ATE_A_NOTA = FAIXAS_DAS_CONFIGURACOES.escala_motivo_ate_nota.maximo
 
 export const MENSAGEM_PESQUISA_INDISPONIVEL = 'Esta pesquisa não está disponível.'
 export const MENSAGEM_JA_ENVIADA = 'Esta avaliação já foi enviada. Obrigado por responder!'
@@ -43,8 +52,9 @@ export const MENSAGEM_CLASSIFICACAO = 'Escolha normal, baixa ou baixíssima'
 export const classificacaoSchema = z.enum(CLASSIFICACOES, { error: MENSAGEM_CLASSIFICACAO }).meta({
   id: 'Classificacao',
   description:
-    'A pior entre a do NPS e a de cada nota de 1 a 5, com os limites das configurações (no padrão, NPS até 6 ' +
-    'é baixa e até 2 é baixíssima; nota até 3 é baixa e 1 é baixíssima). O front escolhe a próxima tela por ela.',
+    'A pior entre a do NPS e a de cada nota de 1 a 5, com os limites das configurações de quando a avaliação nasceu ' +
+    '(no padrão, NPS até 6 é baixa e até 2 é baixíssima; nota até 3 é baixa e 1 é baixíssima). Mudar um limite depois ' +
+    'não a muda. O front escolhe a próxima tela por ela.',
 })
 
 // ---------- GET /publico/setores/:slug/pesquisa ----------
@@ -63,7 +73,8 @@ export const motivoDaPerguntaSchema = z
       .meta({
         description:
           'Até esta nota (incluída), a pesquisa pergunta o motivo, numa caixa de texto que dá para pular. Vem da ' +
-          'configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim.',
+          'configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim. O envio aceita o ' +
+          `motivo até a nota ${MOTIVO_ATE_A_NOTA}, para quem abriu a pesquisa antes de a configuração mudar.`,
         example: 2,
       }),
     sugestoes: z
@@ -118,7 +129,11 @@ const sugestoesDoComentarioDoSetorSchema = sugestoesDoComentarioSchema.optional(
 const textoLimiteCaracteresSchema = z
   .number()
   .int()
-  .meta({ description: 'Tamanho máximo das respostas em texto e dos comentários.' })
+  .meta({
+    description:
+      'Tamanho máximo das respostas em texto, dos motivos e dos comentários, que a tela mostra e aplica. O envio ' +
+      `aceita até ${TEXTO_MAXIMO}, o maior valor da configuração, para quem abriu a pesquisa antes de ela mudar.`,
+  })
 
 /** Os tempos do totem, das configurações: os mesmos no totem de um setor e no da pesquisa geral. */
 const temposDoTotemSchema = z.object({
@@ -210,7 +225,8 @@ const itemEnvioSchema = z
       .meta({
         description:
           'No sim ou não, `SIM` ou `NAO`; na múltipla escolha, uma das opções, como veio na pesquisa; no texto ' +
-          'livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem).',
+          'livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem). A API ' +
+          `recusa o texto com mais de ${TEXTO_MAXIMO} caracteres.`,
       }),
     motivo: z
       .string()
@@ -218,7 +234,8 @@ const itemEnvioSchema = z
       .meta({
         description:
           'Só na escala de 1 a 5, com a nota até o `motivo.ateNota` da pergunta: o que não foi bom, não vazio e ' +
-          'dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular.',
+          'dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular. A API ' +
+          `recusa o motivo na nota acima de ${MOTIVO_ATE_A_NOTA} e o com mais de ${TEXTO_MAXIMO} caracteres.`,
         example: 'Esperei muito para ser chamado.',
       }),
   })
@@ -518,10 +535,11 @@ const comentarioSchema = z.object({
     .string({ error: MENSAGENS_DO_COMPLEMENTO.texto })
     .trim()
     .min(1, MENSAGENS_DO_COMPLEMENTO.texto)
+    .max(TEXTO_MAXIMO, MENSAGENS_DO_COMPLEMENTO.textoLongo(TEXTO_MAXIMO))
     .meta({
       description:
         'O que aconteceu, o elogio ou a sugestão: não vazio e até o `textoLimiteCaracteres` da pesquisa (os ' +
-        'espaços das pontas saem).',
+        `espaços das pontas saem). A API recusa o texto com mais de ${TEXTO_MAXIMO} caracteres.`,
       example: 'Esperei muito na triagem.',
     }),
 })

@@ -10,6 +10,8 @@ Revisado em Dec 9, 2026, no ticket 32: o atendimento dos pedidos de retorno (ass
 
 Revisado em Dec 10, 2026, no ticket 34: os dois tempos do totem passaram a mudar pelo painel, só pelo Super Admin, com as rotas `GET` e `PATCH /configuracoes`, que estavam na fase 2. O tempo sem toque ganhou uma faixa, de 30 a 300 s. Os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos continuam para depois.
 
+Revisado em Dec 11, 2026, no ticket 35: os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos também passaram a mudar pelas rotas `/configuracoes`, cada um com a sua faixa. **Não é recomendado mudá-los**, e a tela avisa em destaque. Cada avaliação passou a guardar os limites com que nasceu: mudar um limite vale só para as avaliações novas e nunca reclassifica o passado.
+
 ## Resumo
 
 O sistema será um monólito modular em TypeScript: uma API Node.js + Express 5 sobre PostgreSQL 18 e um front-end React + Vite, em dois repositórios separados. A primeira versão (MVP) fica pronta até Nov 27, 2026, em quatro semanas.
@@ -40,8 +42,8 @@ As divergências do levantamento foram resolvidas assim. Cada regra já vem com 
 | Pergunta obrigatória | NPS de 0 a 10: “De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?”, obrigatório para terminar a pesquisa | Coluna `nps` na tabela de respostas, vazia só na avaliação interrompida antes da nota; um CHECK amarra a nota à conclusão (`concluida_em`). O NPS não é uma pergunta editável pelos gestores |
 | Ordem | A pesquisa fecha com o NPS, e cada resposta é gravada na hora em que é dada | A avaliação nasce na primeira resposta (ou na nota, se a pessoa pulou todas as perguntas); cada resposta seguinte é gravada ou trocada na hora, e a nota de 0 a 10 conclui a avaliação. Quem para no meio deixa as respostas que deu: elas contam nas médias e nas notas baixas, e não no NPS. Comentário e telefone chegam depois da nota, como complemento |
 | Demais perguntas | Todas podem ser puladas | Para concluir, a validação exige só o NPS; perguntas puladas não geram registro, e voltar e pular uma pergunta apaga a resposta dela. Avaliação sem resposta nenhuma não existe: quem abre a pesquisa e sai sem responder não deixa registro |
-| Notas baixas | Escala 1 a 5: 3 ou menos é baixa, 1 é baixíssima. NPS: 0 a 6 é baixa, 0 a 2 é baixíssima | Uma única função de classificação, dentro da API; limites guardados no banco e ajustáveis |
-| Motivo da nota ruim | Na escala de 1 a 5, a nota 1 ou 2 pergunta “Quer contar o que não foi bom?”, numa caixa de texto que dá para pular | Coluna `motivo` em `resposta_itens`, opcional; o limite (`escala_motivo_ate_nota`, 2) fica nas configurações, e a pesquisa o recebe da API, em cada pergunta de 1 a 5. O motivo não muda a classificação e é texto do paciente, como o comentário: aparece só para quem vê as respostas, nunca na TV nem no PDF do resumo |
+| Notas baixas | Escala 1 a 5: 3 ou menos é baixa, 1 é baixíssima. NPS: 0 a 6 é baixa, 0 a 2 é baixíssima | Uma única função de classificação, dentro da API; limites guardados no banco e ajustáveis pelo Super Admin, o que não é recomendado. Cada avaliação guarda os limites com que nasceu e é classificada por eles: mudar um limite não reclassifica as de antes |
+| Motivo da nota ruim | Na escala de 1 a 5, a nota 1 ou 2 pergunta “Quer contar o que não foi bom?”, numa caixa de texto que dá para pular | Coluna `motivo` em `resposta_itens`, opcional; o limite (`escala_motivo_ate_nota`, 2, ajustável de 1 a 4) fica nas configurações, e a pesquisa o recebe da API, em cada pergunta de 1 a 5. A API aceita o motivo até a nota 4, qualquer que seja o limite, para quem está com a pesquisa aberta na hora de uma mudança. O motivo não muda a classificação e é texto do paciente, como o comentário: aparece só para quem vê as respostas, nunca na TV nem no PDF do resumo |
 | Sugestões de resposta | Frases prontas para a pessoa não precisar escrever: no motivo da nota ruim e no comentário depois da nota de 0 a 10. Tocar numa sugestão põe a frase na caixa de texto, onde dá para mudá-la | O catálogo de frases fica no front; a API guarda só as escolhidas, até 5 por lista, com até 80 caracteres cada e sem repetir: as do motivo na pergunta de 1 a 5 (`perguntas.sugestoes`) e as do comentário, as mesmas em todos os setores, uma lista por tipo (a linha `sugestoes_do_comentario` das `configuracoes`, em JSONB). A pesquisa as recebe da API. O motivo e o comentário continuam texto livre |
 | Retorno ao paciente | Telefone opcional, oferecido a todos no fim da pesquisa pela web; no totem, só em avaliação negativa | Tela no fim da pesquisa (no totem, condicional); telefone cifrado no banco e visível só para quem tem permissão e assumiu o pedido |
 | Atendimento do pedido de retorno | Quem vai ligar assume o pedido, que sai da fila das outras pessoas; registra cada ligação, com o resultado e como foi a conversa; e encerra com um desfecho e uma mensagem. Pedido `NOVO` ou `PENDENTE` está na fila; `EM_ATENDIMENTO`, com o responsável; `RESOLVIDO`, encerrado, só para consulta | Só o responsável registra ligações, encerra e vê o telefone completo; ele devolve o pedido para a fila (`PENDENTE` se já teve ligação, `NOVO` se não teve), e o Super Admin devolve o de qualquer pessoa e vê qualquer telefone. `CONTATO_FEITO` exige uma ligação atendida; `SEM_CONTATO` e `NUMERO_ERRADO`, pelo menos uma ligação. Cada passo fica em `contato_historico`, com quem fez e quando, e na auditoria, sem os textos: eles são dados do paciente, como o telefone, e só aparecem para quem tem `contatos:ver` |
@@ -577,9 +579,9 @@ O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), o atendimento dos 
 | categorias | Etapas comparáveis entre setores | id, nome (único), ordem, ativa | Seed: Recepção, Triagem, Enfermagem, Médico, Higiene e Limpeza, Estrutura, Tempo de Espera | MVP |
 | turnos | Períodos do dia | id, nome, hora\_inicio, hora\_fim, ordem | Seed: Manhã (07:00–13:00), Tarde (13:00–19:00) e Noite (19:00–07:00), os da planilha de escala; a importação das escalas propõe o ajuste quando a planilha trouxer outros horários | MVP |
 | perguntas | Perguntas de cada setor, ou gerais (sem setor), que entram na pesquisa de todos os setores depois das do setor | id, setor\_id (nulo na geral), categoria\_id, texto, tipo, opcoes (text[]), sugestoes (text[]), ordem, ativa | Tipos: ESCALA\_1\_5, SIM\_NAO, MULTIPLA\_ESCOLHA, TEXTO; nunca apagada fisicamente. As sugestões, as frases prontas do motivo, só na escala de 1 a 5 | MVP |
-| respostas | A avaliação de um setor | id, setor\_id, canal, data\_atendimento, turno\_id, nps, classificacao, enviado\_em, concluida\_em, atualizado\_em, chave\_idempotencia (única), token\_complemento\_hash, token\_complemento\_expira\_em | `nps` de 0 a 10, vazio só na avaliação interrompida: a nota e o `concluida_em` existem juntos (CHECK). `enviado_em` é o instante da primeira resposta. O token, chamado de complemento por história, é o da avaliação. Canal WEB ou TOTEM (WHATSAPP no futuro) | MVP |
+| respostas | A avaliação de um setor | id, setor\_id, canal, data\_atendimento, turno\_id, nps, classificacao, nps\_limite\_baixa, nps\_limite\_baixissima, escala\_limite\_baixa, escala\_limite\_baixissima, enviado\_em, concluida\_em, atualizado\_em, chave\_idempotencia (única), token\_complemento\_hash, token\_complemento\_expira\_em | `nps` de 0 a 10, vazio só na avaliação interrompida: a nota e o `concluida_em` existem juntos (CHECK). `enviado_em` é o instante da primeira resposta. Os quatro limites são os de quando a avaliação nasceu. O token, chamado de complemento por história, é o da avaliação. Canal WEB ou TOTEM (WHATSAPP no futuro) | MVP |
 | resposta\_itens | Cada pergunta respondida | id, resposta\_id, pergunta\_id, categoria\_id, pergunta\_texto, tipo, valor\_numero, valor\_texto | Cópia do texto e da categoria no momento da resposta; um item por pergunta em cada resposta | MVP |
-| comentarios | Elogio, reclamação ou sugestão | id, resposta\_id (único), tipo, texto (até 500 caracteres), categoria\_id | Tipos: ELOGIO, RECLAMACAO, SUGESTAO, OUTRO | MVP |
+| comentarios | Elogio, reclamação ou sugestão | id, resposta\_id (único), tipo, texto (até 500 caracteres, no padrão), categoria\_id | Tipos: ELOGIO, RECLAMACAO, SUGESTAO, OUTRO | MVP |
 | contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, assumido\_em, desfecho, observacoes, resolvido\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO. Só o assumido e o encerrado têm responsável, e só o encerrado tem desfecho (CONTATO\_FEITO, SEM\_CONTATO ou NUMERO\_ERRADO), mensagem (`observacoes`) e hora (CHECKs) | MVP; o atendimento, ticket 32 |
 | tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar. A tela excluída sai do banco de verdade, e a auditoria guarda o que ela era | MVP |
 | configuracoes | Parâmetros do sistema | chave (chave primária), valor (JSONB), atualizado\_por\_id, atualizado\_em | Limites de nota, tempos do totem e texto do NPS | MVP |
@@ -609,6 +611,7 @@ Neste volume, qualquer um dos dois bancos dá conta com folga. O que pesou foi o
 
 - **NPS como coluna, não como pergunta.** Fica no próprio banco, com o CHECK de 0 a 10, nenhum gestor consegue apagá-lo e o cálculo vira uma consulta simples. Ele só fica vazio na avaliação interrompida, e outro CHECK amarra a nota à conclusão: `(nps IS NULL) = (concluida_em IS NULL)`.
 - **Avaliação gravada aos poucos.** A avaliação nasce na primeira resposta, e as seguintes entram em `resposta_itens` na hora, uma linha por pergunta: trocar a resposta atualiza a linha, e pular a pergunta depois de respondê-la apaga a linha. A classificação é refeita a cada gravação, com o que a avaliação tem até ali. A avaliação que ficou sem resposta nenhuma (a pessoa apagou a única que deu) continua no banco, aberta, mas não aparece no painel nem nos números.
+- **Limites de nota em cada avaliação.** Os quatro limites das configurações são copiados para `respostas` quando a avaliação nasce, como o texto da pergunta é copiado para o item. Toda classificação dela, do meio da pesquisa ao detalhe no painel, usa os seus: mudar um limite nunca muda uma avaliação que já existe. As colunas são obrigatórias e sem padrão, para uma gravação que as esqueça falhar em vez de usar um número errado.
 - **Respostas em linhas, não em JSONB.** Cada pergunta respondida vira uma linha em `resposta_itens`, com a categoria e a nota em colunas próprias. Setores com perguntas diferentes não pedem coluna nova: pergunta nova é só mais uma linha em `perguntas`. Num JSONB, cada relatório teria de abrir o documento de cada resposta, e as notas ficariam sem a chave estrangeira da pergunta e sem o CHECK de 1 a 5, justo o que as médias por setor e categoria usam. O JSONB fica com o que varia de formato e não entra nos cálculos: `configuracoes.valor`, `auditoria.dados` e, na fase 2, `notificacoes.payload`. Se um tipo de pergunta precisar de ajustes próprios no futuro (rótulos da escala, condição para aparecer), eles cabem numa coluna JSONB da pergunta.
 - **Motivo no próprio item.** O motivo de uma nota ruim de 1 a 5 é uma coluna de `resposta_itens` (`motivo`, texto, nula), e não outra tabela: é no máximo um por pergunta respondida e só existe junto da nota que explica.
 - **Sugestões onde elas são escolhidas.** As do motivo ficam na própria pergunta (`perguntas.sugestoes`, `text[]`), como as opções: são de uma pergunta só e mudam com ela. As do comentário valem para todos os setores, como a nota de 0 a 10 que vem antes delas: uma lista para cada tipo de comentário, num JSONB, na linha `sugestoes_do_comentario` das `configuracoes`. Não entram em conta nenhuma e são lidas inteiras, então uma tabela só traria junções. O tipo que falta no JSONB vale a lista vazia. A frase escolhida vai para o texto, sem guardar qual foi: saber as mais usadas pediria outra coluna.
@@ -755,7 +758,8 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | PATCH | `/tv-telas/:id/status` | tvwall:gerenciar | Desativa a tela; o link para de funcionar | MVP |
 | DELETE | `/tv-telas/:id` | tvwall:gerenciar | Exclui a tela, ativa ou desativada; o link para de funcionar e a exclusão fica na auditoria | MVP |
 | GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Lê e altera os dois tempos do totem, cada um com o padrão e a faixa; a troca fica na auditoria | Ticket 34 |
-| GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Nas mesmas rotas, os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos | Fase 2 |
+| GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Nas mesmas rotas, os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos. Não é recomendado mudá-los | Ticket 35 |
+| GET | `/configuracoes/limites-de-nota` | dashboard:ver | Só os quatro limites de nota de agora, para a ajuda dos indicadores | Ticket 35 |
 | GET | `/auditoria` | auditoria:ver + escopo | Registro de ações: quem fez, o quê, sobre o quê e o que mudou, com filtros e paginação | MVP |
 | GET | `/auditoria/pessoas` | auditoria:ver + escopo | Quem aparece no registro, para o filtro "Quem fez" | MVP |
 | GET | `/escalas` | escalas:gerenciar + escopo | As escalas confirmadas dos setores da pessoa e os rascunhos dela | Ticket 25 |
@@ -856,7 +860,7 @@ Um único app React atende quatro áreas: pesquisa, totem, painel e TV Wall. Cad
 | `/painel/cadastros` | Categorias e turnos | Super Admin | MVP |
 | `/painel/usuarios` | Usuários e seus setores | Super Admin | MVP |
 | `/painel/tv` | Telas de TV Wall | Super Admin | MVP |
-| `/painel/configuracoes` | Tempos do totem (ticket 27 do front) e, depois, limites de nota e tamanho dos textos | Super Admin | Fase 2 |
+| `/painel/configuracoes` | Tempos do totem (ticket 27 do front) e, depois, limites de nota, motivo e tamanho dos textos, com o aviso de que não é recomendado mudá-los (ticket 28 do front) | Super Admin | Fase 2 |
 | `/painel/escalas` | Importação de escalas | Super Admin e Gestor | Fase 2 |
 
 Um app só significa um build, um deploy e os mesmos componentes em todas as áreas. Separar a pesquisa do painel só valeria se a pesquisa ficasse pesada, e o carregamento por rota já evita isso.
@@ -922,7 +926,7 @@ Gravar cada resposta na hora guarda o que a pessoa respondeu mesmo se ela desist
 - Rostinhos acompanhados de texto (de “Muito ruim” a “Muito bom”), para a nota não depender só de cor ou desenho.
 - Botões com no mínimo 48 px, texto da pesquisa com pelo menos 18 px e contraste no nível AA da WCAG.
 - Navegação por teclado e rótulos para leitores de tela, que os componentes do shadcn/ui (Radix) já trazem.
-- Contador nos campos de texto (limite de 500 caracteres) e máscara brasileira no telefone.
+- Contador nos campos de texto (limite de 500 caracteres no padrão; vem da API) e máscara brasileira no telefone.
 
 ### Desempenho
 
@@ -1040,19 +1044,25 @@ A fila no banco (padrão outbox) garante que nenhum alerta se perca se o servido
 
 | Chave | Padrão | Uso |
 | --- | --- | --- |
-| nps\_limite\_baixa | 6 | NPS até este valor é avaliação baixa |
-| nps\_limite\_baixissima | 2 | NPS até este valor é avaliação baixíssima |
-| escala\_limite\_baixa | 3 | Nota de 1 a 5 até este valor é baixa |
-| escala\_limite\_baixissima | 1 | Nota de 1 a 5 até este valor é baixíssima |
+| nps\_limite\_baixa | 6 | NPS até este valor é avaliação baixa (de 1 a 8) |
+| nps\_limite\_baixissima | 2 | NPS até este valor é avaliação baixíssima (de 0 a 7, sempre abaixo do da baixa) |
+| escala\_limite\_baixa | 3 | Nota de 1 a 5 até este valor é baixa (de 2 a 4) |
+| escala\_limite\_baixissima | 1 | Nota de 1 a 5 até este valor é baixíssima (de 1 a 3, sempre abaixo do da baixa) |
 | totem\_reinicio\_segundos | 15 | Espera antes de reiniciar o totem (de 10 a 15) |
 | totem\_inatividade\_segundos | 60 | Tempo sem toque até perguntar se a pessoa ainda está lá (de 30 a 300) |
-| escala\_motivo\_ate\_nota | 2 | Nota de 1 a 5 até este valor faz a pesquisa perguntar o motivo, que dá para pular |
-| texto\_limite\_caracteres | 500 | Tamanho máximo dos comentários e dos motivos |
+| escala\_motivo\_ate\_nota | 2 | Nota de 1 a 5 até este valor faz a pesquisa perguntar o motivo, que dá para pular (de 1 a 4) |
+| texto\_limite\_caracteres | 500 | Tamanho máximo dos comentários, dos motivos e das respostas em texto (de 200 a 1.000) |
 | nps\_texto | “De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?” | Texto exibido na pergunta do NPS |
 
-Os dois tempos do totem mudam pelo painel (`PATCH /configuracoes`, só o Super Admin), dentro da faixa: só mudam o comportamento do aparelho, e nenhuma avaliação gravada depende deles. O texto do NPS muda em Perguntas (`PUT /pergunta-nps`). As outras chaves, que mexem nas avaliações, ainda só mudam no banco.
+Os dois tempos do totem mudam pelo painel (`PATCH /configuracoes`, só o Super Admin), dentro da faixa: só mudam o comportamento do aparelho, e nenhuma avaliação gravada depende deles. O texto do NPS muda em Perguntas (`PUT /pergunta-nps`).
 
-A classificação de uma resposta é a pior entre o NPS e as notas de 1 a 5. A função fica só na API (`src/shared/rules/classificar-nota.ts`) e recebe esses limites. A API devolve a classificação pronta, inclusive de cada nota, e o front só a exibe; assim a regra existe num lugar só.
+Os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos mudam nas mesmas rotas, e **não é recomendado mudá-los: só com certeza do que se está fazendo**. A tela diz isso em destaque. O que uma mudança faz:
+
+- **Limites de nota:** valem para as avaliações que começarem dali em diante. As que já existem, também as que estão no meio, ficam com os limites com que nasceram, e nada é reclassificado. Por isso, o número de notas baixas de antes e o de depois da mudança não se comparam, e voltar ao valor antigo não desfaz o que foi classificado nesse meio-tempo. No totem, o telefone só é oferecido na avaliação baixa: subir um limite pede esse dado a mais gente.
+- **Motivo e tamanho dos textos:** a pesquisa os recebe na abertura. Quem está com ela aberta termina com os antigos, porque a API confere pelo máximo de cada faixa (nota 4 e 1.000 caracteres).
+- **Baixíssima abaixo da baixa:** conferido com o que já está gravado quando vem só um dos dois, na mesma transação da gravação, com a tabela travada. Duas mudanças ao mesmo tempo não a deixam acima.
+
+A classificação de uma resposta é a pior entre o NPS e as notas de 1 a 5. A função fica só na API (`src/shared/rules/classificar-nota.ts`) e recebe os limites que a própria avaliação guarda. A API devolve a classificação pronta, inclusive de cada nota, e o front só a exibe; assim a regra existe num lugar só.
 
 ## Qualidade, Git e integração contínua
 
@@ -1232,7 +1242,7 @@ As frentes se sobrepõem porque o time trabalha em paralelo. A última semana fi
 - Gestão da ouvidoria: o ciclo dos pedidos de retorno, com responsável e histórico, veio antes, no ticket 32. Ficam para depois reabrir um pedido encerrado, passar um pedido direto para outra pessoa, o prazo e o alerta para pedido parado e os indicadores de retorno no dashboard.
 - Alertas por e-mail em nota baixíssima (outbox + worker) e recuperação de senha por e-mail.
 - Notas por plantão, equipe e profissional no dashboard (`GET /dashboard/equipes`), sobre as escalas importadas. A importação, da planilha que o hospital já mantém (`docs/escalas.md`), e o vínculo da avaliação com a equipe do plantão vieram antes, no ticket 25.
-- Limites de nota, até qual nota perguntar o motivo e tamanho dos textos na tela de configurações. As rotas e os tempos do totem vieram antes, no ticket 34; a tela é o ticket 27 do front.
+- Tela dos limites de nota, de até qual nota perguntar o motivo e do tamanho dos textos, com o aviso em destaque (ticket 28 do front). As rotas vieram antes, nos tickets 34 (tempos do totem) e 35.
 - Permissões extras por usuário.
 - Mapa de calor setor × categoria e comparação entre períodos.
 - Testes de componentes e de ponta a ponta, e deploy automático.

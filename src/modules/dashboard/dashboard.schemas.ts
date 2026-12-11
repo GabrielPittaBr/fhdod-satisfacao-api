@@ -76,7 +76,7 @@ export const resumoSchema = z
       .meta({
         description:
           'Avaliações com classificação baixa ou baixíssima, concluídas ou não: a pior entre o NPS, se houver, e ' +
-          'as notas de 1 a 5, com os limites das configurações do momento da última gravação.',
+          'as notas de 1 a 5, com os limites das configurações de quando cada avaliação nasceu.',
       }),
     baixissimas: z
       .number()

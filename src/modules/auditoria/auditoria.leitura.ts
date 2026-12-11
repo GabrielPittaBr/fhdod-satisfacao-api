@@ -101,10 +101,16 @@ const DO_SETOR = [campo('nome'), campo('slug'), campo('descricao')]
 const DA_CATEGORIA = [campo('nome'), campo('ativa')]
 const DO_TURNO = [campo('nome'), campo('horaInicio'), campo('horaFim')]
 const DA_TELA = [campo('nome')]
-/** As configurações que mudam pelo painel, gravadas pela chave da tabela; os tempos, em segundos. */
+/** As configurações que mudam pelo painel, gravadas pela chave da tabela; todas são números. */
 const DAS_CONFIGURACOES = [
   campo('totemReinicioSegundos', { chave: 'totem_reinicio_segundos' }),
   campo('totemInatividadeSegundos', { chave: 'totem_inatividade_segundos' }),
+  campo('npsLimiteBaixa', { chave: 'nps_limite_baixa' }),
+  campo('npsLimiteBaixissima', { chave: 'nps_limite_baixissima' }),
+  campo('escalaLimiteBaixa', { chave: 'escala_limite_baixa' }),
+  campo('escalaLimiteBaixissima', { chave: 'escala_limite_baixissima' }),
+  campo('escalaMotivoAteNota', { chave: 'escala_motivo_ate_nota' }),
+  campo('textoLimiteCaracteres', { chave: 'texto_limite_caracteres' }),
 ]
 
 /** Como ler as mudanças de cada ação. */

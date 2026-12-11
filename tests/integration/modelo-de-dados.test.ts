@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { limitesParaGravar } from '../../src/database/limites-da-avaliacao'
 import { prisma } from '../../src/database/prisma'
 import type { Prisma } from '../../src/generated/prisma/client'
+import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
 import { limparBanco } from '../helpers/banco'
 import { rodarPrisma } from '../helpers/prisma-cli'
 
@@ -53,6 +55,7 @@ function gravarResposta(
       nps,
       concluidaEm,
       classificacao: 'NORMAL',
+      ...limitesParaGravar(CONFIGURACOES_PADRAO),
       chaveIdempotencia: randomUUID(),
     },
   })

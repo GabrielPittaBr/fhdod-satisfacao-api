@@ -132,7 +132,7 @@ describe('montarAcao', () => {
     })
   })
 
-  it('os tempos do totem: cada um com os segundos de antes e de depois, só o que mudou, sem alvo', () => {
+  it('as configurações: cada uma com o número de antes e o de depois, só o que mudou, sem alvo', () => {
     const daConfiguracao = (antes: object, depois: object) =>
       montarAcao(
         linha({
@@ -161,6 +161,33 @@ describe('montarAcao', () => {
     ).toEqual([
       { campo: 'totemReinicioSegundos', antes: 15, depois: 10 },
       { campo: 'totemInatividadeSegundos', antes: 60, depois: 90 },
+    ])
+    expect(
+      daConfiguracao(
+        {
+          nps_limite_baixa: 6,
+          nps_limite_baixissima: 2,
+          escala_limite_baixa: 3,
+          escala_limite_baixissima: 1,
+          escala_motivo_ate_nota: 2,
+          texto_limite_caracteres: 500,
+        },
+        {
+          nps_limite_baixa: 5,
+          nps_limite_baixissima: 0,
+          escala_limite_baixa: 4,
+          escala_limite_baixissima: 2,
+          escala_motivo_ate_nota: 3,
+          texto_limite_caracteres: 800,
+        },
+      ).mudancas,
+    ).toEqual([
+      { campo: 'npsLimiteBaixa', antes: 6, depois: 5 },
+      { campo: 'npsLimiteBaixissima', antes: 2, depois: 0 },
+      { campo: 'escalaLimiteBaixa', antes: 3, depois: 4 },
+      { campo: 'escalaLimiteBaixissima', antes: 1, depois: 2 },
+      { campo: 'escalaMotivoAteNota', antes: 2, depois: 3 },
+      { campo: 'textoLimiteCaracteres', antes: 500, depois: 800 },
     ])
   })
 

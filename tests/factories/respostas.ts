@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { limitesParaGravar } from '../../src/database/limites-da-avaliacao'
 import { prisma } from '../../src/database/prisma'
 import type { Canal, Classificacao, TipoComentario } from '../../src/generated/prisma/enums'
+import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
+import type { LimitesDeNota } from '../../src/shared/rules/classificar-nota'
 import { digitosDoTelefone, finalDoTelefone } from '../../src/shared/rules/telefone'
 import { cifrar } from '../../src/shared/security/crypto'
 import { criarTurno } from './turnos'
@@ -25,6 +28,8 @@ export interface DadosDaResposta {
   enviadoEm?: string
   /** Padrão: `NORMAL`, sem passar pelo `classificarNota`. */
   classificacao?: Classificacao
+  /** Os limites com que a avaliação nasceu. Os que não vierem são os padrões. */
+  limites?: Partial<LimitesDeNota>
   /** O comentário do complemento. Padrão: nenhum. */
   comentario?: { tipo: TipoComentario; texto: string }
   /**
@@ -64,6 +69,7 @@ export async function criarResposta({
   dataAtendimento = '2026-11-20',
   enviadoEm,
   classificacao = 'NORMAL',
+  limites,
   comentario,
   contato,
 }: DadosDaResposta) {
@@ -77,6 +83,7 @@ export async function criarResposta({
       turnoId: turnoId ?? (await criarTurno()).id,
       nps,
       classificacao,
+      ...limitesParaGravar({ ...CONFIGURACOES_PADRAO, ...limites }),
       enviadoEm: instanteDoEnvio,
       concluidaEm: nps === null ? null : instanteDoEnvio,
       ...(comentario !== undefined && { comentario: { create: comentario } }),

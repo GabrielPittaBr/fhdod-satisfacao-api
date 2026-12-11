@@ -49,6 +49,12 @@ export const CAMPOS_DAS_MUDANCAS = [
   'ativo',
   'totemReinicioSegundos',
   'totemInatividadeSegundos',
+  'npsLimiteBaixa',
+  'npsLimiteBaixissima',
+  'escalaLimiteBaixa',
+  'escalaLimiteBaixissima',
+  'escalaMotivoAteNota',
+  'textoLimiteCaracteres',
 ] as const
 
 export type CampoDaMudanca = (typeof CAMPOS_DAS_MUDANCAS)[number]
@@ -60,7 +66,9 @@ export const campoDaMudancaSchema = z.enum(CAMPOS_DAS_MUDANCAS).meta({
     '`perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo. ' +
     '`sugestoes` são as do motivo da nota ruim de uma pergunta, e `sugestoesDeElogio`, `sugestoesDeReclamacao`, ' +
     '`sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor. `totemReinicioSegundos` ' +
-    'e `totemInatividadeSegundos` são os tempos do totem, em segundos.',
+    'e `totemInatividadeSegundos` são os tempos do totem, em segundos. `npsLimiteBaixa`, `npsLimiteBaixissima`, ' +
+    '`escalaLimiteBaixa` e `escalaLimiteBaixissima` são os limites de nota; `escalaMotivoAteNota`, até que nota de 1 ' +
+    'a 5 perguntar o motivo; `textoLimiteCaracteres`, o tamanho máximo dos textos da pesquisa.',
 })
 
 export const valorDaMudancaSchema = z

@@ -31,6 +31,7 @@ Cada necessidade vem do pedido do hospital ou de uma regra do plano, e cada uma 
 | Sessões revogáveis | Segurança do login | `refresh_tokens`, só com o hash, e a cadeia de substituição |
 | Rastro de quem fez o quê | Segurança e LGPD | `auditoria`, com os detalhes em `jsonb` |
 | Limites de nota e tempos do totem ajustáveis | Regras "Notas baixas" e "Totem" | `configuracoes`, uma linha por chave, com o valor em `jsonb` e quem o mudou |
+| Mudar um limite de nota não reclassifica o passado | Regra "Classificação" (ticket 35) | `respostas` copia os quatro limites no momento em que a avaliação nasce |
 | Frases prontas para o paciente não precisar escrever | Regra "Sugestões de resposta" | `perguntas.sugestoes` (`text[]`), as do motivo, e `setores.sugestoes_do_comentario` (`jsonb`), uma lista por tipo de comentário |
 | Nada se perde quando um cadastro sai de uso | Histórico das respostas | Exclusão lógica (`ativo`/`ativa`) em setores, perguntas, categorias e usuários |
 
@@ -211,6 +212,10 @@ erDiagram
         date data_atendimento
         smallint nps "0 a 10, vazio na interrompida"
         classificacao classificacao
+        smallint nps_limite_baixa
+        smallint nps_limite_baixissima
+        smallint escala_limite_baixa
+        smallint escala_limite_baixissima
         timestamptz enviado_em
         timestamptz concluida_em
         timestamptz atualizado_em
@@ -484,13 +489,19 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `data_atendimento` | `date` | Não | | | O dia em que a pessoa foi atendida |
 | `turno_id` | `integer` | Não | | FK → `turnos` | |
 | `nps` | `smallint` | Sim | | `CHECK` 0 a 10 | A única resposta obrigatória para terminar; vazia na avaliação interrompida antes da nota |
-| `classificacao` | `classificacao` | Não | | | A pior entre o NPS, se houver, e as notas de 1 a 5, refeita a cada gravação, pelos limites do momento |
+| `classificacao` | `classificacao` | Não | | | A pior entre o NPS, se houver, e as notas de 1 a 5, refeita a cada gravação, pelos limites da própria linha |
+| `nps_limite_baixa` | `smallint` | Não | | | Até que nota de 0 a 10 esta avaliação é baixa: cópia da configuração no momento em que ela nasceu |
+| `nps_limite_baixissima` | `smallint` | Não | | | O mesmo, para a baixíssima |
+| `escala_limite_baixa` | `smallint` | Não | | | Até que nota de 1 a 5 a avaliação é baixa, também copiada |
+| `escala_limite_baixissima` | `smallint` | Não | | | O mesmo, para a baixíssima |
 | `enviado_em` | `timestamptz(3)` | Não | agora | | O instante da primeira resposta, em UTC |
 | `concluida_em` | `timestamptz(3)` | Sim | | `CHECK` com o `nps` | O instante da nota de 0 a 10, que conclui a avaliação; vazio na interrompida |
 | `atualizado_em` | `timestamptz(3)` | Não | agora | | O instante da última gravação (`@updatedAt`) |
 | `chave_idempotencia` | `uuid` | Não | | UK | Gerada pelo front; o reenvio devolve a avaliação já gravada |
 | `token_complemento_hash` | `varchar(64)` | Sim | | | Hash do token da avaliação (o nome é de quando ele só servia para o complemento): vale para as respostas seguintes, a nota e o comentário e o telefone; apagado no complemento |
 | `token_complemento_expira_em` | `timestamptz(3)` | Sim | | | 30 minutos depois da última gravação |
+
+Os quatro limites não têm padrão no banco: uma gravação que os esqueça falha, em vez de classificar com um número errado. A migration do ticket 35 preencheu as avaliações que já existiam com os valores de `configuracoes` (ou o padrão, na chave que faltasse), sem mudar nenhuma `classificacao`.
 
 ### `resposta_itens`: cada pergunta respondida
 
@@ -504,7 +515,7 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `tipo` | `tipo_pergunta` | Não | | Cópia do tipo |
 | `valor_numero` | `smallint` | Sim | `CHECK` 1 a 5 | Nota da escala |
 | `valor_texto` | `text` | Sim | | Sim/não, opção escolhida ou texto livre |
-| `motivo` | `text` | Sim | | O que não foi bom, na nota de 1 a 5 até `escala_motivo_ate_nota` (2), escrito pelo paciente; até `texto_limite_caracteres`, conferido pela API |
+| `motivo` | `text` | Sim | | O que não foi bom, escrito pelo paciente. A pesquisa pergunta até `escala_motivo_ate_nota` (2) e limita o texto a `texto_limite_caracteres` (500); a API aceita até o máximo das faixas, a nota 4 e 1.000 caracteres |
 
 ### `comentarios`: elogio, reclamação, sugestão ou outro
 
@@ -513,7 +524,7 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `id` | `serial` | Não | PK | |
 | `resposta_id` | `integer` | Não | FK → `respostas`, UK | Um por avaliação |
 | `tipo` | `tipo_comentario` | Não | | |
-| `texto` | `text` | Não | | Até o limite de `texto_limite_caracteres` (500), conferido pela API |
+| `texto` | `text` | Não | | A pesquisa limita a `texto_limite_caracteres` (500); a API aceita até 1.000, o máximo da faixa |
 | `categoria_id` | `integer` | Sim | FK → `categorias` | Etapa a que o comentário se refere, se houver |
 
 ### `contatos_retorno`: pedido de retorno ao paciente
@@ -569,7 +580,7 @@ Uma linha por passo, que nenhuma rota edita nem apaga; o `id` dá a ordem.
 | `atualizado_por_id` | `integer` | Sim | FK → `usuarios` | Quem mudou pelo painel; nulo no valor do seed |
 | `atualizado_em` | `timestamptz(3)` | Não | | |
 
-Uma chave que falta, ou com valor de outro tipo, vale o padrão. Os dois tempos do totem mudam pelo `PATCH /configuracoes`, dentro da faixa (`totem_reinicio_segundos` de 10 a 15 e `totem_inatividade_segundos` de 30 a 300). As faixas ficam ao lado dos padrões, no código, e não num `CHECK`: a coluna é a mesma para todas as chaves.
+Uma chave que falta, ou com valor de outro tipo, vale o padrão. Estas mudam pelo `PATCH /configuracoes`, dentro da faixa: `totem_reinicio_segundos` (10 a 15), `totem_inatividade_segundos` (30 a 300), `nps_limite_baixa` (1 a 8), `nps_limite_baixissima` (0 a 7), `escala_limite_baixa` (2 a 4), `escala_limite_baixissima` (1 a 3), `escala_motivo_ate_nota` (1 a 4) e `texto_limite_caracteres` (200 a 1.000). O limite da baixíssima fica sempre abaixo do da baixa: a mudança trava a tabela (`SHARE ROW EXCLUSIVE`, que não segura quem só lê), confere e grava na mesma transação. As faixas ficam ao lado dos padrões, no código, e não num `CHECK`: a coluna é a mesma para todas as chaves.
 
 ### `auditoria`: ações sensíveis
 
@@ -640,7 +651,8 @@ O modelo está na terceira forma normal: cada coluna depende só da chave da pr�
 | Coluna | Poderia vir de | Por que fica gravada |
 | --- | --- | --- |
 | `resposta_itens.pergunta_texto`, `tipo` e `categoria_id` | `perguntas` | É o que a pessoa leu **naquele dia**. Se o gestor reescrever a pergunta, a resposta antiga continua com o sentido original |
-| `respostas.classificacao` | O NPS, as notas e os limites de `configuracoes` | Os limites podem mudar; a avaliação fica com a classificação da última gravação |
+| `respostas.classificacao` | O NPS, as notas e os limites da própria avaliação | É filtro e contagem no painel: sem ela, cada consulta releria todas as notas |
+| `respostas.nps_limite_baixa`, `nps_limite_baixissima`, `escala_limite_baixa` e `escala_limite_baixissima` | `configuracoes` | São os limites **de quando a avaliação nasceu**. Se o Super Admin mudar um deles, a avaliação antiga continua com a mesma classificação, também em cada nota do detalhe |
 | `contatos_retorno.telefone_final` | `telefone_cifrado` | Mostrar o número mascarado sem decifrar, nem precisar da permissão de ver telefones |
 | `contatos_retorno.status`, `responsavel_id`, `observacoes` e as outras do atendimento | A última linha de `contato_historico` | É como o pedido está agora: a lista filtra por elas, e o `UPDATE` que as confere impede duas pessoas de assumirem o mesmo pedido. A mesma transação grava o pedido e a linha do histórico |
 | `auditoria.setores_do_autor` | `usuario_setores` | É a lista **no momento da ação**. Se a pessoa troca de setor, o que ela fez antes continua aparecendo para o gestor do setor antigo |

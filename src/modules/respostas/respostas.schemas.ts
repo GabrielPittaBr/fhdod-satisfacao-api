@@ -124,8 +124,8 @@ export const itemRespostaSchema = z
       }),
     classificacao: classificacaoSchema.nullable().meta({
       description:
-        'A da nota de 1 a 5, com os limites da escala das configurações (no padrão, 1 é baixíssima e 2 e 3 ' +
-        'são baixas); `null` nos outros tipos.',
+        'A da nota de 1 a 5, com os limites da escala de quando a avaliação nasceu (no padrão, 1 é baixíssima e 2 ' +
+        'e 3 são baixas); `null` nos outros tipos.',
     }),
     motivo: z
       .string()

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { lerConfiguracoes } from '../../../src/database/configuracoes'
+import { limitesParaGravar } from '../../../src/database/limites-da-avaliacao'
 import { refazerVinculos } from '../../../src/database/vinculos'
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client'
 import {
@@ -153,7 +154,8 @@ async function categoriasDoSeedBase(tx: Prisma.TransactionClient): Promise<Map<N
  * pelo e-mail e as telas pelo token, e voltam ao que está em `dados.ts`, com os mesmos IDs; as perguntas e as
  * avaliações dos seis setores, também as respondidas depois, são apagadas e geradas de novo até a data de hoje.
  * As contas voltam com a senha de demonstração, e as sessões delas são encerradas. As sugestões do comentário voltam
- * às de `dados.ts`, e as configurações da tela do painel (os tempos do totem), ao padrão. O que não é da demonstração
+ * às de `dados.ts`, e as configurações da tela do painel (os tempos do totem, os limites de nota, o motivo e o tamanho
+ * dos textos), ao padrão. O que não é da demonstração
  * (outros setores, contas e telas, as categorias, os turnos e as outras configurações) fica como está.
  *
  * Roda numa transação: se algo falhar, nada fica pela metade.
@@ -181,7 +183,6 @@ export async function semearDemonstracao(
           'Os dados de demonstração não foram gravados: não há turnos. Rode antes o seed base (pnpm db:seed).',
         )
       }
-      const limites = await lerConfiguracoes(tx)
 
       // Setores: achados pelo slug, com o mesmo ID de antes.
       const setores = new Map<string, number>()
@@ -209,6 +210,8 @@ export async function semearDemonstracao(
         const padrao = { valor: CONFIGURACOES_PADRAO[chave], atualizadoPorId: null }
         await tx.configuracao.upsert({ where: { chave }, create: { chave, ...padrao }, update: padrao })
       }
+      // Lidas depois da volta ao padrão: as avaliações de demonstração nascem com os limites padrão.
+      const limites = await lerConfiguracoes(tx)
       const setorIds = [...setores.values()]
 
       // As avaliações e as perguntas dos setores saem e voltam do zero (os itens, os comentários e os pedidos de
@@ -320,6 +323,7 @@ export async function semearDemonstracao(
               turnoId,
               nps,
               classificacao,
+              ...limitesParaGravar(limites),
               enviadoEm,
               // A avaliação concluída é gravada de uma vez, com a nota; a interrompida, sem ela.
               concluidaEm: nps === null ? null : enviadoEm,

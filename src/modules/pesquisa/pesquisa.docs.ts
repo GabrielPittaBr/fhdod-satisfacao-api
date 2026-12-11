@@ -34,6 +34,7 @@ import {
   type PesquisaPublica,
   type RespostaCriada,
   type RespostaCriadaDoSetor,
+  TEXTO_MAXIMO,
 } from './pesquisa.schemas'
 
 const TAGS = ['Pesquisa pública']
@@ -415,7 +416,8 @@ export function documentarPesquisa(registry: OpenAPIRegistry) {
         codigo: 'VALIDACAO',
         quando:
           'um item em `detalhes` por problema: corpo sem o comentário nem o telefone (em `body`), tipo fora da ' +
-          'lista (em `comentario.tipo`), texto vazio ou acima do `textoLimiteCaracteres` (em `comentario.texto`), ' +
+          'lista (em `comentario.tipo`), texto vazio ou com mais de ' +
+          `${TEXTO_MAXIMO} caracteres (em \`comentario.texto\`), ` +
           'telefone sem DDD ou sem 10 ou 11 dígitos (em `contato.telefone`) e consentimento que não é `true` (em ' +
           '`contato.consentimento`).',
         detalhes: [{ campo: 'contato.telefone', mensagem: MENSAGENS_DO_COMPLEMENTO.telefone }],

@@ -9,9 +9,9 @@ import {
   MENSAGEM_NOTA_ANTES_DO_COMPLEMENTO,
   MENSAGEM_PRAZO_DA_AVALIACAO,
   MENSAGENS_DOS_ITENS,
+  MOTIVO_ATE_A_NOTA,
 } from '../../src/modules/pesquisa/pesquisa.schemas'
 import { pesquisaRepository } from '../../src/modules/pesquisa/pesquisa.repository'
-import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
 import { emitirTokenDeAcesso, hashDoToken } from '../../src/shared/security/tokens'
 import { criarCategoria } from '../factories/categorias'
 import { criarPergunta } from '../factories/perguntas'
@@ -324,7 +324,6 @@ describe('a avaliação nasce na primeira resposta e termina na nota de 0 a 10',
       primeiraResposta(turno.id, [{ perguntaId: recepcao.id, valorNumero: 4 }]),
     )
     const token = avaliacao.tokenComplemento
-    const ateNota = CONFIGURACOES_PADRAO.escala_motivo_ate_nota
 
     const casos: [request.Test, { campo: string; mensagem: string }][] = [
       [
@@ -336,8 +335,11 @@ describe('a avaliação nasce na primeira resposta e termina na nota de 0 a 10',
         { campo: 'valorNumero', mensagem: MENSAGENS_DOS_ITENS.escala },
       ],
       [
-        gravarItem(avaliacao.id, espera.id, token, { valorNumero: ateNota + 1, motivo: 'Demorou.' }),
-        { campo: 'motivo', mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(ateNota) },
+        gravarItem(avaliacao.id, espera.id, token, {
+          valorNumero: MOTIVO_ATE_A_NOTA + 1,
+          motivo: 'Demorou.',
+        }),
+        { campo: 'motivo', mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(MOTIVO_ATE_A_NOTA) },
       ],
       [
         gravarItem(avaliacao.id, horario.id, token, { valorTexto: 'TALVEZ' }),
@@ -395,7 +397,6 @@ describe('a avaliação nasce na primeira resposta e termina na nota de 0 a 10',
         agora,
         new Date(agora.getTime() + TRINTA_MINUTOS_MS),
         mudanca,
-        () => 'BAIXISSIMA',
       )
       expect(gravada).toBeNull()
     }
