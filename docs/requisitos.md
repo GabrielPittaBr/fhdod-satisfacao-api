@@ -18,7 +18,7 @@ O **Sistema de Satisfação Hospitalar** substitui a pesquisa em papel e o formu
 
 | Entra no MVP | Fica para depois | Fora do projeto |
 | --- | --- | --- |
-| Pesquisa por setor (celular, computador e totem) e pesquisa geral (`/avaliar`), com NPS obrigatório, comentário e telefone para retorno · Cadastros de setores, categorias, turnos, perguntas e usuários · Login com perfis e escopo por setor · Dashboard · Respostas e pedidos de retorno, com o atendimento de cada pedido (ticket 32) · TV Wall · Exportação em Excel e PDF · Registro de ações (auditoria) · Importação das escalas e vínculo da avaliação com a equipe do plantão (ticket 25) | **Fase 2:** alertas por e-mail, notas por equipe no dashboard, configurações pela tela · **Fase 3:** atualização em tempo real (SSE), WhatsApp, taxa de adesão | Leitura da pulseira e dados de prontuário |
+| Pesquisa por setor (celular, computador e totem) e pesquisa geral (`/avaliar`), com NPS obrigatório, comentário e telefone para retorno · Cadastros de setores, categorias, turnos, perguntas e usuários · Login com perfis e escopo por setor · Dashboard · Respostas e pedidos de retorno, com o atendimento de cada pedido (ticket 32) · TV Wall · Exportação em Excel e PDF · Registro de ações (auditoria) · Tempos do totem ajustáveis pelo Super Admin (ticket 34) · Importação das escalas e vínculo da avaliação com a equipe do plantão (ticket 25) | **Fase 2:** alertas por e-mail, notas por equipe no dashboard, limites de nota e tamanho dos textos pela tela · **Fase 3:** atualização em tempo real (SSE), WhatsApp, taxa de adesão | Leitura da pulseira e dados de prontuário |
 
 ### 1.3 Definições e siglas
 
@@ -108,7 +108,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | Reabrir um pedido de retorno encerrado, passar um pedido direto para outra pessoa, e prazo e alerta para pedido parado | 2 | O atendimento (status, responsável e histórico) veio antes, no ticket 32; o resto depende do uso da Ouvidoria |
 | E-mail em nota baixíssima e recuperação de senha por e-mail | 2 | Precisa do servidor de e-mail do hospital; a classificação já é gravada desde o MVP |
 | Notas por plantão, equipe e profissional no dashboard | 2 | Precisa de escalas importadas. A importação e o vínculo da avaliação com a equipe vieram antes, no ticket 25 ([`escalas.md`](escalas.md)); notas por profissional, só com o aval do hospital |
-| Tela de configurações | 2 | Os padrões atendem o MVP |
+| Limites de nota, até qual nota perguntar o motivo e tamanho dos textos na tela de configurações | 2 | Os padrões atendem o MVP, e mudá-los mexe na classificação das avaliações. Os tempos do totem vieram antes, no ticket 34 |
 | Atualização em tempo real (SSE) | 3 | A consulta a cada 60 s (painel) e 30 s (TV) atende indicadores que mudam devagar |
 | Pesquisa pelo WhatsApp | 3 | A API já tem o campo `canal` e as regras nos services |
 | Taxa de adesão | 3 | Precisa do número de atendimentos de cada mês |
@@ -180,6 +180,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-USU-02 | Definir os setores de cada usuário | E | B-07 | `PUT /usuarios/:id/setores` | `usuarios.test.ts` |
 | RF-USU-03 | Ativar e desativar usuários. **Aceite:** desativar revoga as sessões na hora | E | Segurança | `PATCH /usuarios/:id/status` | `usuarios.test.ts` |
 | RF-USU-04 | Redefinir a senha de um usuário (nova senha provisória) | E | Senha esquecida no MVP | `POST /usuarios/:id/redefinir-senha` | `usuarios.test.ts` |
+| RF-CFG-01 | Mudar os tempos do totem (Super Admin). **Aceite:** o tempo do agradecimento, de 10 a 15 s, e o tempo sem toque, de 30 a 300 s, sempre inteiros; fora da faixa, 400 no campo, com a faixa na mensagem; a mudança vale na abertura seguinte da pesquisa do setor e da geral, sem reiniciar a API, e fica na auditoria com o antes e o depois; mandar o que já vale não grava nada | D | RN-09, RN-18 | `GET` e `PATCH /configuracoes` · `/painel/configuracoes` (ticket 27 do front) | `configuracoes.test.ts`, `auditoria.leitura.test.ts` |
 
 #### Painel e indicadores
 
@@ -219,7 +220,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-EXP-01 | Exportar o resumo dos indicadores em Excel, com os filtros aplicados | E | B-10 | `GET /exportacoes/resumo.xlsx` | `exportacao.test.ts` |
 | RF-EXP-02 | Exportar as avaliações detalhadas em Excel (avaliações, itens e comentários). **Aceite:** telefones só para quem tem `contatos:ver`; as interrompidas saem com a nota vazia e "Não" na coluna "Concluída" | E | B-10 | `GET /exportacoes/respostas.xlsx` | `exportacao.test.ts` |
 | RF-EXP-03 | Exportar o resumo em PDF | D | RN-14 | `GET /exportacoes/resumo.pdf` | `exportacao-pdf.test.ts` |
-| RF-AUD-01 | Registrar ações sensíveis: login, troca e redefinição de senha, mudanças em usuários, perguntas (com as sugestões do motivo), sugestões do comentário, setores, categorias, turnos e telas de TV, exportações, telefones revelados e a importação e a confirmação das escalas. **Aceite:** a linha entra na mesma transação da mudança, com o antes e o depois nas edições, e guarda os setores da ação e os de quem fez | E | Segurança, LGPD | `src/database/auditoria.ts` | `auth.test.ts`, `usuarios.test.ts`, `perguntas.test.ts`, `contatos.test.ts`, `exportacao.test.ts`, `auditoria.test.ts` |
+| RF-AUD-01 | Registrar ações sensíveis: login, troca e redefinição de senha, mudanças em usuários, perguntas (com as sugestões do motivo), sugestões do comentário, setores, categorias, turnos, telas de TV e configurações, exportações, telefones revelados e a importação e a confirmação das escalas. **Aceite:** a linha entra na mesma transação da mudança, com o antes e o depois nas edições, e guarda os setores da ação e os de quem fez | E | Segurança, LGPD | `src/database/auditoria.ts` | `auth.test.ts`, `usuarios.test.ts`, `perguntas.test.ts`, `contatos.test.ts`, `exportacao.test.ts`, `auditoria.test.ts` |
 | RF-AUD-02 | Consultar o registro de ações: quem fez, o quê, sobre o quê, o que mudou e quando, com filtros por período, pessoa, ação e setor. **Aceite:** o Super Admin vê tudo, com o IP; o Gestor, as ações das pessoas dos seus setores, sem setor de fora e sem o IP; a Ouvidoria e o Visualizador, nada. Nenhuma rota edita ou apaga uma linha | E | Segurança, ticket 23 | `GET /auditoria`, `GET /auditoria/pessoas` | `auditoria.test.ts`, `auditoria.leitura.test.ts` |
 
 #### Escalas
@@ -287,7 +288,7 @@ A ISO/IEC 25010 ganhou uma revisão em 2023, que renomeia algumas característic
 | RN-06 | Setor | Definido pelo endereço (`/s/:setor`, `/totem/:setor`), cada setor com o seu totem, ou escolhido na pesquisa geral (`/avaliar` e, no aparelho do hospital que atende todos, `/totem`) |
 | RN-07 | Vários setores | Na pesquisa geral, uma nota de 0 a 10 vale para todos os setores escolhidos; uma avaliação por setor, cada uma classificada pelas notas do próprio setor; comentário e telefone vão para o setor que a pessoa indicar |
 | RN-08 | Envio repetido | A mesma chave de idempotência devolve a avaliação já gravada, com um token novo |
-| RN-09 | Totem | Reinicia sozinho de 10 a 15 s depois do envio, limpando tudo. Nos aparelhos do hospital abre-se sempre um link de totem, e nunca o `/avaliar`, que não tem limite de tempo |
+| RN-09 | Totem | Reinicia sozinho de 10 a 15 s depois do envio, limpando tudo. Sem toque no meio da pesquisa, de 30 a 300 s, pergunta se a pessoa ainda está lá. O Super Admin escolhe os dois tempos (RN-18), os mesmos em todos os aparelhos. Nos aparelhos do hospital abre-se sempre um link de totem, e nunca o `/avaliar`, que não tem limite de tempo |
 | RN-10 | Cadastros | O Super Admin cria setores; os gestores criam e editam as perguntas dos seus setores |
 | RN-11 | Dispositivos | Celular, computador, tablet e totem; a mesma tela atende todos |
 | RN-12 | Progresso | Barra discreta, sem mostrar quantas perguntas existem |
@@ -296,7 +297,7 @@ A ISO/IEC 25010 ganhou uma revisão em 2023, que renomeia algumas característic
 | RN-15 | TV Wall | Só avaliações gerais, sem comentários nem reclamações |
 | RN-16 | WhatsApp | A API fica preparada (fase 3) |
 | RN-17 | Pulseira | Fora do projeto |
-| RN-18 | Configurações | `nps_limite_baixa` 6, `nps_limite_baixissima` 2, `escala_limite_baixa` 3, `escala_limite_baixissima` 1, `escala_motivo_ate_nota` 2, `totem_reinicio_segundos` 15, `totem_inatividade_segundos` 60, `texto_limite_caracteres` 500 e o texto do NPS |
+| RN-18 | Configurações | `nps_limite_baixa` 6, `nps_limite_baixissima` 2, `escala_limite_baixa` 3, `escala_limite_baixissima` 1, `escala_motivo_ate_nota` 2, `totem_reinicio_segundos` 15, `totem_inatividade_segundos` 60, `texto_limite_caracteres` 500 e o texto do NPS. O Super Admin já muda pelo painel os dois tempos do totem (reinício de 10 a 15 s e tempo sem toque de 30 a 300 s, em `/configuracoes`) e o texto do NPS (em Perguntas); as outras, que mexem nas avaliações, ainda só mudam no banco |
 | RN-19 | Classificação | A classificação da avaliação é a pior entre o NPS, se houver, e as notas de 1 a 5, refeita a cada gravação e calculada só pela API |
 | RN-20 | Motivo da nota ruim | Na escala de 1 a 5, a nota até `escala_motivo_ate_nota` (2) pergunta o motivo, que dá para pular; o motivo fica no item, não muda a classificação e só aparece para quem vê as respostas |
 | RN-21 | Sugestões de resposta | O motivo da nota ruim e o comentário podem oferecer frases prontas, que a pessoa toca e pode mudar antes de enviar; até 5 por lista, escolhidas por quem cuida das perguntas do setor. O motivo e o comentário continuam texto livre |

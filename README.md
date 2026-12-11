@@ -154,7 +154,7 @@ A TV abre em <http://localhost:5173/tv#demo-recepcao-fhdod> (o endereço do fron
 <details>
 <summary><b>Rodar de novo, homologação e por que nunca em produção</b></summary>
 
-- **Rodar de novo** substitui os dados de demonstração, sem duplicar nada: os setores, as contas e as telas voltam ao que eram, com os mesmos IDs, e as perguntas e as avaliações desses setores são geradas outra vez até hoje. As contas voltam com as senhas de demonstração, e as sessões abertas delas caem. A escala de demonstração sai e volta do zero, e os profissionais dela, achados pelo registro, ficam com os mesmos IDs. Outros setores, contas, telas e escalas, as categorias, os turnos e as configurações ficam como estão.
+- **Rodar de novo** substitui os dados de demonstração, sem duplicar nada: os setores, as contas e as telas voltam ao que eram, com os mesmos IDs, e as perguntas e as avaliações desses setores são geradas outra vez até hoje. As contas voltam com as senhas de demonstração, e as sessões abertas delas caem. A escala de demonstração sai e volta do zero, e os profissionais dela, achados pelo registro, ficam com os mesmos IDs. As sugestões do comentário voltam às da demonstração, e os tempos do totem, ao padrão. Outros setores, contas, telas e escalas, as categorias, os turnos e as outras configurações ficam como estão.
 - **As avaliações** saem com uma semente fixa por dia: no mesmo dia, o comando grava sempre as mesmas. A classificação usa a regra e os limites de nota baixa da API.
 - **Na homologação**, que fica na internet, as senhas do repositório não valem: com `NODE_ENV=production`, o comando exige as cinco variáveis `DEMO_PASSWORD_*`, uma por conta, e não as mostra no fim.
 - **Nunca rode em produção.** Os setores de demonstração são achados pelo endereço (`pronto-atendimento`, `internacao`...): num banco do hospital com setores de mesmo endereço, as avaliações deles seriam apagadas.
@@ -250,7 +250,7 @@ Como está montada:
 - **Banco:** projeto `fhdod-satisfacao` no Supabase, em `sa-east-1`, com o papel `fhdod_app` dono das tabelas e o RLS ligado em todas, sem política (a chave pública do Supabase não lê nada).
 - **Deploys:** os dois projetos só constroem a produção, e só com o `vercel.json` no commit; as prévias dos PRs são ignoradas.
 
-Para voltar os dados da demonstração ao começo (os visitantes mudam setores, perguntas e telas), rode os dados de demonstração contra o Supabase, com a `DATABASE_URL` do pooler de sessão (porta 5432) e a mesma `ENCRYPTION_KEY` da Vercel:
+Para voltar os dados da demonstração ao começo (os visitantes mudam setores, perguntas, telas e os tempos do totem), rode os dados de demonstração contra o Supabase, com a `DATABASE_URL` do pooler de sessão (porta 5432) e a mesma `ENCRYPTION_KEY` da Vercel:
 
 ```bash
 DEMO_CONFIRM=postgres NODE_ENV=production DATABASE_URL=<sessão> ENCRYPTION_KEY=<a da Vercel>   CORS_ORIGIN=https://fhdod-satisfacao.vercel.app JWT_ACCESS_SECRET=<qualquer>   DEMO_PASSWORD_SUPER_ADMIN=<aleatória> DEMO_PASSWORD_GESTOR=<aleatória> DEMO_PASSWORD_OUVIDORIA=<aleatória>   DEMO_PASSWORD_VISUALIZADOR=<aleatória> DEMO_PASSWORD_PRIMEIRO_ACESSO=<aleatória> pnpm db:demo

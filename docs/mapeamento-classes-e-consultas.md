@@ -31,8 +31,8 @@ flowchart LR
 | `ContatoRetorno` | `contatos_retorno` | pesquisa (grava o pedido), contatos (o atendimento); SQL das respostas e da exportação |
 | `ContatoHistorico` | `contato_historico` | contatos |
 | `TvTela` | `tv_telas` | tv-wall |
-| `Configuracao` | `configuracoes` | `src/database/configuracoes.ts` |
-| `Auditoria` | `auditoria` | grava: auth, perguntas, usuarios, contatos, exportacao, setores, categorias, turnos e tv-wall, com o `src/database/auditoria.ts`; lê: auditoria |
+| `Configuracao` | `configuracoes` | lê: `src/database/configuracoes.ts`; grava: configuracoes (os tempos do totem) e perguntas (o texto do NPS e as sugestões do comentário) |
+| `Auditoria` | `auditoria` | grava: auth, perguntas, usuarios, contatos, exportacao, setores, categorias, turnos, tv-wall e configuracoes, com o `src/database/auditoria.ts`; lê: auditoria |
 
 ## 3. Repositórios
 
@@ -43,6 +43,7 @@ Um por módulo, em `src/modules/<modulo>/<modulo>.repository.ts`, cada um um obj
 | [auth](../src/modules/auth/auth.repository.ts) | `buscarParaLogin`, `buscarParaAutenticar`, `buscarSenhaHash`, `buscarSetores`, `registrarLogin`, `buscarRefresh`, `trocarRefresh`, `revogarSessoes`, `trocarSenha` | `usuario` (find, update), `refreshToken` (create, find, update, updateMany), `setor.findMany`, `auditoria.create` | `UPDATE usuarios SET ultimo_login_em` | Login (sessão + último login + auditoria), troca do refresh, troca de senha |
 | [auditoria](../src/modules/auditoria/auditoria.repository.ts) | `listar`, `pessoas`, `usuarios`, `setores`, `categorias`, `perguntas`, `turnos`, `telas` | `usuario`, `setor`, `categoria`, `pergunta`, `turno` e `tvTela` (findMany, para os nomes) | O registro de ações e o total; quem aparece nele | Lista + total |
 | [categorias](../src/modules/categorias/categorias.repository.ts) | `listar`, `criar`, `editar` | `categoria` (findMany, aggregate da maior ordem, create, findUnique, update), `auditoria.create` | — | Mudança + auditoria |
+| [configuracoes](../src/modules/configuracoes/configuracoes.repository.ts) | `ler`, `mudar` | `configuracao` (findMany, pelo `lerConfiguracoes`, e upsert de cada chave que mudou), `auditoria.create` | — | Mudança + auditoria, com a leitura do antes |
 | [contatos](../src/modules/contatos/contatos.repository.ts) | `listar`, `buscar`, `historico`, `buscarSituacao`, `buscarTelefone`, `assumir`, `avancar`, `registrarRevelacao` | `contatoRetorno` (findUnique, updateMany, update), `contatoHistorico` (create, findMany, groupBy), `auditoria.create` | Lista dos pedidos, total e um pedido pelo ID | Lista + total; cada passo do atendimento (o pedido + o histórico + a auditoria) |
 | [dashboard](../src/modules/dashboard/dashboard.repository.ts) | `resumo`, `npsPorSetor`, `evolucao`, `categorias`, `notasPorPonto`, `comentarios` | — | Todas as 7 consultas (só leitura) | Comentários + total |
 | [exportacao](../src/modules/exportacao/exportacao.repository.ts) | `respostasDoArquivo`, `respostas`, `itens`, `comentarios`, `nomeDoSetor`, `nomeDoTurno`, `setores`, `registrarExportacao` | `setor` (find), `turno.findUnique`, `auditoria.create` | As respostas, os itens e os comentários do arquivo | — |

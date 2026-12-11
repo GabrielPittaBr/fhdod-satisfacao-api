@@ -19,6 +19,7 @@ import {
 } from '../../src/modules/perguntas/perguntas.schemas'
 import {
   CHAVE_DAS_SUGESTOES_DO_COMENTARIO,
+  CHAVES_COM_FAIXA,
   CONFIGURACOES_PADRAO,
 } from '../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../src/shared/rules/calendario'
@@ -569,6 +570,13 @@ describe('dados de demonstração: rodar de novo', () => {
       where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO },
       data: { valor: { ELOGIO: ['Mudei pelo painel'] } },
     })
+    // Um tempo do totem mudado por alguém, e o outro sem a linha no banco.
+    const visitante = await prisma.usuario.findUniqueOrThrow({ where: { email: 'admin@fhdod.example' } })
+    await prisma.configuracao.update({
+      where: { chave: 'totem_reinicio_segundos' },
+      data: { valor: 10, atualizadoPorId: visitante.id },
+    })
+    await prisma.configuracao.delete({ where: { chave: 'totem_inatividade_segundos' } })
     await prisma.usuario.update({
       where: { email: 'luana@fhdod.example' },
       data: { trocarSenha: false, senhaHash: 'trocada', ativo: false, setores: { deleteMany: {} } },
@@ -595,6 +603,16 @@ describe('dados de demonstração: rodar de novo', () => {
     await expect(
       prisma.configuracao.findUnique({ where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO } }),
     ).resolves.toMatchObject({ valor: SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO })
+    expect(
+      await prisma.configuracao.findMany({
+        where: { chave: { startsWith: 'totem_' } },
+        select: { chave: true, valor: true, atualizadoPorId: true },
+        orderBy: { chave: 'asc' },
+      }),
+    ).toEqual([
+      { chave: 'totem_inatividade_segundos', valor: 60, atualizadoPorId: null },
+      { chave: 'totem_reinicio_segundos', valor: 15, atualizadoPorId: null },
+    ])
 
     const luana = await prisma.usuario.findUniqueOrThrow({
       where: { email: 'luana@fhdod.example' },
@@ -644,9 +662,14 @@ describe('dados de demonstração: rodar de novo', () => {
     const resposta = await criarResposta({ setorId: setor.id, perguntaIds: [pergunta.id] })
     const usuario = await criarUsuario({ perfil: 'GESTOR', setorIds: [setor.id] })
     const { tela } = await criarTelaTv({ criadoPorId: usuario.id, ativa: false })
-    // As sugestões do comentário são da demonstração (ela as grava); as outras configurações, não.
+    // As sugestões do comentário e as configurações da tela do painel são da demonstração (ela as grava); as
+    // outras, não.
+    await prisma.configuracao.update({ where: { chave: 'nps_limite_baixa' }, data: { valor: 5 } })
     const configuracoes = () =>
-      prisma.configuracao.findMany({ where: { chave: { not: CHAVE_DAS_SUGESTOES_DO_COMENTARIO } } })
+      prisma.configuracao.findMany({
+        where: { chave: { notIn: [CHAVE_DAS_SUGESTOES_DO_COMENTARIO, ...CHAVES_COM_FAIXA] } },
+        orderBy: { chave: 'asc' },
+      })
     const antes = {
       categorias: await prisma.categoria.findMany(),
       turnos: await prisma.turno.findMany(),

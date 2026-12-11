@@ -38,6 +38,27 @@ export const CONFIGURACOES_PADRAO: Readonly<Configuracoes> = Object.freeze({
   nps_texto: 'De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?',
 })
 
+/** Até onde um número das configurações pode ir, com as duas pontas incluídas. */
+export interface Faixa {
+  minimo: number
+  maximo: number
+}
+
+/**
+ * As configurações que o Super Admin muda pelo `PATCH /configuracoes`, com a faixa de cada uma. É a única fonte das
+ * faixas: a validação do pedido e o que o `GET` mostra saem daqui.
+ */
+export const FAIXAS_DAS_CONFIGURACOES = Object.freeze({
+  totem_reinicio_segundos: { minimo: 10, maximo: 15 },
+  totem_inatividade_segundos: { minimo: 30, maximo: 300 },
+} satisfies Partial<Record<ChaveConfiguracao, Faixa>>)
+
+/** Uma configuração com faixa: um número, que muda pelo painel. */
+export type ChaveComFaixa = keyof typeof FAIXAS_DAS_CONFIGURACOES
+
+/** As configurações com faixa, sempre na mesma ordem. */
+export const CHAVES_COM_FAIXA = Object.freeze(Object.keys(FAIXAS_DAS_CONFIGURACOES) as ChaveComFaixa[])
+
 /**
  * Uma linha da tabela fora das configurações acima, porque o valor é um objeto: as frases prontas do comentário no
  * fim da pesquisa, as mesmas em todos os setores. O módulo de perguntas grava; sem a linha, não há sugestões.

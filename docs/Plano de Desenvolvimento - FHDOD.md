@@ -8,6 +8,8 @@ Revisado em Dec 3, 2026, no ticket 25: a importação das escalas e o vínculo d
 
 Revisado em Dec 9, 2026, no ticket 32: o atendimento dos pedidos de retorno (assumir, registrar as ligações, devolver e encerrar) também veio antes da fase 2, com as rotas de `/contatos/:id` e a tabela `contato_historico`. Ver o telefone completo passou a exigir o pedido assumido.
 
+Revisado em Dec 10, 2026, no ticket 34: os dois tempos do totem passaram a mudar pelo painel, só pelo Super Admin, com as rotas `GET` e `PATCH /configuracoes`, que estavam na fase 2. O tempo sem toque ganhou uma faixa, de 30 a 300 s. Os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos continuam para depois.
+
 ## Resumo
 
 O sistema será um monólito modular em TypeScript: uma API Node.js + Express 5 sobre PostgreSQL 18 e um front-end React + Vite, em dois repositórios separados. A primeira versão (MVP) fica pronta até Nov 27, 2026, em quatro semanas.
@@ -45,7 +47,7 @@ As divergências do levantamento foram resolvidas assim. Cada regra já vem com 
 | Atendimento do pedido de retorno | Quem vai ligar assume o pedido, que sai da fila das outras pessoas; registra cada ligação, com o resultado e como foi a conversa; e encerra com um desfecho e uma mensagem. Pedido `NOVO` ou `PENDENTE` está na fila; `EM_ATENDIMENTO`, com o responsável; `RESOLVIDO`, encerrado, só para consulta | Só o responsável registra ligações, encerra e vê o telefone completo; ele devolve o pedido para a fila (`PENDENTE` se já teve ligação, `NOVO` se não teve), e o Super Admin devolve o de qualquer pessoa e vê qualquer telefone. `CONTATO_FEITO` exige uma ligação atendida; `SEM_CONTATO` e `NUMERO_ERRADO`, pelo menos uma ligação. Cada passo fica em `contato_historico`, com quem fez e quando, e na auditoria, sem os textos: eles são dados do paciente, como o telefone, e só aparecem para quem tem `contatos:ver` |
 | Setor | Definido pela URL ou escolhido na pesquisa geral; cada setor terá seu totem | Rotas `/s/:setor` e `/totem/:setor` com o identificador do setor na URL (slug), e `/avaliar`, o link geral, em que a pessoa escolhe um ou mais setores e responde só as perguntas deles. O mesmo fluxo em modo totem fica em `/totem`, sem setor, para um aparelho que atende todos. Nos aparelhos do hospital abre-se sempre um link de totem, e nunca o `/avaliar` |
 | Vários setores | Na pesquisa geral, uma nota de 0 a 10 no fim, que vale para todos os setores escolhidos | Uma avaliação por setor, gravadas juntas, cada uma classificada pelas notas do próprio setor; o NPS geral conta cada setor avaliado, como quando a mesma pessoa lê dois QR Codes. Comentário e telefone vão para a avaliação do setor que a pessoa indicar |
-| Totem | Depois do envio, a pesquisa reinicia sozinha em 10 a 15 s | Modo totem com contagem regressiva configurável e limpeza total do estado |
+| Totem | Depois do envio, a pesquisa reinicia sozinha em 10 a 15 s | Modo totem com contagem regressiva configurável pelo Super Admin e limpeza total do estado |
 | Dispositivos | Celular, computador, tablet e totens | Layout mobile-first e responsivo; a mesma tela atende todos |
 | Cadastros | Super Admin cria setores; gestores de setor criam e editam perguntas | Permissões `setores:gerenciar` e `perguntas:gerenciar`, esta limitada aos setores de cada gestor |
 | Progresso | Barra discreta, sem mostrar quantas perguntas existem | Componente de progresso por proporção, sem “3 de 12” |
@@ -581,7 +583,7 @@ O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), o atendimento dos 
 | contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, assumido\_em, desfecho, observacoes, resolvido\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO. Só o assumido e o encerrado têm responsável, e só o encerrado tem desfecho (CONTATO\_FEITO, SEM\_CONTATO ou NUMERO\_ERRADO), mensagem (`observacoes`) e hora (CHECKs) | MVP; o atendimento, ticket 32 |
 | tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar. A tela excluída sai do banco de verdade, e a auditoria guarda o que ela era | MVP |
 | configuracoes | Parâmetros do sistema | chave (chave primária), valor (JSONB), atualizado\_por\_id, atualizado\_em | Limites de nota, tempos do totem e texto do NPS | MVP |
-| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos e telas de TV, exportações, acesso a telefones, o atendimento dos pedidos de retorno (sem os textos) e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
+| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos, telas de TV e configurações, exportações, acesso a telefones, o atendimento dos pedidos de retorno (sem os textos) e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
 | notificacoes | Fila de e-mails (outbox) | id, tipo, destinatario, payload (JSONB), status, tentativas, proxima\_tentativa\_em, enviado\_em, erro | O worker envia e reagenda as falhas | Fase 2 |
 | contato\_historico | Histórico de cada retorno | id, contato\_id, evento, status\_anterior, status\_novo, resultado, observacao, usuario\_id, criado\_em | Uma linha por passo. Eventos: ASSUMIU, LIGACAO, DEVOLVEU, ENCERROU. O resultado só na ligação: ATENDEU, NAO\_ATENDEU, CAIXA\_POSTAL ou NUMERO\_ERRADO | Ticket 32 |
 | escalas | Importação da planilha de escala | id, tipo (SEMANAL ou DATAS), status, vigente\_desde, vigente\_ate, arquivo\_nome, previa (JSONB), importado\_por\_id, importado\_em, confirmado\_em | Cobre os setores que estão na planilha: a semanal, a partir de `vigente_desde`; a com datas, de `vigente_desde` a `vigente_ate`. Reimportar cria outra, sem apagar a anterior, e vale a mais nova. Até a confirmação é um RASCUNHO, com a prévia em JSONB, porque ela pode citar setores e turnos que ainda não existem | Ticket 25 |
@@ -752,7 +754,8 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | POST | `/tv-telas` | tvwall:gerenciar | Cria a tela e devolve o link com token, uma única vez | MVP |
 | PATCH | `/tv-telas/:id/status` | tvwall:gerenciar | Desativa a tela; o link para de funcionar | MVP |
 | DELETE | `/tv-telas/:id` | tvwall:gerenciar | Exclui a tela, ativa ou desativada; o link para de funcionar e a exclusão fica na auditoria | MVP |
-| GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Lê e altera limites e tempos | Fase 2 |
+| GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Lê e altera os dois tempos do totem, cada um com o padrão e a faixa; a troca fica na auditoria | Ticket 34 |
+| GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Nas mesmas rotas, os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos | Fase 2 |
 | GET | `/auditoria` | auditoria:ver + escopo | Registro de ações: quem fez, o quê, sobre o quê e o que mudou, com filtros e paginação | MVP |
 | GET | `/auditoria/pessoas` | auditoria:ver + escopo | Quem aparece no registro, para o filtro "Quem fez" | MVP |
 | GET | `/escalas` | escalas:gerenciar + escopo | As escalas confirmadas dos setores da pessoa e os rascunhos dela | Ticket 25 |
@@ -853,7 +856,7 @@ Um único app React atende quatro áreas: pesquisa, totem, painel e TV Wall. Cad
 | `/painel/cadastros` | Categorias e turnos | Super Admin | MVP |
 | `/painel/usuarios` | Usuários e seus setores | Super Admin | MVP |
 | `/painel/tv` | Telas de TV Wall | Super Admin | MVP |
-| `/painel/configuracoes` | Limites e tempos | Super Admin | Fase 2 |
+| `/painel/configuracoes` | Tempos do totem (ticket 27 do front) e, depois, limites de nota e tamanho dos textos | Super Admin | Fase 2 |
 | `/painel/escalas` | Importação de escalas | Super Admin e Gestor | Fase 2 |
 
 Um app só significa um build, um deploy e os mesmos componentes em todas as áreas. Separar a pesquisa do painel só valeria se a pesquisa ficasse pesada, e o carregamento por rota já evita isso.
@@ -880,7 +883,8 @@ Gravar cada resposta na hora guarda o que a pessoa respondeu mesmo se ela desist
 ### Modo totem
 
 - Depois do envio, reinicia em 15 s por padrão (configurável de 10 a 15 s) e apaga tudo da memória.
-- Com 60 s sem toque no meio da pesquisa, pergunta “Ainda está aí?” e volta ao início 10 s depois.
+- Com 60 s sem toque no meio da pesquisa, por padrão (configurável de 30 a 300 s), pergunta “Ainda está aí?” e volta ao início 10 s depois.
+- O Super Admin muda os dois tempos pelo painel, para todos os aparelhos. O totem os recebe na abertura da pesquisa: a mudança vale na próxima, e a que já está na tela continua com os antigos.
 - Tela cheia ao primeiro toque, tela sempre acesa (Screen Wake Lock) e sem zoom ou rolagem acidental.
 - Nada é salvo no navegador, então nenhuma resposta anterior pode aparecer para o próximo paciente.
 - Vale igual para o totem de um setor e para o da pesquisa geral: os tempos vêm da API, das mesmas configurações, e as avaliações ficam com o canal `TOTEM`.
@@ -1041,10 +1045,12 @@ A fila no banco (padrão outbox) garante que nenhum alerta se perca se o servido
 | escala\_limite\_baixa | 3 | Nota de 1 a 5 até este valor é baixa |
 | escala\_limite\_baixissima | 1 | Nota de 1 a 5 até este valor é baixíssima |
 | totem\_reinicio\_segundos | 15 | Espera antes de reiniciar o totem (de 10 a 15) |
-| totem\_inatividade\_segundos | 60 | Tempo sem toque até perguntar se a pessoa ainda está lá |
+| totem\_inatividade\_segundos | 60 | Tempo sem toque até perguntar se a pessoa ainda está lá (de 30 a 300) |
 | escala\_motivo\_ate\_nota | 2 | Nota de 1 a 5 até este valor faz a pesquisa perguntar o motivo, que dá para pular |
 | texto\_limite\_caracteres | 500 | Tamanho máximo dos comentários e dos motivos |
 | nps\_texto | “De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?” | Texto exibido na pergunta do NPS |
+
+Os dois tempos do totem mudam pelo painel (`PATCH /configuracoes`, só o Super Admin), dentro da faixa: só mudam o comportamento do aparelho, e nenhuma avaliação gravada depende deles. O texto do NPS muda em Perguntas (`PUT /pergunta-nps`). As outras chaves, que mexem nas avaliações, ainda só mudam no banco.
 
 A classificação de uma resposta é a pior entre o NPS e as notas de 1 a 5. A função fica só na API (`src/shared/rules/classificar-nota.ts`) e recebe esses limites. A API devolve a classificação pronta, inclusive de cada nota, e o front só a exibe; assim a regra existe num lugar só.
 
@@ -1226,7 +1232,8 @@ As frentes se sobrepõem porque o time trabalha em paralelo. A última semana fi
 - Gestão da ouvidoria: o ciclo dos pedidos de retorno, com responsável e histórico, veio antes, no ticket 32. Ficam para depois reabrir um pedido encerrado, passar um pedido direto para outra pessoa, o prazo e o alerta para pedido parado e os indicadores de retorno no dashboard.
 - Alertas por e-mail em nota baixíssima (outbox + worker) e recuperação de senha por e-mail.
 - Notas por plantão, equipe e profissional no dashboard (`GET /dashboard/equipes`), sobre as escalas importadas. A importação, da planilha que o hospital já mantém (`docs/escalas.md`), e o vínculo da avaliação com a equipe do plantão vieram antes, no ticket 25.
-- Tela de configurações e permissões extras por usuário.
+- Limites de nota, até qual nota perguntar o motivo e tamanho dos textos na tela de configurações. As rotas e os tempos do totem vieram antes, no ticket 34; a tela é o ticket 27 do front.
+- Permissões extras por usuário.
 - Mapa de calor setor × categoria e comparação entre períodos.
 - Testes de componentes e de ponta a ponta, e deploy automático.
 
