@@ -10,6 +10,7 @@ import {
 import type { Perfil } from '../../src/shared/constants/perfis'
 import { MENSAGENS_DOS_FILTROS } from '../../src/shared/http/filtros-do-painel'
 import { POR_PAGINA_PADRAO } from '../../src/shared/http/pagination'
+import type { LimitesDeNota } from '../../src/shared/rules/classificar-nota'
 import { MENSAGEM_FORA_DO_SETOR } from '../../src/shared/security/acesso'
 import { emitirTokenDeAcesso } from '../../src/shared/security/tokens'
 import { criarCategoria } from '../factories/categorias'
@@ -551,30 +552,36 @@ describe('GET /respostas/:id', () => {
     })
   })
 
-  it('cada nota de 1 a 5 é classificada com os limites da escala das configurações', async () => {
+  it('cada nota de 1 a 5 é classificada com os limites da própria avaliação, e não com os das configurações', async () => {
     const setor = await criarSetor()
     const categoria = await criarCategoria()
     const pergunta = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id })
     const token = await tokenDe({ perfil: 'SUPER_ADMIN' })
-    const classificacoes = async () => {
+    const classificacoes = async (limites?: Partial<LimitesDeNota>) => {
       const porNota: string[] = []
       for (const nota of [1, 2, 3, 4, 5]) {
-        const resposta = await criarResposta({ setorId: setor.id, perguntaIds: [pergunta.id], nota })
+        const resposta = await criarResposta({ setorId: setor.id, perguntaIds: [pergunta.id], nota, limites })
         const { body } = await pedirDetalhe(resposta.id, token).expect(200)
         porNota.push((body as { data: { itens: { classificacao: string }[] } }).data.itens[0]!.classificacao)
       }
       return porNota
     }
 
-    expect(await classificacoes()).toEqual(['BAIXISSIMA', 'BAIXA', 'BAIXA', 'NORMAL', 'NORMAL'])
-
     await prisma.configuracao.createMany({
       data: [
-        { chave: 'escala_limite_baixa', valor: 4 },
-        { chave: 'escala_limite_baixissima', valor: 2 },
+        { chave: 'escala_limite_baixa', valor: 2 },
+        { chave: 'escala_limite_baixissima', valor: 1 },
       ],
     })
-    expect(await classificacoes()).toEqual(['BAIXISSIMA', 'BAIXISSIMA', 'BAIXA', 'BAIXA', 'NORMAL'])
+
+    expect(await classificacoes()).toEqual(['BAIXISSIMA', 'BAIXA', 'BAIXA', 'NORMAL', 'NORMAL'])
+    expect(await classificacoes({ escala_limite_baixa: 4, escala_limite_baixissima: 2 })).toEqual([
+      'BAIXISSIMA',
+      'BAIXISSIMA',
+      'BAIXA',
+      'BAIXA',
+      'NORMAL',
+    ])
   })
 
   it('a máscara sai dos 4 últimos dígitos gravados, sem decifrar o telefone', async () => {

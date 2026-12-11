@@ -396,7 +396,7 @@ describe('POST /publico/respostas', () => {
         slug: 'pronto-atendimento',
         itens: [{ perguntaId: doPronto.id, valorNumero: 1, motivo: 'Fui mal atendido.' }],
       },
-      { slug: 'raio-x', itens: [{ perguntaId: doRaioX.id, valorNumero: 4, motivo: motivoDoRaioX }] },
+      { slug: 'raio-x', itens: [{ perguntaId: doRaioX.id, valorNumero: 5, motivo: motivoDoRaioX }] },
     ]
 
     const recusada = await enviarGeral(envioGeral(turno.id, setores('Demorou.')))
@@ -404,7 +404,7 @@ describe('POST /publico/respostas', () => {
     expect(erroDe(recusada).detalhes).toEqual([
       {
         campo: 'setores.1.itens.0.motivo',
-        mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(CONFIGURACOES_PADRAO.escala_motivo_ate_nota),
+        mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(4),
       },
     ])
     expect(await prisma.resposta.count()).toBe(0)

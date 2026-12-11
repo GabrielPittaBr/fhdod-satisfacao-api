@@ -11,6 +11,7 @@ import { gerarAtendimentos } from '../../prisma/seeds/demonstracao/atendimentos'
 import { SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO } from '../../prisma/seeds/demonstracao/dados'
 import { semearDemonstracao, type OpcoesDaDemonstracao } from '../../prisma/seeds/demonstracao/semear'
 import { createApp } from '../../src/app'
+import { limitesDaAvaliacao } from '../../src/database/limites-da-avaliacao'
 import { prisma } from '../../src/database/prisma'
 import {
   criarPergunta as criacaoDaPergunta,
@@ -23,7 +24,7 @@ import {
   CONFIGURACOES_PADRAO,
 } from '../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../src/shared/rules/calendario'
-import { classificarNota, type LimitesDeNota } from '../../src/shared/rules/classificar-nota'
+import { classificarNota } from '../../src/shared/rules/classificar-nota'
 import { telefoneValido } from '../../src/shared/rules/telefone'
 import { decifrar } from '../../src/shared/security/crypto'
 import { senhaConfere } from '../../src/shared/security/password'
@@ -577,6 +578,20 @@ describe('dados de demonstração: rodar de novo', () => {
       data: { valor: 10, atualizadoPorId: visitante.id },
     })
     await prisma.configuracao.delete({ where: { chave: 'totem_inatividade_segundos' } })
+    // Os limites de nota, até que nota perguntar o motivo e o tamanho dos textos, também.
+    for (const [chave, valor] of [
+      ['nps_limite_baixa', 8],
+      ['nps_limite_baixissima', 7],
+      ['escala_limite_baixa', 4],
+      ['escala_limite_baixissima', 3],
+      ['escala_motivo_ate_nota', 4],
+      ['texto_limite_caracteres', 1000],
+    ] as const) {
+      await prisma.configuracao.update({
+        where: { chave },
+        data: { valor, atualizadoPorId: visitante.id },
+      })
+    }
     await prisma.usuario.update({
       where: { email: 'luana@fhdod.example' },
       data: { trocarSenha: false, senhaHash: 'trocada', ativo: false, setores: { deleteMany: {} } },
@@ -605,11 +620,17 @@ describe('dados de demonstração: rodar de novo', () => {
     ).resolves.toMatchObject({ valor: SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO })
     expect(
       await prisma.configuracao.findMany({
-        where: { chave: { startsWith: 'totem_' } },
+        where: { chave: { in: [...CHAVES_COM_FAIXA] } },
         select: { chave: true, valor: true, atualizadoPorId: true },
         orderBy: { chave: 'asc' },
       }),
     ).toEqual([
+      { chave: 'escala_limite_baixa', valor: 3, atualizadoPorId: null },
+      { chave: 'escala_limite_baixissima', valor: 1, atualizadoPorId: null },
+      { chave: 'escala_motivo_ate_nota', valor: 2, atualizadoPorId: null },
+      { chave: 'nps_limite_baixa', valor: 6, atualizadoPorId: null },
+      { chave: 'nps_limite_baixissima', valor: 2, atualizadoPorId: null },
+      { chave: 'texto_limite_caracteres', valor: 500, atualizadoPorId: null },
       { chave: 'totem_inatividade_segundos', valor: 60, atualizadoPorId: null },
       { chave: 'totem_reinicio_segundos', valor: 15, atualizadoPorId: null },
     ])
@@ -664,7 +685,7 @@ describe('dados de demonstração: rodar de novo', () => {
     const { tela } = await criarTelaTv({ criadoPorId: usuario.id, ativa: false })
     // As sugestões do comentário e as configurações da tela do painel são da demonstração (ela as grava); as
     // outras, não.
-    await prisma.configuracao.update({ where: { chave: 'nps_limite_baixa' }, data: { valor: 5 } })
+    await prisma.configuracao.update({ where: { chave: 'nps_texto' }, data: { valor: 'Você indicaria?' } })
     const configuracoes = () =>
       prisma.configuracao.findMany({
         where: { chave: { notIn: [CHAVE_DAS_SUGESTOES_DO_COMENTARIO, ...CHAVES_COM_FAIXA] } },
@@ -797,23 +818,22 @@ describe('dados de demonstração: senhas e o que falta', () => {
     await expect(prisma.usuario.count()).resolves.toBe(0)
   })
 
-  it('a classificação usa os limites das configurações do banco', async () => {
+  it('cada avaliação nasce com os limites padrão e é classificada por eles, mesmo com outros no banco', async () => {
     await semearBase(prisma, { superAdmin: ADMIN_DO_SEED })
-    const limites: LimitesDeNota = { ...CONFIGURACOES_PADRAO, nps_limite_baixa: 8, escala_limite_baixa: 2 }
     await prisma.configuracao.update({ where: { chave: 'nps_limite_baixa' }, data: { valor: 8 } })
     await prisma.configuracao.update({ where: { chave: 'escala_limite_baixa' }, data: { valor: 2 } })
 
     await semearDemonstracao(prisma, { agora: AGORA })
 
-    const avaliacoes = await lerAvaliacoes()
-    const comOPadrao = avaliacoes.filter(({ nps, itens }) => {
+    for (const { nps, itens, classificacao, ...avaliacao } of await lerAvaliacoes()) {
       const notas = itens.flatMap(({ valorNumero }) => (valorNumero === null ? [] : [valorNumero]))
-      return classificarNota(nps, notas, limites) !== classificarNota(nps, notas, CONFIGURACOES_PADRAO)
-    })
-    expect(comOPadrao.length).toBeGreaterThan(0)
-    for (const { nps, itens, classificacao } of avaliacoes) {
-      const notas = itens.flatMap(({ valorNumero }) => (valorNumero === null ? [] : [valorNumero]))
-      expect(classificacao).toBe(classificarNota(nps, notas, limites))
+      expect(classificacao).toBe(classificarNota(nps, notas, CONFIGURACOES_PADRAO))
+      expect(limitesDaAvaliacao(avaliacao)).toEqual({
+        nps_limite_baixa: 6,
+        nps_limite_baixissima: 2,
+        escala_limite_baixa: 3,
+        escala_limite_baixissima: 1,
+      })
     }
   })
 })

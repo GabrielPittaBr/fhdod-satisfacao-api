@@ -521,24 +521,28 @@ describe('POST /publico/setores/:slug/respostas', () => {
       { campo: 'itens.3', mensagem: 'Esta pergunta foi respondida mais de uma vez' },
       { campo: 'itens.4.valorTexto', mensagem: 'Responda sim ou não' },
       { campo: 'itens.5.valorTexto', mensagem: 'Escolha uma das opções' },
-      { campo: 'itens.6.valorTexto', mensagem: 'Escreva a resposta, com até 500 caracteres' },
+      { campo: 'itens.6.valorTexto', mensagem: 'Escreva a resposta, com até 1000 caracteres' },
     ])
     expect(await prisma.resposta.count()).toBe(0)
   })
 
-  it('texto livre acima do limite das configurações: 400 no item', async () => {
+  it('texto livre: 400 no item acima de 1.000; acima só do limite das configurações, passa', async () => {
     const { setor, turno, categoria } = await cenario()
     const texto = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, tipo: 'TEXTO' })
-    await configurar('texto_limite_caracteres', 10)
+    await configurar('texto_limite_caracteres', 200)
+    const responder = (tamanho: number) =>
+      enviar(
+        setor.slug,
+        envio(turno.id, { itens: [{ perguntaId: texto.id, valorTexto: 'x'.repeat(tamanho) }] }),
+      )
 
-    const resposta = await enviar(
-      setor.slug,
-      envio(turno.id, { itens: [{ perguntaId: texto.id, valorTexto: 'Onze letras' }] }),
-    )
-
-    expect(erroDe(resposta).detalhes).toEqual([
-      { campo: 'itens.0.valorTexto', mensagem: 'Escreva a resposta, com até 10 caracteres' },
+    const longo = await responder(1001)
+    expect(longo.status).toBe(400)
+    expect(erroDe(longo).detalhes).toEqual([
+      { campo: 'itens.0.valorTexto', mensagem: 'Escreva a resposta, com até 1000 caracteres' },
     ])
+    // Quem abriu a pesquisa antes de o limite baixar escreveu dentro do que a tela dizia.
+    expect((await responder(1000)).status).toBe(201)
   })
 
   it('grava o motivo da nota ruim de 1 a 5, sem os espaços das pontas, e não muda a classificação', async () => {
@@ -584,7 +588,7 @@ describe('POST /publico/setores/:slug/respostas', () => {
     ])
   })
 
-  it('o motivo acima do limite de nota, noutro tipo, vazio ou longo demais: 400 no item, sem gravar', async () => {
+  it('o motivo na nota 5, noutro tipo, vazio ou com mais de 1.000 caracteres: 400 no item, sem gravar', async () => {
     const { setor, turno, categoria } = await cenario()
     const escala = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 1 })
     const outraEscala = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id, ordem: 2 })
@@ -596,40 +600,41 @@ describe('POST /publico/setores/:slug/respostas', () => {
       ordem: 5,
       tipo: 'SIM_NAO',
     })
-    await configurar('texto_limite_caracteres', 10)
 
     const resposta = await enviar(
       setor.slug,
       envio(turno.id, {
         itens: [
-          { perguntaId: escala.id, valorNumero: 3, motivo: 'Demorou.' },
+          { perguntaId: escala.id, valorNumero: 5, motivo: 'Demorou.' },
           { perguntaId: simNao.id, valorTexto: 'NAO', motivo: 'Demorou.' },
           { perguntaId: outraEscala.id, valorNumero: 1, motivo: '   ' },
-          { perguntaId: maisUma.id, valorNumero: 2, motivo: 'Onze letras' },
-          { perguntaId: ultima.id, valorNumero: 2, motivo: 'Dez letras' },
+          { perguntaId: maisUma.id, valorNumero: 2, motivo: 'x'.repeat(1001) },
+          { perguntaId: ultima.id, valorNumero: 2, motivo: 'x'.repeat(1000) },
         ],
       }),
     )
 
     expect(resposta.status).toBe(400)
-    const ateNota = CONFIGURACOES_PADRAO.escala_motivo_ate_nota
     expect(erroDe(resposta).detalhes).toEqual([
-      { campo: 'itens.0.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(ateNota) },
-      { campo: 'itens.1.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(ateNota) },
+      { campo: 'itens.0.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(4) },
+      { campo: 'itens.1.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(4) },
       { campo: 'itens.2.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoVazio },
-      { campo: 'itens.3.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoLongo(10) },
+      { campo: 'itens.3.motivo', mensagem: MENSAGENS_DOS_ITENS.motivoLongo(1000) },
     ])
     expect(await prisma.resposta.count()).toBe(0)
   })
 
-  it('o limite do motivo vem da configuração', async () => {
+  it('até que nota perguntar o motivo só muda o que a pesquisa mostra: o envio o aceita até a nota 4', async () => {
     const { setor, turno, categoria } = await cenario()
     const escala = await criarPergunta({ setorId: setor.id, categoriaId: categoria.id })
-    await configurar('escala_motivo_ate_nota', 3)
+    await configurar('escala_motivo_ate_nota', 1)
 
+    expect((await abrir(setor.slug)).body).toMatchObject({
+      data: { perguntas: [{ motivo: { ateNota: 1 } }] },
+    })
     const resposta = await enviar(
       setor.slug,
-      envio(turno.id, { itens: [{ perguntaId: escala.id, valorNumero: 3, motivo: 'Podia ser melhor.' }] }),
+      envio(turno.id, { itens: [{ perguntaId: escala.id, valorNumero: 4, motivo: 'Podia ser melhor.' }] }),
     )
 
     expect(resposta.status).toBe(201)

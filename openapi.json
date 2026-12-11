@@ -356,9 +356,15 @@
           "ativa",
           "ativo",
           "totemReinicioSegundos",
-          "totemInatividadeSegundos"
+          "totemInatividadeSegundos",
+          "npsLimiteBaixa",
+          "npsLimiteBaixissima",
+          "escalaLimiteBaixa",
+          "escalaLimiteBaixissima",
+          "escalaMotivoAteNota",
+          "textoLimiteCaracteres"
         ],
-        "description": "O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); `perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo. `sugestoes` são as do motivo da nota ruim de uma pergunta, e `sugestoesDeElogio`, `sugestoesDeReclamacao`, `sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor. `totemReinicioSegundos` e `totemInatividadeSegundos` são os tempos do totem, em segundos."
+        "description": "O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); `perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo. `sugestoes` são as do motivo da nota ruim de uma pergunta, e `sugestoesDeElogio`, `sugestoesDeReclamacao`, `sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor. `totemReinicioSegundos` e `totemInatividadeSegundos` são os tempos do totem, em segundos. `npsLimiteBaixa`, `npsLimiteBaixissima`, `escalaLimiteBaixa` e `escalaLimiteBaixissima` são os limites de nota; `escalaMotivoAteNota`, até que nota de 1 a 5 perguntar o motivo; `textoLimiteCaracteres`, o tamanho máximo dos textos da pesquisa."
       },
       "Canal": {
         "type": "string",
@@ -401,7 +407,7 @@
           "BAIXA",
           "BAIXISSIMA"
         ],
-        "description": "A pior entre a do NPS e a de cada nota de 1 a 5, com os limites das configurações (no padrão, NPS até 6 é baixa e até 2 é baixíssima; nota até 3 é baixa e 1 é baixíssima). O front escolhe a próxima tela por ela."
+        "description": "A pior entre a do NPS e a de cada nota de 1 a 5, com os limites das configurações de quando a avaliação nasceu (no padrão, NPS até 6 é baixa e até 2 é baixíssima; nota até 3 é baixa e 1 é baixíssima). Mudar um limite depois não a muda. O front escolhe a próxima tela por ela."
       },
       "CodigoDeErro": {
         "type": "string",
@@ -473,7 +479,8 @@
               "texto": {
                 "type": "string",
                 "minLength": 1,
-                "description": "O que aconteceu, o elogio ou a sugestão: não vazio e até o `textoLimiteCaracteres` da pesquisa (os espaços das pontas saem).",
+                "maxLength": 1000,
+                "description": "O que aconteceu, o elogio ou a sugestão: não vazio e até o `textoLimiteCaracteres` da pesquisa (os espaços das pontas saem). A API recusa o texto com mais de 1000 caracteres.",
                 "example": "Esperei muito na triagem."
               }
             },
@@ -564,6 +571,46 @@
               "inatividadeSegundos"
             ],
             "description": "Os tempos do totem, em segundos, os mesmos em todos os aparelhos. `reinicioSegundos`: quanto o agradecimento fica na tela antes de a pesquisa recomeçar. `inatividadeSegundos`: quanto tempo sem toque até o totem perguntar se a pessoa ainda está lá."
+          },
+          "notas": {
+            "type": "object",
+            "properties": {
+              "npsLimiteBaixa": {
+                "$ref": "#/components/schemas/ConfiguracaoNumerica"
+              },
+              "npsLimiteBaixissima": {
+                "$ref": "#/components/schemas/ConfiguracaoNumerica"
+              },
+              "escalaLimiteBaixa": {
+                "$ref": "#/components/schemas/ConfiguracaoNumerica"
+              },
+              "escalaLimiteBaixissima": {
+                "$ref": "#/components/schemas/ConfiguracaoNumerica"
+              },
+              "escalaMotivoAteNota": {
+                "$ref": "#/components/schemas/ConfiguracaoNumerica"
+              }
+            },
+            "required": [
+              "npsLimiteBaixa",
+              "npsLimiteBaixissima",
+              "escalaLimiteBaixa",
+              "escalaLimiteBaixissima",
+              "escalaMotivoAteNota"
+            ],
+            "description": "**ATENÇÃO: não é recomendado mudar `notas` nem `textos`. Só mude com certeza do que está fazendo.** Um limite de nota novo vale só para as avaliações novas, e as de antes não mudam: o número de notas baixas de antes e de depois deixa de ser comparável, e voltar ao valor antigo não desfaz as avaliações feitas nesse meio-tempo. No totem, o telefone só é pedido na avaliação baixa: subir um limite pede esse dado pessoal a mais gente. A tela mostra este aviso em destaque. Até que nota (incluída) uma avaliação é baixa ou baixíssima: `npsLimiteBaixa` e `npsLimiteBaixissima`, na pergunta de 0 a 10; `escalaLimiteBaixa` e `escalaLimiteBaixissima`, nas de 1 a 5. A baixíssima fica sempre abaixo da baixa, além da faixa de cada uma. `escalaMotivoAteNota`: até que nota de 1 a 5 a pesquisa pergunta o que não foi bom; não muda a classificação. A API sempre a manda."
+          },
+          "textos": {
+            "type": "object",
+            "properties": {
+              "limiteCaracteres": {
+                "$ref": "#/components/schemas/ConfiguracaoNumerica"
+              }
+            },
+            "required": [
+              "limiteCaracteres"
+            ],
+            "description": "O aviso de `notas` vale aqui também: não é recomendado mudar. `limiteCaracteres`: o tamanho máximo do comentário, do motivo e da resposta em texto, que a pesquisa mostra e aplica. A API sempre a manda."
           }
         },
         "required": [
@@ -1317,11 +1364,11 @@
           },
           "valorTexto": {
             "type": "string",
-            "description": "No sim ou não, `SIM` ou `NAO`; na múltipla escolha, uma das opções, como veio na pesquisa; no texto livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem)."
+            "description": "No sim ou não, `SIM` ou `NAO`; na múltipla escolha, uma das opções, como veio na pesquisa; no texto livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem). A API recusa o texto com mais de 1000 caracteres."
           },
           "motivo": {
             "type": "string",
-            "description": "Só na escala de 1 a 5, com a nota até o `motivo.ateNota` da pergunta: o que não foi bom, não vazio e dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular.",
+            "description": "Só na escala de 1 a 5, com a nota até o `motivo.ateNota` da pergunta: o que não foi bom, não vazio e dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular. A API recusa o motivo na nota acima de 4 e o com mais de 1000 caracteres.",
             "example": "Esperei muito para ser chamado."
           }
         },
@@ -1413,7 +1460,7 @@
               "BAIXISSIMA",
               null
             ],
-            "description": "A da nota de 1 a 5, com os limites da escala das configurações (no padrão, 1 é baixíssima e 2 e 3 são baixas); `null` nos outros tipos."
+            "description": "A da nota de 1 a 5, com os limites da escala de quando a avaliação nasceu (no padrão, 1 é baixíssima e 2 e 3 são baixas); `null` nos outros tipos."
           },
           "motivo": {
             "type": [
@@ -1433,6 +1480,38 @@
           "classificacao"
         ],
         "description": "Uma pergunta respondida, como o paciente a viu."
+      },
+      "LimitesDeNota": {
+        "type": "object",
+        "properties": {
+          "npsLimiteBaixa": {
+            "type": "integer",
+            "description": "A nota de 0 a 10 até este valor é baixa.",
+            "example": 6
+          },
+          "npsLimiteBaixissima": {
+            "type": "integer",
+            "description": "A nota de 0 a 10 até este valor é baixíssima.",
+            "example": 2
+          },
+          "escalaLimiteBaixa": {
+            "type": "integer",
+            "description": "A nota de 1 a 5 até este valor é baixa.",
+            "example": 3
+          },
+          "escalaLimiteBaixissima": {
+            "type": "integer",
+            "description": "A nota de 1 a 5 até este valor é baixíssima.",
+            "example": 1
+          }
+        },
+        "required": [
+          "npsLimiteBaixa",
+          "npsLimiteBaixissima",
+          "escalaLimiteBaixa",
+          "escalaLimiteBaixissima"
+        ],
+        "description": "Os limites de nota de agora, os das avaliações que nascem hoje. Uma avaliação mais antiga pode ter nascido com outros: a classificação dela vem pronta da API."
       },
       "Meta": {
         "type": "object",
@@ -2083,7 +2162,7 @@
             "properties": {
               "ateNota": {
                 "type": "integer",
-                "description": "Até esta nota (incluída), a pesquisa pergunta o motivo, numa caixa de texto que dá para pular. Vem da configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim.",
+                "description": "Até esta nota (incluída), a pesquisa pergunta o motivo, numa caixa de texto que dá para pular. Vem da configuração `escala_motivo_ate_nota`: o front não decide sozinho o que é nota ruim. O envio aceita o motivo até a nota 4, para quem abriu a pesquisa antes de a configuração mudar.",
                 "example": 2
               },
               "sugestoes": {
@@ -2181,7 +2260,7 @@
           },
           "textoLimiteCaracteres": {
             "type": "integer",
-            "description": "Tamanho máximo das respostas em texto e dos comentários."
+            "description": "Tamanho máximo das respostas em texto, dos motivos e dos comentários, que a tela mostra e aplica. O envio aceita até 1000, o maior valor da configuração, para quem abriu a pesquisa antes de ela mudar."
           },
           "totem": {
             "type": "object",
@@ -2275,7 +2354,7 @@
           },
           "textoLimiteCaracteres": {
             "type": "integer",
-            "description": "Tamanho máximo das respostas em texto e dos comentários."
+            "description": "Tamanho máximo das respostas em texto, dos motivos e dos comentários, que a tela mostra e aplica. O envio aceita até 1000, o maior valor da configuração, para quem abriu a pesquisa antes de ela mudar."
           },
           "totem": {
             "type": "object",
@@ -2907,11 +2986,11 @@
           },
           "valorTexto": {
             "type": "string",
-            "description": "No sim ou não, `SIM` ou `NAO`; na múltipla escolha, uma das opções, como veio na pesquisa; no texto livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem)."
+            "description": "No sim ou não, `SIM` ou `NAO`; na múltipla escolha, uma das opções, como veio na pesquisa; no texto livre, a resposta, não vazia e dentro do `textoLimiteCaracteres` (os espaços das pontas saem). A API recusa o texto com mais de 1000 caracteres."
           },
           "motivo": {
             "type": "string",
-            "description": "Só na escala de 1 a 5, com a nota até o `motivo.ateNota` da pergunta: o que não foi bom, não vazio e dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular.",
+            "description": "Só na escala de 1 a 5, com a nota até o `motivo.ateNota` da pergunta: o que não foi bom, não vazio e dentro do `textoLimiteCaracteres` (os espaços das pontas saem). Opcional: a pessoa pode pular. A API recusa o motivo na nota acima de 4 e o com mais de 1000 caracteres.",
             "example": "Esperei muito para ser chamado."
           }
         },
@@ -3168,7 +3247,7 @@
           },
           "notasBaixas": {
             "type": "integer",
-            "description": "Avaliações com classificação baixa ou baixíssima, concluídas ou não: a pior entre o NPS, se houver, e as notas de 1 a 5, com os limites das configurações do momento da última gravação."
+            "description": "Avaliações com classificação baixa ou baixíssima, concluídas ou não: a pior entre o NPS, se houver, e as notas de 1 a 5, com os limites das configurações de quando cada avaliação nasceu."
           },
           "baixissimas": {
             "type": "integer",
@@ -5595,7 +5674,7 @@
             "description": "Complemento gravado."
           },
           "400": {
-            "description": "`VALIDACAO`: um item em `detalhes` por problema: corpo sem o comentário nem o telefone (em `body`), tipo fora da lista (em `comentario.tipo`), texto vazio ou acima do `textoLimiteCaracteres` (em `comentario.texto`), telefone sem DDD ou sem 10 ou 11 dígitos (em `contato.telefone`) e consentimento que não é `true` (em `contato.consentimento`).",
+            "description": "`VALIDACAO`: um item em `detalhes` por problema: corpo sem o comentário nem o telefone (em `body`), tipo fora da lista (em `comentario.tipo`), texto vazio ou com mais de 1000 caracteres (em `comentario.texto`), telefone sem DDD ou sem 10 ou 11 dígitos (em `contato.telefone`) e consentimento que não é `true` (em `contato.consentimento`).",
             "content": {
               "application/json": {
                 "example": {
@@ -10230,7 +10309,7 @@
               "$ref": "#/components/schemas/Classificacao"
             },
             "required": false,
-            "description": "A pior entre a do NPS e a de cada nota de 1 a 5, com os limites das configurações (no padrão, NPS até 6 é baixa e até 2 é baixíssima; nota até 3 é baixa e 1 é baixíssima). O front escolhe a próxima tela por ela.",
+            "description": "A pior entre a do NPS e a de cada nota de 1 a 5, com os limites das configurações de quando a avaliação nasceu (no padrão, NPS até 6 é baixa e até 2 é baixíssima; nota até 3 é baixa e 1 é baixíssima). Mudar um limite depois não a muda. O front escolhe a próxima tela por ela.",
             "name": "classificacao",
             "in": "query"
           },
@@ -10487,7 +10566,7 @@
           "Respostas"
         ],
         "summary": "Uma avaliação inteira",
-        "description": "O resumo da lista, as perguntas como o paciente as viu (o texto, a categoria e o tipo do momento da resposta), a nota de cada uma, o comentário e o pedido de retorno. Na avaliação interrompida, só as perguntas respondidas até ali, com a nota de 0 a 10 `null`. Cada nota de 1 a 5 vem classificada com os limites de agora. O telefone vem mascarado, com os 4 últimos dígitos; o número completo só sai em `POST /contatos/{id}/revelar-telefone`, com `contatos:ver`. Com uma escala importada que cobre o dia, `equipe` diz quem estava no plantão do setor e do turno (na Noite, também o plantão da véspera, que pega a madrugada). Exige `respostas:ver`: o Super Admin, o Gestor e a Ouvidoria; o Visualizador não tem. Super Admin e Ouvidoria veem todos os setores; o Gestor, só os seus.",
+        "description": "O resumo da lista, as perguntas como o paciente as viu (o texto, a categoria e o tipo do momento da resposta), a nota de cada uma, o comentário e o pedido de retorno. Na avaliação interrompida, só as perguntas respondidas até ali, com a nota de 0 a 10 `null`. Cada nota de 1 a 5 vem classificada com os limites de quando a avaliação nasceu, mesmo que as configurações mudem. O telefone vem mascarado, com os 4 últimos dígitos; o número completo só sai em `POST /contatos/{id}/revelar-telefone`, com `contatos:ver`. Com uma escala importada que cobre o dia, `equipe` diz quem estava no plantão do setor e do turno (na Noite, também o plantão da véspera, que pega a madrugada). Exige `respostas:ver`: o Super Admin, o Gestor e a Ouvidoria; o Visualizador não tem. Super Admin e Ouvidoria veem todos os setores; o Gestor, só os seus.",
         "security": [
           {
             "tokenAcesso": []
@@ -14722,7 +14801,7 @@
           "Configurações"
         ],
         "summary": "Configurações que mudam pelo painel",
-        "description": "Os tempos do totem, cada um com o valor de agora, o padrão e a faixa aceita. Enquanto ninguém os muda, o valor é o padrão. Os limites de nota e o tamanho dos textos ainda não mudam por aqui; a pergunta de 0 a 10 e as sugestões do comentário têm as próprias rotas, em Perguntas.",
+        "description": "Os tempos do totem, os limites de nota, até que nota perguntar o motivo e o tamanho dos textos, cada um com o valor de agora, o padrão e a faixa aceita. Enquanto ninguém os muda, o valor é o padrão. A pergunta de 0 a 10 e as sugestões do comentário têm as próprias rotas, em Perguntas.",
         "security": [
           {
             "tokenAcesso": []
@@ -14747,6 +14826,46 @@
                         "padrao": 60,
                         "minimo": 30,
                         "maximo": 300
+                      }
+                    },
+                    "notas": {
+                      "npsLimiteBaixa": {
+                        "valor": 6,
+                        "padrao": 6,
+                        "minimo": 1,
+                        "maximo": 8
+                      },
+                      "npsLimiteBaixissima": {
+                        "valor": 2,
+                        "padrao": 2,
+                        "minimo": 0,
+                        "maximo": 7
+                      },
+                      "escalaLimiteBaixa": {
+                        "valor": 3,
+                        "padrao": 3,
+                        "minimo": 2,
+                        "maximo": 4
+                      },
+                      "escalaLimiteBaixissima": {
+                        "valor": 1,
+                        "padrao": 1,
+                        "minimo": 1,
+                        "maximo": 3
+                      },
+                      "escalaMotivoAteNota": {
+                        "valor": 2,
+                        "padrao": 2,
+                        "minimo": 1,
+                        "maximo": 4
+                      }
+                    },
+                    "textos": {
+                      "limiteCaracteres": {
+                        "valor": 500,
+                        "padrao": 500,
+                        "minimo": 200,
+                        "maximo": 1000
                       }
                     }
                   }
@@ -14826,7 +14945,7 @@
           "Configurações"
         ],
         "summary": "Muda as configurações",
-        "description": "Recebe só o que muda, pelo menos uma configuração, e devolve todas, como ficaram. O totem recebe os tempos na abertura da pesquisa: a mudança vale na próxima, e a que já está na tela continua com os antigos. Nenhuma avaliação gravada e nenhum indicador dependem deles. A mudança vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.",
+        "description": "**ATENÇÃO: não é recomendado mudar `notas` nem `textos`. Só mude com certeza do que está fazendo.** Um limite de nota novo vale só para as avaliações novas, e as de antes não mudam: o número de notas baixas de antes e de depois deixa de ser comparável, e voltar ao valor antigo não desfaz as avaliações feitas nesse meio-tempo. No totem, o telefone só é pedido na avaliação baixa: subir um limite pede esse dado pessoal a mais gente. A tela mostra este aviso em destaque.\n\nRecebe só o que muda, pelo menos uma configuração, e devolve todas, como ficaram. A pesquisa recebe os tempos do totem, a nota do motivo e o tamanho dos textos na abertura: a mudança vale na próxima, e quem está com a pesquisa aberta termina com os antigos. Cada avaliação guarda os limites de nota com que nasceu e é classificada por eles até o fim. A mudança vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.",
         "security": [
           {
             "tokenAcesso": []
@@ -14859,11 +14978,64 @@
                     },
                     "additionalProperties": false,
                     "description": "Só os tempos que mudam, pelo menos um."
+                  },
+                  "notas": {
+                    "type": "object",
+                    "properties": {
+                      "npsLimiteBaixa": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 8,
+                        "description": "A nota de 0 a 10 até este valor é baixa. Maior que o `npsLimiteBaixissima`. Sem o campo, não muda.",
+                        "example": 6
+                      },
+                      "npsLimiteBaixissima": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7,
+                        "description": "A nota de 0 a 10 até este valor é baixíssima. Menor que o `npsLimiteBaixa`. Sem o campo, não muda.",
+                        "example": 2
+                      },
+                      "escalaLimiteBaixa": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 4,
+                        "description": "A nota de 1 a 5 até este valor é baixa. Maior que o `escalaLimiteBaixissima`. Sem o campo, não muda.",
+                        "example": 3
+                      },
+                      "escalaLimiteBaixissima": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3,
+                        "description": "A nota de 1 a 5 até este valor é baixíssima. Menor que o `escalaLimiteBaixa`. Sem o campo, não muda.",
+                        "example": 1
+                      },
+                      "escalaMotivoAteNota": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4,
+                        "description": "A nota de 1 a 5 até este valor faz a pesquisa perguntar o que não foi bom. Sem o campo, não muda.",
+                        "example": 2
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "**ATENÇÃO: não é recomendado mudar `notas` nem `textos`. Só mude com certeza do que está fazendo.** Um limite de nota novo vale só para as avaliações novas, e as de antes não mudam: o número de notas baixas de antes e de depois deixa de ser comparável, e voltar ao valor antigo não desfaz as avaliações feitas nesse meio-tempo. No totem, o telefone só é pedido na avaliação baixa: subir um limite pede esse dado pessoal a mais gente. A tela mostra este aviso em destaque. Só o que muda, pelo menos um."
+                  },
+                  "textos": {
+                    "type": "object",
+                    "properties": {
+                      "limiteCaracteres": {
+                        "type": "integer",
+                        "minimum": 200,
+                        "maximum": 1000,
+                        "description": "O tamanho máximo do comentário, do motivo e da resposta em texto. Sem o campo, não muda.",
+                        "example": 500
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "O aviso de `notas` vale aqui também: não é recomendado mudar."
                   }
                 },
-                "required": [
-                  "totem"
-                ],
                 "additionalProperties": false,
                 "example": {
                   "totem": {
@@ -14894,6 +15066,46 @@
                         "minimo": 30,
                         "maximo": 300
                       }
+                    },
+                    "notas": {
+                      "npsLimiteBaixa": {
+                        "valor": 6,
+                        "padrao": 6,
+                        "minimo": 1,
+                        "maximo": 8
+                      },
+                      "npsLimiteBaixissima": {
+                        "valor": 2,
+                        "padrao": 2,
+                        "minimo": 0,
+                        "maximo": 7
+                      },
+                      "escalaLimiteBaixa": {
+                        "valor": 3,
+                        "padrao": 3,
+                        "minimo": 2,
+                        "maximo": 4
+                      },
+                      "escalaLimiteBaixissima": {
+                        "valor": 1,
+                        "padrao": 1,
+                        "minimo": 1,
+                        "maximo": 3
+                      },
+                      "escalaMotivoAteNota": {
+                        "valor": 2,
+                        "padrao": 2,
+                        "minimo": 1,
+                        "maximo": 4
+                      }
+                    },
+                    "textos": {
+                      "limiteCaracteres": {
+                        "valor": 500,
+                        "padrao": 500,
+                        "minimo": 200,
+                        "maximo": 1000
+                      }
                     }
                   }
                 },
@@ -14912,7 +15124,7 @@
             }
           },
           "400": {
-            "description": "`VALIDACAO`: valor fora da faixa, quebrado ou que não é número (no campo, como `totem.reinicioSegundos`, com a faixa na mensagem), nenhuma configuração no pedido ou uma que não existe.",
+            "description": "`VALIDACAO`: valor fora da faixa, quebrado ou que não é número (no campo, como `totem.reinicioSegundos`, com a faixa na mensagem), a nota baixíssima igual à baixa ou acima dela (no campo que veio; com os dois, na baixíssima), nenhuma configuração no pedido ou uma que não existe.",
             "content": {
               "application/json": {
                 "example": {
@@ -14923,6 +15135,10 @@
                       {
                         "campo": "totem.reinicioSegundos",
                         "mensagem": "Use um número inteiro de segundos, de 10 a 15"
+                      },
+                      {
+                        "campo": "notas.npsLimiteBaixissima",
+                        "mensagem": "Use um número menor que o limite da nota baixa (6)"
                       }
                     ],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
@@ -14954,6 +15170,102 @@
           },
           "403": {
             "description": "`SEM_PERMISSAO`: sem a permissão `configuracoes:gerenciar` (só o Super Admin a tem) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/configuracoes/limites-de-nota": {
+      "get": {
+        "tags": [
+          "Configurações"
+        ],
+        "summary": "Limites de nota baixa e baixíssima",
+        "description": "Só os quatro limites de agora, para a Ajuda do painel explicar o que é nota baixa a quem vê o dashboard (os quatro perfis). As outras configurações, com o padrão e as faixas, ficam no `GET /configuracoes`, do Super Admin.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Os limites de nota.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "npsLimiteBaixa": 6,
+                    "npsLimiteBaixissima": 2,
+                    "escalaLimiteBaixa": 3,
+                    "escalaLimiteBaixissima": 1
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/LimitesDeNota"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `dashboard:ver` ou com a senha provisória.",
             "content": {
               "application/json": {
                 "example": {

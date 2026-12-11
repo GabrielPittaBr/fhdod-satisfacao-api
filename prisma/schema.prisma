@@ -284,6 +284,12 @@ model Resposta {
   turnoId                  Int           @map("turno_id")
   nps                      Int?          @db.SmallInt
   classificacao            Classificacao
+  /// Os limites de nota com que a avaliação nasceu: ela é classificada por eles até o fim, mesmo que as
+  /// configurações mudem. Sem padrão no banco, para uma gravação que os esqueça falhar em vez de passar.
+  npsLimiteBaixa           Int           @map("nps_limite_baixa") @db.SmallInt
+  npsLimiteBaixissima      Int           @map("nps_limite_baixissima") @db.SmallInt
+  escalaLimiteBaixa        Int           @map("escala_limite_baixa") @db.SmallInt
+  escalaLimiteBaixissima   Int           @map("escala_limite_baixissima") @db.SmallInt
   /// O instante da primeira resposta: o da criação da avaliação.
   enviadoEm                DateTime      @default(now()) @map("enviado_em") @db.Timestamptz(3)
   /// O instante da nota de 0 a 10; nulo na avaliação interrompida.

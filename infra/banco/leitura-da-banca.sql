@@ -30,7 +30,8 @@ GRANT SELECT ON setores, categorias, turnos, perguntas, resposta_itens, comentar
 -- As tabelas com segredo, só as outras colunas.
 GRANT SELECT (id, nome, email, perfil, ativo, trocar_senha, ultimo_login_em, criado_em, atualizado_em)
   ON usuarios TO banca_leitura;
-GRANT SELECT (id, setor_id, canal, data_atendimento, turno_id, nps, classificacao, enviado_em, chave_idempotencia)
+GRANT SELECT (id, setor_id, canal, data_atendimento, turno_id, nps, classificacao, nps_limite_baixa,
+  nps_limite_baixissima, escala_limite_baixa, escala_limite_baixissima, enviado_em, chave_idempotencia)
   ON respostas TO banca_leitura;
 -- Numa conta criada antes do ticket 32, tire a coluna da mensagem do encerramento:
 --   REVOKE SELECT (observacoes) ON contatos_retorno FROM banca_leitura;

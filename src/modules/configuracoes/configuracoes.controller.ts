@@ -11,6 +11,10 @@ export const configuracoesController = {
     responder(res, await configuracoesService.ler())
   },
 
+  async limitesDeNota(_req: Request, res: Response) {
+    responder(res, await configuracoesService.limitesDeNota())
+  },
+
   async mudar(req: Request, res: Response) {
     const { body } = validados(req, mudarConfiguracoes)
     responder(res, await configuracoesService.mudar(usuarioLogado(req), body, ipDaRequisicao(req)))

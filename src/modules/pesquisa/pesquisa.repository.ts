@@ -1,9 +1,10 @@
 import { lerConfiguracoes } from '../../database/configuracoes'
+import { CAMPOS_DOS_LIMITES, limitesDaAvaliacao } from '../../database/limites-da-avaliacao'
 import { prisma } from '../../database/prisma'
 import { refazerVinculos } from '../../database/vinculos'
 import type { Prisma } from '../../generated/prisma/client'
 import { CHAVE_DAS_SUGESTOES_DO_COMENTARIO } from '../../shared/constants/configuracoes'
-import type { Classificacao } from '../../shared/rules/classificar-nota'
+import { classificarNota } from '../../shared/rules/classificar-nota'
 
 /** O que a pesquisa usa de cada pergunta ativa: o que o paciente vê e a categoria que o item copia. */
 const CAMPOS_DA_PERGUNTA = {
@@ -90,12 +91,6 @@ export type NovaResposta = Omit<Prisma.RespostaUncheckedCreateInput, 'itens' | '
   itens: NovoItem[]
 }
 
-/**
- * A classificação de uma avaliação pelo que ela tem: o NPS, se já houver, e as notas de 1 a 5. O service a
- * passa às gravações, que a refazem dentro da transação; a regra fica em `src/shared/rules/classificar-nota.ts`.
- */
-export type Classificar = (nps: number | null, notas: number[]) => Classificacao
-
 /** Uma gravação pelo token numa avaliação ainda sem a nota de 0 a 10. */
 export type Mudanca =
   { tipo: 'item'; item: NovoItem } | { tipo: 'apagar'; perguntaId: number } | { tipo: 'nota'; nps: number }
@@ -130,9 +125,15 @@ function gravarItem(tx: Transacao, respostaId: number, { perguntaId, ...valores 
   })
 }
 
-/** Refaz a classificação com o que a avaliação tem agora, na mesma transação da gravação. */
-async function reclassificar(tx: Transacao, id: number, classificar: Classificar) {
-  const { nps } = await tx.resposta.findUniqueOrThrow({ where: { id }, select: { nps: true } })
+/**
+ * Refaz a classificação com o que a avaliação tem agora, na mesma transação da gravação, pelos limites com que ela
+ * nasceu: quem chama não os escolhe, e os das configurações de agora não entram aqui.
+ */
+async function reclassificar(tx: Transacao, id: number) {
+  const { nps, ...limites } = await tx.resposta.findUniqueOrThrow({
+    where: { id },
+    select: { nps: true, ...CAMPOS_DOS_LIMITES },
+  })
   const itens = await tx.respostaItem.findMany({
     where: { respostaId: id, valorNumero: { not: null } },
     select: { valorNumero: true },
@@ -140,7 +141,7 @@ async function reclassificar(tx: Transacao, id: number, classificar: Classificar
   const notas = itens.flatMap(({ valorNumero }) => (valorNumero === null ? [] : [valorNumero]))
   return tx.resposta.update({
     where: { id },
-    data: { classificacao: classificar(nps, notas) },
+    data: { classificacao: classificarNota(nps, notas, limitesDaAvaliacao(limites)) },
     select: CAMPOS_DA_GRAVADA,
   })
 }
@@ -154,7 +155,6 @@ async function completarNa(
   tx: Transacao,
   { id, itens, nps, ...token }: EnvioNaAvaliacaoAberta,
   agora: Date,
-  classificar: Classificar,
 ): Promise<RespostaGravada | null> {
   const { count } = await tx.resposta.updateMany({
     where: { id, concluidaEm: null },
@@ -168,7 +168,7 @@ async function completarNa(
     })
   }
   for (const item of itens) await gravarItem(tx, id, item)
-  return reclassificar(tx, id, classificar)
+  return reclassificar(tx, id)
 }
 
 /**
@@ -212,8 +212,7 @@ export const pesquisaRepository = {
 
   /**
    * As configurações do banco. Uma chave que falta, ou com valor de outro tipo, vale o padrão: a pesquisa não
-   * para por causa de uma configuração errada. A leitura fica em `src/database/configuracoes.ts`, também usada
-   * pelo detalhe das respostas.
+   * para por causa de uma configuração errada. A leitura fica em `src/database/configuracoes.ts`.
    */
   lerConfiguracoes,
 
@@ -285,12 +284,8 @@ export const pesquisaRepository = {
    * O reenvio da chave numa avaliação ainda sem a nota: completa-a com o envio, numa transação só (veja o
    * `completarNa`). Devolve `null`, sem gravar, se outro pedido a concluiu antes.
    */
-  completar(
-    envio: EnvioNaAvaliacaoAberta,
-    agora: Date,
-    classificar: Classificar,
-  ): Promise<RespostaGravada | null> {
-    return prisma.$transaction((tx) => completarNa(tx, envio, agora, classificar))
+  completar(envio: EnvioNaAvaliacaoAberta, agora: Date): Promise<RespostaGravada | null> {
+    return prisma.$transaction((tx) => completarNa(tx, envio, agora))
   },
 
   /**
@@ -299,11 +294,7 @@ export const pesquisaRepository = {
    * envio entra inteiro, ou nada entra: uma chave usada por outro pedido ao mesmo tempo lança o `P2002` do Prisma,
    * e uma avaliação concluída por outro pedido no meio do caminho faz a função devolver `null`.
    */
-  async concluirGeral(
-    avaliacoes: AvaliacaoDoEnvioGeral[],
-    agora: Date,
-    classificar: Classificar,
-  ): Promise<RespostaGravada[] | null> {
+  async concluirGeral(avaliacoes: AvaliacaoDoEnvioGeral[], agora: Date): Promise<RespostaGravada[] | null> {
     try {
       return await prisma.$transaction(async (tx) => {
         const gravadas: RespostaGravada[] = []
@@ -319,7 +310,7 @@ export const pesquisaRepository = {
             gravadas.push(criada)
             continue
           }
-          const concluida = await completarNa(tx, avaliacao.concluir, agora, classificar)
+          const concluida = await completarNa(tx, avaliacao.concluir, agora)
           if (!concluida) throw new AvaliacaoJaConcluida()
           gravadas.push(concluida)
         }
@@ -353,7 +344,6 @@ export const pesquisaRepository = {
     agora: Date,
     tokenComplementoExpiraEm: Date,
     mudanca: Mudanca,
-    classificar: Classificar,
   ): Promise<RespostaGravada | null> {
     return prisma.$transaction(async (tx) => {
       const { count } = await tx.resposta.updateMany({
@@ -369,7 +359,7 @@ export const pesquisaRepository = {
       if (mudanca.tipo === 'apagar') {
         await tx.respostaItem.deleteMany({ where: { respostaId: id, perguntaId: mudanca.perguntaId } })
       }
-      return reclassificar(tx, id, classificar)
+      return reclassificar(tx, id)
     })
   },
 

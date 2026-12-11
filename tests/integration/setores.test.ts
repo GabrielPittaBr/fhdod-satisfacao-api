@@ -1,10 +1,10 @@
-import { randomUUID } from 'node:crypto'
 import request from 'supertest'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
 import type { Perfil } from '../../src/shared/constants/perfis'
 import { emitirTokenDeAcesso } from '../../src/shared/security/tokens'
+import { criarResposta } from '../factories/respostas'
 import { criarSetor } from '../factories/setores'
 import { criarUsuario, type DadosDoUsuario } from '../factories/usuarios'
 import { limparBanco } from '../helpers/banco'
@@ -414,21 +414,7 @@ describe('PATCH /setores/:id/status', () => {
 
   it('desativa e ativa de novo com 204; o setor inativo continua na lista, e as respostas dele, no banco', async () => {
     const setor = await criarSetor({ nome: 'Pronto Atendimento' })
-    const turno = await prisma.turno.create({
-      data: { nome: 'Manhã', horaInicio: '07:00', horaFim: '13:00', ordem: 1 },
-    })
-    await prisma.resposta.create({
-      data: {
-        setorId: setor.id,
-        canal: 'TOTEM',
-        dataAtendimento: new Date('2026-11-20'),
-        turnoId: turno.id,
-        nps: 9,
-        concluidaEm: new Date(),
-        classificacao: 'NORMAL',
-        chaveIdempotencia: randomUUID(),
-      },
-    })
+    await criarResposta({ setorId: setor.id, canal: 'TOTEM' })
     const token = await tokenDe({ perfil: 'SUPER_ADMIN' })
 
     const desativar = await pedir('patch', `/setores/${setor.id}/status`, token).send({ ativo: false })

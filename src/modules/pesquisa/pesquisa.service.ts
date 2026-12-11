@@ -1,4 +1,5 @@
 import { ehErroDoPrisma } from '../../database/erros'
+import { limitesParaGravar } from '../../database/limites-da-avaliacao'
 import type { Configuracoes } from '../../shared/constants/configuracoes'
 import { TIPO_COM_OPCOES, TIPO_ESCALA } from '../../shared/constants/tipos-de-pergunta'
 import { AppError, type DetalheErro } from '../../shared/errors/app-error'
@@ -11,7 +12,6 @@ import { gerarTokenOpaco, hashDoToken } from '../../shared/security/tokens'
 import {
   pesquisaRepository,
   type AvaliacaoDoEnvioGeral,
-  type Classificar,
   type Mudanca,
   type NovoComplemento,
   type NovoItem,
@@ -26,10 +26,11 @@ import {
   MENSAGEM_PRAZO_DA_AVALIACAO,
   MENSAGEM_PRAZO_DO_COMPLEMENTO,
   MENSAGEM_TURNO,
-  MENSAGENS_DO_COMPLEMENTO,
   MENSAGENS_DO_ENVIO_GERAL,
   MENSAGENS_DOS_ITENS,
+  MOTIVO_ATE_A_NOTA,
   RESPOSTAS_SIM_NAO,
+  TEXTO_MAXIMO,
   VALIDADE_DO_TOKEN_MS,
   type AvaliacaoGravada,
   type Complemento,
@@ -74,11 +75,6 @@ function criada(
   }
 }
 
-/** A conta da classificação com os limites das configurações, para as gravações que a refazem no banco. */
-function classificador(configuracoes: Configuracoes): Classificar {
-  return (nps, notas) => classificarNota(nps, notas, configuracoes)
-}
-
 /**
  * A pergunta como o paciente a vê: as opções só na múltipla escolha, e até qual nota perguntar o motivo, com as
  * sugestões dele, só na escala de 1 a 5.
@@ -108,7 +104,6 @@ function notasDosItens(itens: ItemGravado[]): number[] {
 function valorDoItem(
   pergunta: PerguntaDaPesquisa,
   { valorNumero, valorTexto }: ItemEnviado,
-  limiteDeTexto: number,
 ):
   | Pick<ItemGravado, 'valorNumero' | 'valorTexto'>
   | { campo: 'valorNumero' | 'valorTexto'; mensagem: string } {
@@ -127,30 +122,29 @@ function valorDoItem(
         : { campo: 'valorTexto', mensagem: MENSAGENS_DOS_ITENS.opcao }
     case 'TEXTO': {
       const texto = valorTexto?.trim() ?? ''
-      return texto !== '' && texto.length <= limiteDeTexto
+      return texto !== '' && texto.length <= TEXTO_MAXIMO
         ? { valorNumero: null, valorTexto: texto }
-        : { campo: 'valorTexto', mensagem: MENSAGENS_DOS_ITENS.texto(limiteDeTexto) }
+        : { campo: 'valorTexto', mensagem: MENSAGENS_DOS_ITENS.texto(TEXTO_MAXIMO) }
     }
   }
 }
 
 /**
- * O motivo do item, sem os espaços das pontas, ou o problema dele. Só a nota de 1 a 5 até o
- * `escala_motivo_ate_nota` aceita motivo; o motivo que não veio fica nulo. O motivo não entra na classificação.
+ * O motivo do item, sem os espaços das pontas, ou o problema dele. Só a escala de 1 a 5 aceita motivo, e nunca na
+ * nota 5; o motivo que não veio fica nulo. O motivo não entra na classificação.
  */
 function motivoDoItem(
   { tipo }: PerguntaDaPesquisa,
   { valorNumero }: Pick<ItemGravado, 'valorNumero'>,
   motivo: string | undefined,
-  { escala_motivo_ate_nota: ateNota, texto_limite_caracteres: limite }: Configuracoes,
 ): { motivo: string | null } | { mensagem: string } {
   if (motivo === undefined) return { motivo: null }
-  if (tipo !== TIPO_ESCALA || typeof valorNumero !== 'number' || valorNumero > ateNota) {
-    return { mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(ateNota) }
+  if (tipo !== TIPO_ESCALA || typeof valorNumero !== 'number' || valorNumero > MOTIVO_ATE_A_NOTA) {
+    return { mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(MOTIVO_ATE_A_NOTA) }
   }
   const texto = motivo.trim()
   if (texto === '') return { mensagem: MENSAGENS_DOS_ITENS.motivoVazio }
-  if (texto.length > limite) return { mensagem: MENSAGENS_DOS_ITENS.motivoLongo(limite) }
+  if (texto.length > TEXTO_MAXIMO) return { mensagem: MENSAGENS_DOS_ITENS.motivoLongo(TEXTO_MAXIMO) }
   return { motivo: texto }
 }
 
@@ -158,8 +152,7 @@ function motivoDoItem(
  * Os itens a gravar, cada um com o texto, a categoria e o tipo da pergunta de agora, ou todos os problemas,
  * um por item, no caminho do corpo (`itens.0`, `itens.1.valorNumero`, `itens.1.motivo`).
  */
-function conferirItens(itens: ItemEnviado[], perguntas: PerguntaDaPesquisa[], configuracoes: Configuracoes) {
-  const limiteDeTexto = configuracoes.texto_limite_caracteres
+function conferirItens(itens: ItemEnviado[], perguntas: PerguntaDaPesquisa[]) {
   const ativas = new Map(perguntas.map((pergunta) => [pergunta.id, pergunta]))
   const vistas = new Set<number>()
   const gravaveis: ItemGravado[] = []
@@ -175,12 +168,12 @@ function conferirItens(itens: ItemEnviado[], perguntas: PerguntaDaPesquisa[], co
     }
     vistas.add(pergunta.id)
 
-    const valor = valorDoItem(pergunta, item, limiteDeTexto)
+    const valor = valorDoItem(pergunta, item)
     if ('campo' in valor) {
       detalhes.push({ campo: `itens.${indice}.${valor.campo}`, mensagem: valor.mensagem })
       continue
     }
-    const motivo = motivoDoItem(pergunta, valor, item.motivo, configuracoes)
+    const motivo = motivoDoItem(pergunta, valor, item.motivo)
     if ('mensagem' in motivo) {
       detalhes.push({ campo: `itens.${indice}.motivo`, mensagem: motivo.mensagem })
       continue
@@ -195,20 +188,6 @@ function conferirItens(itens: ItemEnviado[], perguntas: PerguntaDaPesquisa[], co
     })
   }
   return { gravaveis, detalhes }
-}
-
-/**
- * Os itens de um envio para uma avaliação do setor, conferidos com as perguntas ativas dele; com um problema,
- * 400, com todos os problemas de uma vez.
- */
-async function itensConferidos(setorId: number, itens: ItemEnviado[]) {
-  const [perguntas, configuracoes] = await Promise.all([
-    pesquisaRepository.perguntasAtivas(setorId),
-    pesquisaRepository.lerConfiguracoes(),
-  ])
-  const { gravaveis, detalhes } = conferirItens(itens, perguntas, configuracoes)
-  if (detalhes.length > 0) throw AppError.validacao(detalhes)
-  return { gravaveis, configuracoes }
 }
 
 /**
@@ -232,7 +211,11 @@ async function reenviada(
 
   let atual = gravada
   if (gravada.concluidaEm === null) {
-    const { gravaveis, configuracoes } = await itensConferidos(setorId, envio.itens)
+    const { gravaveis, detalhes } = conferirItens(
+      envio.itens,
+      await pesquisaRepository.perguntasAtivas(setorId),
+    )
+    if (detalhes.length > 0) throw AppError.validacao(detalhes)
     const completada = await pesquisaRepository.completar(
       {
         id: gravada.id,
@@ -242,7 +225,6 @@ async function reenviada(
         tokenComplementoExpiraEm: token.expiraEm,
       },
       new Date(),
-      classificador(configuracoes),
     )
     if (completada) return criada(completada, token)
     // Outro pedido concluiu a avaliação no meio do caminho: ela volta como foi concluída.
@@ -275,17 +257,9 @@ async function gravarPeloToken(
   hash: string,
   agora: Date,
   mudanca: Mudanca,
-  configuracoes: Configuracoes,
 ): Promise<AvaliacaoGravada> {
   const expiraEm = prazoDoToken(agora)
-  const gravada = await pesquisaRepository.mudar(
-    id,
-    hash,
-    agora,
-    expiraEm,
-    mudanca,
-    classificador(configuracoes),
-  )
+  const gravada = await pesquisaRepository.mudar(id, hash, agora, expiraEm, mudanca)
   if (!gravada) {
     const atual = await pesquisaRepository.buscarPeloToken(id, hash, new Date())
     if (atual?.concluidaEm) throw AppError.conflito(MENSAGEM_JA_ENVIADA)
@@ -410,8 +384,9 @@ export const pesquisaService = {
   },
 
   /**
-   * Cria a avaliação na primeira resposta, ou de uma vez, com a nota de 0 a 10: classificada pelo que tem, com
-   * os itens e o hash de um token da avaliação, que vale 30 minutos depois da última gravação. Sem a nota, ela
+   * Cria a avaliação na primeira resposta, ou de uma vez, com a nota de 0 a 10: classificada pelo que tem, com os
+   * limites de nota de agora, que ficam com ela até o fim, com os itens e com o hash de um token da avaliação, que
+   * vale 30 minutos depois da última gravação. Sem a nota, ela
    * fica aberta; com a nota, nasce concluída. A chave de idempotência é conferida antes de tudo: o reenvio
    * segue o `reenviada`. Dois envios simultâneos com a mesma chave caem no único do banco, e o segundo também
    * segue o `reenviada`.
@@ -426,7 +401,7 @@ export const pesquisaService = {
       pesquisaRepository.turnoExiste(envio.turnoId),
       pesquisaRepository.lerConfiguracoes(),
     ])
-    const { gravaveis, detalhes } = conferirItens(envio.itens, perguntas, configuracoes)
+    const { gravaveis, detalhes } = conferirItens(envio.itens, perguntas)
     if (!turnoExiste) detalhes.unshift({ campo: 'turnoId', mensagem: MENSAGEM_TURNO })
     if (detalhes.length > 0) throw AppError.validacao(detalhes)
 
@@ -441,6 +416,7 @@ export const pesquisaService = {
         turnoId: envio.turnoId,
         nps,
         classificacao: classificarNota(nps, notasDosItens(gravaveis), configuracoes),
+        ...limitesParaGravar(configuracoes),
         enviadoEm: agora,
         concluidaEm: nps === null ? null : agora,
         chaveIdempotencia: envio.chaveIdempotencia,
@@ -492,7 +468,7 @@ export const pesquisaService = {
     ])
     const detalhes: DetalheErro[] = turnoExiste ? [] : [{ campo: 'turnoId', mensagem: MENSAGEM_TURNO }]
     const avaliacoes = setores.map(({ slug, setorId, chaveIdempotencia, itens }, indice) => {
-      const conferidos = conferirItens(itens, perguntasPorSetor.get(setorId) ?? [], configuracoes)
+      const conferidos = conferirItens(itens, perguntasPorSetor.get(setorId) ?? [])
       for (const { campo, mensagem } of conferidos.detalhes) {
         detalhes.push({ campo: `setores.${indice}.${campo}`, mensagem })
       }
@@ -518,6 +494,7 @@ export const pesquisaService = {
             turnoId: envio.turnoId,
             nps: envio.nps,
             classificacao: classificarNota(envio.nps, notasDosItens(itens), configuracoes),
+            ...limitesParaGravar(configuracoes),
             enviadoEm: agora,
             concluidaEm: agora,
             chaveIdempotencia,
@@ -529,11 +506,7 @@ export const pesquisaService = {
     )
 
     try {
-      const concluidasAgora = await pesquisaRepository.concluirGeral(
-        operacoes,
-        agora,
-        classificador(configuracoes),
-      )
+      const concluidasAgora = await pesquisaRepository.concluirGeral(operacoes, agora)
       if (concluidasAgora) {
         return concluidasAgora.map((gravada, indice) => ({
           slug: avaliacoes[indice]!.slug,
@@ -560,11 +533,8 @@ export const pesquisaService = {
     resposta: RespostaDaPergunta,
   ): Promise<AvaliacaoGravada> {
     const { avaliacao, hash, agora } = await avaliacaoAberta(id, token)
-    const [perguntas, configuracoes] = await Promise.all([
-      pesquisaRepository.perguntasAtivas(avaliacao.setorId),
-      pesquisaRepository.lerConfiguracoes(),
-    ])
-    const { gravaveis, detalhes } = conferirItens([{ ...resposta, perguntaId }], perguntas, configuracoes)
+    const perguntas = await pesquisaRepository.perguntasAtivas(avaliacao.setorId)
+    const { gravaveis, detalhes } = conferirItens([{ ...resposta, perguntaId }], perguntas)
     const [item] = gravaveis
     if (!item) {
       // O problema do item, no campo do pedido: a pergunta (`itens.0`) vem do endereço; o valor, do corpo.
@@ -575,7 +545,7 @@ export const pesquisaService = {
         })),
       )
     }
-    return gravarPeloToken(id, hash, agora, { tipo: 'item', item }, configuracoes)
+    return gravarPeloToken(id, hash, agora, { tipo: 'item', item })
   },
 
   /**
@@ -584,8 +554,7 @@ export const pesquisaService = {
    */
   async apagarResposta(id: number, perguntaId: number, token: string | undefined): Promise<AvaliacaoGravada> {
     const { hash, agora } = await avaliacaoAberta(id, token)
-    const configuracoes = await pesquisaRepository.lerConfiguracoes()
-    return gravarPeloToken(id, hash, agora, { tipo: 'apagar', perguntaId }, configuracoes)
+    return gravarPeloToken(id, hash, agora, { tipo: 'apagar', perguntaId })
   },
 
   /**
@@ -609,9 +578,8 @@ export const pesquisaService = {
       }
     }
 
-    const configuracoes = await pesquisaRepository.lerConfiguracoes()
     try {
-      return await gravarPeloToken(id, hash, agora, { tipo: 'nota', nps }, configuracoes)
+      return await gravarPeloToken(id, hash, agora, { tipo: 'nota', nps })
     } catch (erro) {
       // Outro pedido concluiu a avaliação no meio do caminho: com a mesma nota, ela volta como está.
       if (!(erro instanceof AppError) || erro.status !== 409) throw erro
@@ -621,24 +589,13 @@ export const pesquisaService = {
 
   /**
    * Anexa o comentário, o pedido de retorno ou os dois à avaliação concluída, com o token da avaliação, uma vez
-   * só e dentro do prazo. O tamanho do comentário é conferido antes de usar o token: um texto longo demais dá
-   * 400, e a pessoa pode corrigir e mandar de novo. O telefone vai cifrado, só com os dígitos, e com os 4
-   * últimos em claro; o pedido de retorno nasce `NOVO`. Sem token, ou com um que não vale mais, 401; antes da
-   * nota de 0 a 10, 409.
+   * só e dentro do prazo. O telefone vai cifrado, só com os dígitos, e com os 4 últimos em claro; o pedido de
+   * retorno nasce `NOVO`. Sem token, ou com um que não vale mais, 401; antes da nota de 0 a 10, 409.
    */
   async complementar(id: number, token: string | undefined, complemento: Complemento): Promise<void> {
     if (!token) throw AppError.naoAutenticado(MENSAGEM_PRAZO_DO_COMPLEMENTO)
 
     const { comentario, contato } = complemento
-    if (comentario) {
-      const { texto_limite_caracteres: limite } = await pesquisaRepository.lerConfiguracoes()
-      if (comentario.texto.length > limite) {
-        throw AppError.validacao([
-          { campo: 'comentario.texto', mensagem: MENSAGENS_DO_COMPLEMENTO.textoLongo(limite) },
-        ])
-      }
-    }
-
     const agora = new Date()
     const hash = hashDoToken(token)
     const avaliacao = await pesquisaRepository.buscarPeloToken(id, hash, agora)

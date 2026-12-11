@@ -6,12 +6,19 @@ import { configuracoesController } from './configuracoes.controller'
 import { mudarConfiguracoes } from './configuracoes.schemas'
 
 /**
- * Rotas de /api/v1/configuracoes. As duas exigem `configuracoes:gerenciar`, só do Super Admin: valem para o hospital
- * inteiro, sem escopo de setor. A pesquisa pública não passa por aqui: recebe os tempos do totem na abertura.
+ * Rotas de /api/v1/configuracoes. Ler e mudar tudo exige `configuracoes:gerenciar`, só do Super Admin: valem para o
+ * hospital inteiro, sem escopo de setor. Os limites de nota, só para leitura, saem para os quatro perfis. A pesquisa
+ * pública não passa por aqui: recebe o que usa na abertura.
  */
 const router = Router()
 
 router.get('/configuracoes', authenticate, authorize('configuracoes:gerenciar'), configuracoesController.ler)
+router.get(
+  '/configuracoes/limites-de-nota',
+  authenticate,
+  authorize('dashboard:ver'),
+  configuracoesController.limitesDeNota,
+)
 router.patch(
   '/configuracoes',
   authenticate,
