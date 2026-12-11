@@ -11,6 +11,7 @@ import { permissoesDoPerfil } from '../../shared/constants/permissoes'
 import { AppError } from '../../shared/errors/app-error'
 import { porNome } from '../../shared/rules/ordem-alfabetica'
 import type { UsuarioAutenticado } from '../../shared/security/acesso'
+import { hashDoCodigo } from '../../shared/security/convite'
 import {
   demonstracaoLigada,
   exigirDemonstracaoLigada,
@@ -23,17 +24,27 @@ import {
   hashDoToken,
   lerTokenDeAcesso,
 } from '../../shared/security/tokens'
-import { authRepository, type NovoRefresh } from './auth.repository'
 import {
+  authRepository,
+  type ConferenciaDoConvite,
+  type HashesDoConvite,
+  type NovoRefresh,
+} from './auth.repository'
+import {
+  MENSAGEM_CONVITE_NAO_VALE,
   MENSAGEM_LOGIN_INVALIDO,
   MENSAGEM_SENHA_ATUAL_ERRADA,
   MENSAGEM_SENHA_ATUAL_FALTANDO,
   MENSAGEM_SENHA_IGUAL_A_ATUAL,
   MENSAGEM_SENHA_IGUAL_A_PROVISORIA,
+  mensagemDoCodigoErrado,
   VALIDADE_DA_SESSAO_PROVISORIA_MS,
   type ContaDeDemonstracao,
+  type ConviteConferido,
+  type CredenciaisDoConvite,
   type DadosDaTrocaDeSenha,
   type DadosDeLogin,
+  type DadosDoAceiteDoConvite,
   type Sessao,
 } from './auth.schemas'
 
@@ -55,12 +66,33 @@ export interface Credenciais {
  * Um refresh novo. Vence nos dias do `REFRESH_TOKEN_TTL_DAYS`, a não ser que o chamador dê outro prazo: o da
  * sessão aberta com a senha provisória.
  */
-function novoRefresh(
-  usuarioId: number,
-  expiraEm = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * UM_DIA_MS),
-): { emitido: RefreshEmitido; registro: NovoRefresh } {
+function novoRefresh(expiraEm = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * UM_DIA_MS)): {
+  emitido: RefreshEmitido
+  registro: Omit<NovoRefresh, 'usuarioId'>
+} {
   const token = gerarTokenOpaco()
-  return { emitido: { token, expiraEm }, registro: { usuarioId, tokenHash: hashDoToken(token), expiraEm } }
+  return { emitido: { token, expiraEm }, registro: { tokenHash: hashDoToken(token), expiraEm } }
+}
+
+function hashesDoConvite({ token, codigoDeAcesso }: CredenciaisDoConvite): HashesDoConvite {
+  return { tokenHash: hashDoToken(token), codigoHash: hashDoCodigo(token, codigoDeAcesso) }
+}
+
+/**
+ * O convite conferido, ou o erro para quem está na tela. O convite que não vale mais dá sempre o mesmo 404, qualquer
+ * que seja o motivo.
+ */
+function conviteCerto(conferencia: ConferenciaDoConvite) {
+  switch (conferencia.resultado) {
+    case 'CERTO':
+      return conferencia.convite
+    case 'CODIGO_ERRADO':
+      throw AppError.validacao([
+        { campo: 'codigoDeAcesso', mensagem: mensagemDoCodigoErrado(conferencia.restantes) },
+      ])
+    case 'NAO_VALE':
+      throw AppError.naoEncontrado(MENSAGEM_CONVITE_NAO_VALE)
+  }
 }
 
 let hashFicticio: Promise<string> | undefined
@@ -81,11 +113,13 @@ type ContaDoLogin = NonNullable<Awaited<ReturnType<typeof authRepository.buscarP
 async function abrirSessao(usuario: ContaDoLogin, ip: string | null): Promise<Credenciais> {
   // Com a senha provisória, a sessão só serve para criar a senha, e dura pouco.
   const { emitido, registro } = novoRefresh(
-    usuario.id,
     usuario.trocarSenha ? new Date(Date.now() + VALIDADE_DA_SESSAO_PROVISORIA_MS) : undefined,
   )
   const setores = enxergaTodosOsSetores(usuario.perfil) ? [] : usuario.setores.map(({ setorId }) => setorId)
-  await authRepository.registrarLogin(registro, { usuarioId: usuario.id, ip, setores })
+  await authRepository.registrarLogin(
+    { usuarioId: usuario.id, ...registro },
+    { usuarioId: usuario.id, ip, setores },
+  )
   return { tokenAcesso: await emitirTokenDeAcesso(usuario.id), refresh: emitido }
 }
 
@@ -138,12 +172,12 @@ export const authService = {
       throw AppError.naoAutenticado()
     }
 
-    const { emitido, registro } = novoRefresh(
-      atual.usuarioId,
-      atual.usuario.trocarSenha ? atual.expiraEm : undefined,
-    )
-    if (!(await authRepository.trocarRefresh(atual.id, registro))) throw AppError.naoAutenticado()
-    return { tokenAcesso: await emitirTokenDeAcesso(atual.usuarioId), refresh: emitido }
+    const { usuarioId } = atual
+    const { emitido, registro } = novoRefresh(atual.usuario.trocarSenha ? atual.expiraEm : undefined)
+    if (!(await authRepository.trocarRefresh(atual.id, { usuarioId, ...registro }))) {
+      throw AppError.naoAutenticado()
+    }
+    return { tokenAcesso: await emitirTokenDeAcesso(usuarioId), refresh: emitido }
   },
 
   /**
@@ -210,7 +244,8 @@ export const authService = {
    * conferida contra a gravada, porque o front não tem mais a provisória para comparar. Desliga a obrigação de
    * trocar e encerra todas as sessões, mas abre uma nova, normal, para quem trocou continuar logado: o refresh
    * devolvido vai para o cookie. Com a entrada de demonstração ligada, a conta de demonstração não troca a senha
-   * (409).
+   * (409). Se a senha provisória já deu lugar a um convite, o token de acesso que sobrou dela não cria a senha nem
+   * troca a que a pessoa criou pelo convite (401).
    */
   async trocarSenha(
     usuario: UsuarioAutenticado,
@@ -230,10 +265,46 @@ export const authService = {
       throw AppError.validacao([{ campo: 'novaSenha', mensagem }])
     }
 
-    const { emitido, registro } = novoRefresh(usuario.id)
-    await authRepository.trocarSenha(await gerarHashDaSenha(novaSenha), registro, autorDe(usuario, ip), {
-      semSenhaAtual: senhaAtual === undefined,
-    })
+    const { emitido, registro } = novoRefresh()
+    const trocou = await authRepository.trocarSenha(
+      await gerarHashDaSenha(novaSenha),
+      usuario.trocarSenha,
+      { usuarioId: usuario.id, ...registro },
+      autorDe(usuario, ip),
+      { semSenhaAtual: senhaAtual === undefined },
+    )
+    if (!trocou) throw AppError.naoAutenticado()
     return emitido
+  },
+
+  /**
+   * Confere o token do link e o código e diz de quem é o convite, sem gastá-lo. Com o código errado, conta a
+   * tentativa e responde 400 em `codigoDeAcesso`, com as que restam.
+   */
+  async conferirConvite(credenciais: CredenciaisDoConvite): Promise<ConviteConferido> {
+    const { usuario, expiraEm } = conviteCerto(
+      await authRepository.conferirConvite(hashesDoConvite(credenciais)),
+    )
+    return { nome: usuario.nome, email: usuario.email, expiraEm: expiraEm.toISOString() }
+  },
+
+  /**
+   * Cria a primeira senha da pessoa e abre a sessão, como o login. Confere o convite de novo, como o
+   * `conferirConvite`, e o gasta: o mesmo link não serve outra vez.
+   */
+  async aceitarConvite(
+    { novaSenha, ...credenciais }: DadosDoAceiteDoConvite,
+    ip: string | null,
+  ): Promise<Credenciais> {
+    const { emitido, registro } = novoRefresh()
+    const { usuarioId } = conviteCerto(
+      await authRepository.aceitarConvite(hashesDoConvite(credenciais), {
+        // Calculado antes da transação, para não segurar a conta travada.
+        senhaHash: await gerarHashDaSenha(novaSenha),
+        refresh: registro,
+        ip,
+      }),
+    )
+    return { tokenAcesso: await emitirTokenDeAcesso(usuarioId), refresh: emitido }
   },
 }

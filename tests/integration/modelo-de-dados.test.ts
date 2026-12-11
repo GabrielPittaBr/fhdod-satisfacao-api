@@ -268,7 +268,7 @@ describe('tabelas, colunas e tipos', () => {
     return new Map(colunas.map((coluna) => [`${coluna.tabela}.${coluna.coluna}`, coluna]))
   }
 
-  it('tem as 14 tabelas do MVP, as 4 das escalas e a do histórico dos pedidos de retorno', async () => {
+  it('tem as 14 tabelas do MVP, as 4 das escalas, a do histórico dos pedidos de retorno e a dos convites', async () => {
     const tabelas = await prisma.$queryRaw<{ nome: string }[]>`
       SELECT tablename AS nome FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
     `
@@ -296,6 +296,8 @@ describe('tabelas, colunas e tipos', () => {
         'resposta_vinculos',
         // O atendimento dos pedidos de retorno (ticket 32).
         'contato_historico',
+        // O convite de usuário (ticket 36).
+        'convites',
       ].sort(),
     )
   })

@@ -153,8 +153,8 @@ async function categoriasDoSeedBase(tx: Prisma.TransactionClient): Promise<Map<N
  * Rodar de novo substitui tudo o que é da demonstração, sem duplicar: os setores são achados pelo slug, as contas
  * pelo e-mail e as telas pelo token, e voltam ao que está em `dados.ts`, com os mesmos IDs; as perguntas e as
  * avaliações dos seis setores, também as respondidas depois, são apagadas e geradas de novo até a data de hoje.
- * As contas voltam com a senha de demonstração, e as sessões delas são encerradas. As sugestões do comentário voltam
- * às de `dados.ts`, e as configurações da tela do painel (os tempos do totem, os limites de nota, o motivo e o tamanho
+ * As contas voltam com a senha de demonstração e sem convite, e as sessões delas são encerradas. As sugestões do
+ * comentário voltam às de `dados.ts`, e as configurações da tela do painel (os tempos do totem, os limites de nota, o motivo e o tamanho
  * dos textos), ao padrão. O que não é da demonstração
  * (outros setores, contas e telas, as categorias, os turnos e as outras configurações) fica como está.
  *
@@ -264,6 +264,8 @@ export async function semearDemonstracao(
         usuarioIds.set(usuario, id)
       }
       // A senha voltou à de demonstração: as sessões abertas com outra senha são encerradas.
+      // Um convite gerado depois da última rodada impediria a conta do primeiro acesso de trocar a senha provisória.
+      await tx.convite.deleteMany({ where: { usuarioId: { in: [...usuarioIds.values()] } } })
       await tx.refreshToken.updateMany({
         where: { usuarioId: { in: [...usuarioIds.values()] }, revogadoEm: null },
         data: { revogadoEm: agora },

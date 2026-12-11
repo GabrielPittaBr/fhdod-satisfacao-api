@@ -90,6 +90,9 @@ describe('log das requisições', () => {
     senhaProvisoria: 'senha-secreta-9',
     // O token de uma tela de TV, como sai na criação dela.
     tela: { token: 'tv-secreto-10' },
+    convite: { token: 'convite-secreto-11', codigoDeAcesso: '048213-secreto-12' },
+    // O código de erro da API não é segredo, e precisa continuar legível.
+    codigo: 'VALIDACAO',
     contato: { telefone: '51999990007' },
   }
 
@@ -135,6 +138,8 @@ describe('log das requisições', () => {
       'senha-secreta-6',
       'senha-secreta-9',
       'tv-secreto-10',
+      'convite-secreto-11',
+      '048213-secreto-12',
       '51999990007',
     ]) {
       expect(texto()).not.toContain(segredo.replace('Bearer ', ''))
@@ -154,6 +159,8 @@ describe('log das requisições', () => {
         novaSenha: '[oculto]',
         senhaProvisoria: '[oculto]',
         tela: { token: '[oculto]' },
+        convite: { token: '[oculto]', codigoDeAcesso: '[oculto]' },
+        codigo: 'VALIDACAO',
         contato: { telefone: '[oculto]' },
       },
     })

@@ -29,6 +29,7 @@ Cada necessidade vem do pedido do hospital ou de uma regra do plano, e cada uma 
 | Pesquisa anônima | LGPD, coleta mínima | Nenhuma coluna de nome, documento ou IP do paciente |
 | Perfis e setores de cada pessoa do painel | Níveis de acesso por setor | `usuarios.perfil` e a tabela `usuario_setores` |
 | Sessões revogáveis | Segurança do login | `refresh_tokens`, só com o hash, e a cadeia de substituição |
+| A pessoa cria a própria senha, com um link que vence e vale uma vez só | Convite de usuário (ticket 36) | `convites`, no máximo um por conta, com os hashes do token e do código, a validade e as tentativas erradas |
 | Rastro de quem fez o quê | Segurança e LGPD | `auditoria`, com os detalhes em `jsonb` |
 | Limites de nota e tempos do totem ajustáveis | Regras "Notas baixas" e "Totem" | `configuracoes`, uma linha por chave, com o valor em `jsonb` e quem o mudou |
 | Mudar um limite de nota não reclassifica o passado | Regra "Classificação" (ticket 35) | `respostas` copia os quatro limites no momento em que a avaliação nasce |
@@ -140,6 +141,7 @@ erDiagram
     setores ||--o{ usuario_setores : "setor_id"
     usuarios ||--o{ refresh_tokens : "usuario_id"
     refresh_tokens |o--o| refresh_tokens : "substituido_por_id"
+    usuarios ||--o| convites : "usuario_id"
     setores ||--o{ perguntas : "setor_id"
     categorias ||--o{ perguntas : "categoria_id"
     setores ||--o{ respostas : "setor_id"
@@ -180,6 +182,13 @@ erDiagram
         int usuario_id FK
         varchar token_hash UK
         int substituido_por_id FK, UK
+    }
+    convites {
+        int usuario_id PK, FK
+        varchar token_hash UK
+        varchar codigo_hash
+        smallint tentativas
+        timestamptz expira_em
     }
     setores {
         int id PK
@@ -307,6 +316,7 @@ erDiagram
 | `usuario_setores.setor_id` | `setores` | `CASCADE` | O vínculo só existe com o setor |
 | `refresh_tokens.usuario_id` | `usuarios` | `CASCADE` | Sessão sem dono não vale nada |
 | `refresh_tokens.substituido_por_id` | `refresh_tokens` | `SET NULL` | A cadeia de troca dos tokens perde só o elo |
+| `convites.usuario_id` | `usuarios` | `CASCADE` | Convite sem conta não vale nada |
 | `perguntas.setor_id` | `setores` | `RESTRICT` | Histórico |
 | `perguntas.categoria_id` | `categorias` | `RESTRICT` | Histórico |
 | `respostas.setor_id` | `setores` | `RESTRICT` | Histórico |
@@ -334,8 +344,8 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 
 ### 4.3 Chaves primárias, únicas e restrições
 
-- **Chave primária** `id` inteira e autoincremental (`SERIAL`), com duas exceções: `usuario_setores`, de chave composta (`usuario_id`, `setor_id`), e `configuracoes`, com a própria `chave`. As rotas públicas usam o slug do setor e tokens, então nenhum ID fica exposto ao paciente.
-- **Únicas:** `usuarios.email`, `setores.slug`, `respostas.chave_idempotencia`, `refresh_tokens.token_hash`, `refresh_tokens.substituido_por_id`, `tv_telas.token_hash`, `comentarios.resposta_id` e `contatos_retorno.resposta_id` (no máximo um de cada por avaliação) e (`resposta_id`, `pergunta_id`) em `resposta_itens` (um item por pergunta em cada avaliação). Em `resposta_vinculos`, (`resposta_id`, `plantao_id`) com `NULLS NOT DISTINCT`: um vínculo por plantão, e no máximo um `NAO_VINCULADA`, o do plantão nulo.
+- **Chave primária** `id` inteira e autoincremental (`SERIAL`), com três exceções: `usuario_setores`, de chave composta (`usuario_id`, `setor_id`), `convites`, com o `usuario_id` (no máximo um por conta), e `configuracoes`, com a própria `chave`. As rotas públicas usam o slug do setor e tokens, então nenhum ID fica exposto ao paciente.
+- **Únicas:** `usuarios.email`, `setores.slug`, `respostas.chave_idempotencia`, `refresh_tokens.token_hash`, `refresh_tokens.substituido_por_id`, `convites.token_hash`, `tv_telas.token_hash`, `comentarios.resposta_id` e `contatos_retorno.resposta_id` (no máximo um de cada por avaliação) e (`resposta_id`, `pergunta_id`) em `resposta_itens` (um item por pergunta em cada avaliação). Em `resposta_vinculos`, (`resposta_id`, `plantao_id`) com `NULLS NOT DISTINCT`: um vínculo por plantão, e no máximo um `NAO_VINCULADA`, o do plantão nulo.
 - **Escritas à mão no fim da migration**, porque o Prisma não as declara:
 
 | Restrição | Regra |
@@ -410,7 +420,7 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `senha_hash` | `text` | Não | | | Hash argon2id; a senha nunca é gravada |
 | `perfil` | `perfil` | Não | | | Define as permissões |
 | `ativo` | `boolean` | Não | `true` | | Desativar bloqueia o login e revoga as sessões |
-| `trocar_senha` | `boolean` | Não | `true` | | Senha provisória: troca obrigatória no próximo acesso |
+| `trocar_senha` | `boolean` | Não | `true` | | A pessoa ainda não criou a própria senha: ou tem um convite, ou uma senha provisória, com a troca obrigatória no próximo acesso |
 | `ultimo_login_em` | `timestamptz(3)` | Sim | | | |
 | `criado_em`, `atualizado_em` | `timestamptz(3)` | Não | agora | | |
 
@@ -431,6 +441,19 @@ Tipos como estão na migration. "Nulo" diz se a coluna aceita `NULL`. Todo insta
 | `expira_em` | `timestamptz(3)` | Não | | 7 dias depois da emissão |
 | `revogado_em` | `timestamptz(3)` | Sim | | Preenchido quando o token é usado (e trocado), no logout, na troca de senha ou na desativação da conta |
 | `substituido_por_id` | `integer` | Sim | FK → `refresh_tokens`, UK | O token que veio no lugar deste |
+
+### `convites`: o convite de quem ainda não criou a senha
+
+No máximo um por conta. Gerar outro substitui a linha; aceitar, desativar a conta ou redefinir a senha a apaga, na mesma transação da mudança.
+
+| Coluna | Tipo | Nulo | Padrão | Chave / restrição | Descrição |
+| --- | --- | --- | --- | --- | --- |
+| `usuario_id` | `integer` | Não | | PK, FK → `usuarios` | |
+| `token_hash` | `varchar(64)` | Não | | UK | SHA-256 do token do link; o token em si nunca é gravado |
+| `codigo_hash` | `varchar(64)` | Não | | | SHA-256 do token junto com o código de 6 números: sem o token, testar todos os códigos não leva a nada |
+| `tentativas` | `smallint` | Não | `0` | | Códigos errados; na quinta, o convite fica bloqueado |
+| `expira_em` | `timestamptz(3)` | Não | | | 72 horas depois de gerado |
+| `criado_em` | `timestamptz(3)` | Não | agora | | |
 
 ### `setores`: unidades com pesquisa própria
 
@@ -665,7 +688,7 @@ Os scripts ficam em [`prisma/`](../prisma/), o equivalente da pasta `database/` 
 
 | Script | Caminho | O que faz | Como rodar |
 | --- | --- | --- | --- |
-| Criação (DDL) | [`prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql) | A primeira migration, com os 6 tipos, as 14 tabelas, os índices, as chaves estrangeiras e, no fim, os `CHECK`s e o índice sobre `lower(nome)`. As seguintes mudam o modelo aos poucos, como a [`20261203210000_escalas`](../prisma/migrations/20261203210000_escalas/migration.sql), com as 4 tabelas e os 3 tipos das escalas | `pnpm db:deploy` (aplica as migrations pendentes) |
+| Criação (DDL) | [`prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql`](../prisma/migrations/20261121221631_modelo_de_dados_do_mvp/migration.sql) | A primeira migration, com os 6 tipos, as 14 tabelas, os índices, as chaves estrangeiras e, no fim, os `CHECK`s e o índice sobre `lower(nome)`. As seguintes mudam o modelo aos poucos, como a [`20261203210000_escalas`](../prisma/migrations/20261203210000_escalas/migration.sql), com as 4 tabelas e os 3 tipos das escalas, e a [`20261211150000_convites_de_usuario`](../prisma/migrations/20261211150000_convites_de_usuario/migration.sql), com a dos convites | `pnpm db:deploy` (aplica as migrations pendentes) |
 | Povoamento base | [`prisma/seed.ts`](../prisma/seed.ts) e [`prisma/seeds/base.ts`](../prisma/seeds/base.ts) | As 7 categorias, os 3 turnos da planilha de escala (Manhã, Tarde e Noite), as configurações padrão e o primeiro Super Admin, numa transação. Pode rodar de novo: só grava o que falta | `pnpm db:seed` |
 | Dados de demonstração | [`prisma/demonstracao.ts`](../prisma/demonstracao.ts) e [`prisma/seeds/demonstracao/`](../prisma/seeds/demonstracao/) | 6 setores com perguntas, 5 contas (uma por perfil e uma de primeiro acesso), 2 telas de TV, o histórico de avaliações até hoje, com pedidos de retorno nos quatro status, e uma escala confirmada na Internação e no Pronto Atendimento, com as avaliações ligadas à equipe do plantão, tudo inventado | `$env:DEMO_CONFIRM='satisfacao'; pnpm db:demo; Remove-Item Env:DEMO_CONFIRM` (exige o seed base) |
 

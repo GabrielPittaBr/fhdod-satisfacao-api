@@ -1,13 +1,18 @@
 import { Router } from 'express'
 import { authenticateComSenhaProvisoria } from '../../middlewares/authenticate'
-import { criarLimiteDaDemonstracao, criarLimiteDeLogin } from '../../middlewares/rate-limit'
+import {
+  criarLimiteDaDemonstracao,
+  criarLimiteDeLogin,
+  criarLimiteDoConvite,
+} from '../../middlewares/rate-limit'
 import { validate } from '../../middlewares/validate'
 import { authController } from './auth.controller'
-import { entrarNaDemonstracao, login, trocarSenha } from './auth.schemas'
+import { aceitarConvite, conferirConvite, entrarNaDemonstracao, login, trocarSenha } from './auth.schemas'
 
 /**
  * Rotas de /api/v1/auth. É uma função, e não um roteador pronto, porque o limite de tentativas do login
- * guarda um contador: cada app criado ganha o seu, e os testes não dividem tentativas entre si.
+ * guarda um contador: cada app criado ganha o seu, e os testes não dividem tentativas entre si. As duas rotas do
+ * convite dividem um contador só.
  *
  * O refresh e o logout não usam o `authenticate`: o refresh identifica a pessoa pelo cookie, e o logout
  * aceita o token de acesso ou o cookie, para funcionar mesmo depois que o token de acesso venceu.
@@ -17,6 +22,7 @@ import { entrarNaDemonstracao, login, trocarSenha } from './auth.schemas'
  */
 export function criarAuthRoutes(): Router {
   const router = Router()
+  const limiteDoConvite = criarLimiteDoConvite()
 
   router.post('/auth/login', criarLimiteDeLogin(), validate(login), authController.entrar)
   router.get('/auth/demonstracao', authController.contasDeDemonstracao)
@@ -34,6 +40,18 @@ export function criarAuthRoutes(): Router {
     authenticateComSenhaProvisoria,
     validate(trocarSenha),
     authController.trocarSenha,
+  )
+  router.post(
+    '/auth/convite/conferir',
+    limiteDoConvite,
+    validate(conferirConvite),
+    authController.conferirConvite,
+  )
+  router.post(
+    '/auth/convite/aceitar',
+    limiteDoConvite,
+    validate(aceitarConvite),
+    authController.aceitarConvite,
   )
 
   return router

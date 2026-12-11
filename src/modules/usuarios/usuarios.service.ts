@@ -2,16 +2,21 @@ import { autorDe } from '../../database/auditoria'
 import { traduzirErroDoPrisma } from '../../database/erros'
 import { AppError } from '../../shared/errors/app-error'
 import type { UsuarioAutenticado } from '../../shared/security/acesso'
+import { gerarConvite } from '../../shared/security/convite'
 import { protegerContaDeDemonstracao } from '../../shared/security/demonstracao'
 import { gerarHashDaSenha } from '../../shared/security/password'
 import { gerarSenhaProvisoria } from '../../shared/security/senha-provisoria'
+import { gerarTokenOpaco } from '../../shared/security/tokens'
 import { usuariosRepository } from './usuarios.repository'
 import {
+  MENSAGEM_CONVITE_DE_CONTA_INATIVA,
+  MENSAGEM_CONVITE_DE_QUEM_JA_TEM_SENHA,
   MENSAGEM_DESATIVAR_A_PROPRIA_CONTA,
   MENSAGEM_EMAIL_REPETIDO,
   MENSAGEM_MUDAR_O_PROPRIO_PERFIL,
   MENSAGEM_SETOR_INEXISTENTE,
   MENSAGEM_USUARIO_NAO_ENCONTRADO,
+  type ConviteDaConta,
   type DadosDaEdicaoDoUsuario,
   type DadosDoNovoUsuario,
   type Usuario,
@@ -34,6 +39,17 @@ async function buscarParaMudar(id: number): Promise<Usuario> {
   return usuario
 }
 
+/** O hash de um segredo que ninguém conhece: até a pessoa aceitar o convite, nenhuma senha entra na conta. */
+function hashDeNinguem(): Promise<string> {
+  return gerarHashDaSenha(gerarTokenOpaco())
+}
+
+/** O convite só cria a primeira senha de uma conta ativa: nas outras, 409 com o motivo. */
+function exigirContaSemSenha({ ativo, trocarSenha }: Usuario): void {
+  if (!trocarSenha) throw AppError.conflito(MENSAGEM_CONVITE_DE_QUEM_JA_TEM_SENHA)
+  if (!ativo) throw AppError.conflito(MENSAGEM_CONVITE_DE_CONTA_INATIVA)
+}
+
 function mesmaLista(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((id, indice) => id === b[indice])
 }
@@ -49,22 +65,24 @@ export const usuariosService = {
   },
 
   /**
-   * Cria a conta com uma senha provisória, que só aparece nesta resposta: o banco guarda o hash, e a troca é
-   * obrigatória no primeiro acesso. E-mail repetido dá 409.
+   * Cria a conta com um convite, cujo token e código só aparecem nesta resposta: o banco guarda os hashes. Até a
+   * pessoa o aceitar e criar a senha, o login da conta é recusado como o de qualquer senha errada. E-mail repetido
+   * dá 409.
    */
   async criar(
     usuario: UsuarioAutenticado,
     dados: DadosDoNovoUsuario,
     ip: string | null,
   ): Promise<UsuarioCriado> {
-    const senhaProvisoria = gerarSenhaProvisoria()
+    const { convite, registro } = gerarConvite()
     try {
       const criado = await usuariosRepository.criar(
         dados,
-        await gerarHashDaSenha(senhaProvisoria),
+        await hashDeNinguem(),
+        registro,
         autorDe(usuario, ip),
       )
-      return { usuario: criado, senhaProvisoria }
+      return { usuario: criado, convite }
     } catch (erro) {
       // O e-mail é a única coluna única que a criação preenche: o `P2002` só pode ser ele.
       throw traduzirErroDoPrisma(erro, { valorRepetido: AppError.conflito(MENSAGEM_EMAIL_REPETIDO) })
@@ -136,5 +154,20 @@ export const usuariosService = {
       autorDe(usuario, ip),
     )
     return senhaProvisoria
+  },
+
+  /**
+   * Gera outro convite para quem ainda não criou a senha. O convite anterior e a senha provisória, se houver, deixam
+   * de valer, e as sessões abertas caem. Devolve o token e o código, que só aparecem aqui.
+   */
+  async gerarConvite(usuario: UsuarioAutenticado, id: number, ip: string | null): Promise<ConviteDaConta> {
+    exigirContaSemSenha(await buscarParaMudar(id))
+    const { convite, registro } = gerarConvite()
+    if (!(await usuariosRepository.gerarConvite(id, await hashDeNinguem(), registro, autorDe(usuario, ip)))) {
+      // A pessoa aceitou o convite de antes, ou a conta foi desativada, depois da leitura.
+      exigirContaSemSenha(await buscarExistente(id))
+      throw AppError.conflito(MENSAGEM_CONVITE_DE_QUEM_JA_TEM_SENHA)
+    }
+    return { convite }
   },
 }

@@ -295,7 +295,7 @@ describe('as contas de demonstração, com a entrada ligada', () => {
     expect((await renovar(outra.refresh)).status).toBe(401)
   })
 
-  it('o Super Admin não edita, não muda os setores, não desativa e não redefine a senha delas', async () => {
+  it('o Super Admin não edita, não muda os setores, não desativa, não redefine a senha nem gera convite delas', async () => {
     const { contas, setores } = await criarContasDeDemonstracao()
     const { tokenAcesso } = await sessaoDaDemonstracao('SUPER_ADMIN')
     const gestor = `/api/v1/usuarios/${contas.GESTOR.id}`
@@ -306,6 +306,7 @@ describe('as contas de demonstração, com a entrada ligada', () => {
       await comToken(request(app).put(`${gestor}/setores`)).send({ setorIds: [setores.raioX.id] }),
       await comToken(request(app).patch(`${gestor}/status`)).send({ ativo: false }),
       await comToken(request(app).post(`${gestor}/redefinir-senha`)).send(),
+      await comToken(request(app).post(`${gestor}/convite`)).send(),
     ]
 
     for (const resposta of respostas) {

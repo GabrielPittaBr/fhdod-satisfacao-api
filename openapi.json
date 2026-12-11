@@ -38,6 +38,7 @@
         "enum": [
           "login",
           "troca_de_senha",
+          "aceite_de_convite",
           "criacao_de_pergunta",
           "edicao_de_pergunta",
           "reordenacao_de_perguntas",
@@ -57,6 +58,7 @@
           "alteracao_de_perfil",
           "alteracao_de_status_de_usuario",
           "redefinicao_de_senha",
+          "geracao_de_convite",
           "alteracao_de_setores_do_usuario",
           "criacao_de_setor",
           "edicao_de_setor",
@@ -657,6 +659,55 @@
           "setores"
         ],
         "description": "Uma conta da entrada de demonstração: a de um perfil, em que se entra sem a senha."
+      },
+      "ConviteConferido": {
+        "type": "object",
+        "properties": {
+          "nome": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "description": "O login da pessoa."
+          },
+          "expiraEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Até quando o convite vale, em UTC."
+          }
+        },
+        "required": [
+          "nome",
+          "email",
+          "expiraEm"
+        ],
+        "description": "De quem é o convite, depois do código certo."
+      },
+      "ConviteGerado": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Vai no link, depois do `#` (`/convite#<token>`), que o navegador não manda ao servidor. 64 caracteres, só letras e números.",
+            "example": "3f9a1c7e5b2d8046f1e3a5c7092b4d6e8f0a1b3c5d7e9f2041638597a0b2c4d6"
+          },
+          "codigoDeAcesso": {
+            "type": "string",
+            "description": "Os 6 números que a pessoa digita ao abrir o link. Vão separados do link.",
+            "example": "048213"
+          },
+          "expiraEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "72 horas depois da criação, em UTC."
+          }
+        },
+        "required": [
+          "token",
+          "codigoDeAcesso",
+          "expiraEm"
+        ],
+        "description": "O convite com que a pessoa cria a primeira senha, de uso único. O token e o código só aparecem nesta resposta: o banco guarda os hashes."
       },
       "DesfechoDoRetorno": {
         "type": "string",
@@ -3666,7 +3717,34 @@
           },
           "trocarSenha": {
             "type": "boolean",
-            "description": "Ainda com a senha provisória: a troca é obrigatória no próximo acesso."
+            "description": "A pessoa ainda não criou a própria senha: tem um convite ou está com a senha provisória, e a troca é obrigatória no próximo acesso."
+          },
+          "convite": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "situacao": {
+                "type": "string",
+                "enum": [
+                  "PENDENTE",
+                  "VENCIDO",
+                  "BLOQUEADO"
+                ],
+                "description": "`PENDENTE` ainda vale; `VENCIDO` passou do prazo; `BLOQUEADO` levou códigos errados demais. Nos dois últimos, só outro convite serve."
+              },
+              "expiraEm": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Até quando o convite vale, em UTC."
+              }
+            },
+            "required": [
+              "situacao",
+              "expiraEm"
+            ],
+            "description": "O convite que a pessoa ainda não aceitou; `null` se não há nenhum. Com `trocarSenha: true` e sem convite, a conta está com a senha provisória, ou o convite foi apagado quando ela foi desativada."
           },
           "setorIds": {
             "type": "array",
@@ -3691,6 +3769,7 @@
           "perfil",
           "ativo",
           "trocarSenha",
+          "convite",
           "setorIds",
           "ultimoLoginEm"
         ],
@@ -4530,6 +4609,308 @@
                   "erro": {
                     "codigo": "CONFLITO",
                     "mensagem": "Esta é uma conta de demonstração, usada por todos que testam o sistema: ela não pode ser alterada. Para testar, crie outra conta.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/convite/conferir": {
+      "post": {
+        "tags": [
+          "Autenticação"
+        ],
+        "summary": "Confere o convite, sem gastá-lo",
+        "description": "Rota pública, para a tela de criar a senha: com o token do link e o código certos, devolve de quem é o convite. Pode ser chamada várias vezes. O convite vale 72 horas, e 5 códigos errados, somados os das duas rotas, o bloqueiam. Nenhum dado da conta sai antes do código certo.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "O que vem depois do `#` no link do convite. Um que não existe, mesmo fora do formato, dá o mesmo 404.",
+                    "example": "3f9a1c7e5b2d8046f1e3a5c7092b4d6e8f0a1b3c5d7e9f2041638597a0b2c4d6"
+                  },
+                  "codigoDeAcesso": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$",
+                    "description": "Os 6 números que vieram separados do link. Fora do formato, não conta como tentativa.",
+                    "example": "048213"
+                  }
+                },
+                "required": [
+                  "token",
+                  "codigoDeAcesso"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O convite vale.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "nome": "Ana Souza",
+                    "email": "ana.souza@hospital.com.br",
+                    "expiraEm": "2026-11-23T11:42:05.120Z"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/ConviteConferido"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: código errado, com as tentativas que restam, ou fora do formato, que não conta como tentativa.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "codigoDeAcesso",
+                        "mensagem": "Código incorreto. Restam 3 tentativas."
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: o token não existe, ou o convite venceu, foi bloqueado, já foi usado, foi trocado por outro ou é de uma conta inativa, sempre com a mesma mensagem.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Este convite não vale mais. Peça outro a quem enviou.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LIMITE_ATINGIDO`: depois de 20 falhas em 15 minutos no mesmo IP, somadas as duas rotas do convite.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "LIMITE_ATINGIDO",
+                    "mensagem": "Muitas tentativas. Espere 15 minutos e tente de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/convite/aceitar": {
+      "post": {
+        "tags": [
+          "Autenticação"
+        ],
+        "summary": "Cria a senha pelo convite e entra",
+        "description": "Rota pública. Confere o token e o código de novo, grava a primeira senha da pessoa e abre a sessão como o login, com o token de acesso no corpo e o refresh no cookie. O convite é gasto aqui, e só aqui. O aceite vai para a auditoria, com a própria pessoa como autora.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "O que vem depois do `#` no link do convite. Um que não existe, mesmo fora do formato, dá o mesmo 404.",
+                    "example": "3f9a1c7e5b2d8046f1e3a5c7092b4d6e8f0a1b3c5d7e9f2041638597a0b2c4d6"
+                  },
+                  "codigoDeAcesso": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$",
+                    "description": "Os 6 números que vieram separados do link. Fora do formato, não conta como tentativa.",
+                    "example": "048213"
+                  },
+                  "novaSenha": {
+                    "type": "string",
+                    "minLength": 10,
+                    "description": "A primeira senha da pessoa: pelo menos 10 caracteres, com letras e números."
+                  }
+                },
+                "required": [
+                  "token",
+                  "codigoDeAcesso",
+                  "novaSenha"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Senha criada e sessão aberta.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "O refresh token novo, no cookie `refresh_token`. O banco guarda só o hash dele.",
+                "schema": {
+                  "type": "string",
+                  "example": "refresh_token=<token>; Max-Age=604800; Path=/api/v1/auth; HttpOnly; Secure; SameSite=Strict"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "tokenAcesso": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIn0.assinatura"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "tokenAcesso": {
+                          "type": "string",
+                          "description": "JWT de 15 minutos. O front o guarda só em memória e o envia em `Authorization: Bearer <token>`."
+                        }
+                      },
+                      "required": [
+                        "tokenAcesso"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: código errado, com as tentativas que restam (em `codigoDeAcesso`), ou senha fora da regra (em `novaSenha`), que não gasta o convite nem conta como tentativa.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "codigoDeAcesso",
+                        "mensagem": "Código incorreto. Restam 3 tentativas."
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: o token não existe, ou o convite venceu, foi bloqueado, já foi usado, foi trocado por outro ou é de uma conta inativa, sempre com a mesma mensagem.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Este convite não vale mais. Peça outro a quem enviou.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LIMITE_ATINGIDO`: depois de 20 falhas em 15 minutos no mesmo IP, somadas as duas rotas do convite.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "LIMITE_ATINGIDO",
+                    "mensagem": "Muitas tentativas. Espere 15 minutos e tente de novo.",
                     "detalhes": [],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
                   }
@@ -9199,7 +9580,7 @@
           "Usuários"
         ],
         "summary": "Contas do painel",
-        "description": "Ativas e inativas, em ordem alfabética e sem paginação.",
+        "description": "Ativas e inativas, em ordem alfabética e sem paginação. O `convite` diz só a situação e o prazo: o token e o código aparecem uma vez, na resposta que os cria.",
         "security": [
           {
             "tokenAcesso": []
@@ -9219,6 +9600,7 @@
                       "perfil": "GESTOR",
                       "ativo": true,
                       "trocarSenha": false,
+                      "convite": null,
                       "setorIds": [
                         1,
                         4
@@ -9232,6 +9614,10 @@
                       "perfil": "OUVIDORIA",
                       "ativo": true,
                       "trocarSenha": true,
+                      "convite": {
+                        "situacao": "PENDENTE",
+                        "expiraEm": "2026-11-23T11:42:05.120Z"
+                      },
                       "setorIds": [],
                       "ultimoLoginEm": null
                     },
@@ -9242,6 +9628,7 @@
                       "perfil": "VISUALIZADOR",
                       "ativo": false,
                       "trocarSenha": false,
+                      "convite": null,
                       "setorIds": [
                         2
                       ],
@@ -9326,8 +9713,8 @@
         "tags": [
           "Usuários"
         ],
-        "summary": "Cria uma conta com senha provisória",
-        "description": "A conta nasce ativa, sem setores e com a troca de senha obrigatória no primeiro acesso. A senha provisória só aparece nesta resposta, que não fica em cache (`Cache-Control: no-store`). Os setores são definidos em `PUT /usuarios/{id}/setores`. A criação vai para a auditoria, sem a senha.",
+        "summary": "Cria uma conta e o convite para a pessoa criar a senha",
+        "description": "A conta nasce ativa, sem setores e sem senha: até a pessoa aceitar o convite, o login dela dá o 401 de sempre. O convite vale 72 horas e uma vez só, e o token e o código só aparecem nesta resposta, que não fica em cache (`Cache-Control: no-store`). O sistema não envia nada: quem criou a conta manda o link (`/convite#<token>`) e passa o código separado. Os setores são definidos em `PUT /usuarios/{id}/setores`. A criação vai para a auditoria, sem o convite.",
         "security": [
           {
             "tokenAcesso": []
@@ -9381,10 +9768,18 @@
                       "perfil": "GESTOR",
                       "ativo": true,
                       "trocarSenha": true,
+                      "convite": {
+                        "situacao": "PENDENTE",
+                        "expiraEm": "2026-11-23T11:42:05.120Z"
+                      },
                       "setorIds": [],
                       "ultimoLoginEm": null
                     },
-                    "senhaProvisoria": "Kp7m-Qx3r-Tz9w"
+                    "convite": {
+                      "token": "3f9a1c7e5b2d8046f1e3a5c7092b4d6e8f0a1b3c5d7e9f2041638597a0b2c4d6",
+                      "codigoDeAcesso": "048213",
+                      "expiraEm": "2026-11-23T11:42:05.120Z"
+                    }
                   }
                 },
                 "schema": {
@@ -9396,15 +9791,13 @@
                         "usuario": {
                           "$ref": "#/components/schemas/Usuario"
                         },
-                        "senhaProvisoria": {
-                          "type": "string",
-                          "description": "Gerada pela API e mostrada só nesta resposta: o banco guarda o hash. Segue a regra de senha, e a troca é obrigatória no primeiro acesso.",
-                          "example": "Kp7m-Qx3r-Tz9w"
+                        "convite": {
+                          "$ref": "#/components/schemas/ConviteGerado"
                         }
                       },
                       "required": [
                         "usuario",
-                        "senhaProvisoria"
+                        "convite"
                       ]
                     }
                   },
@@ -9574,6 +9967,7 @@
                     "perfil": "GESTOR",
                     "ativo": true,
                     "trocarSenha": false,
+                    "convite": null,
                     "setorIds": [
                       1,
                       4
@@ -9890,7 +10284,7 @@
           "Usuários"
         ],
         "summary": "Ativa ou desativa uma conta",
-        "description": "Nada é apagado. Desativar derruba na hora todas as sessões da pessoa, que não entra mais até ser ativada de novo. A mudança vai para a auditoria.",
+        "description": "Nada é apagado, a não ser o convite que a pessoa ainda não aceitou. Desativar derruba na hora todas as sessões da pessoa, que não entra mais até ser ativada de novo. A mudança vai para a auditoria.",
         "security": [
           {
             "tokenAcesso": []
@@ -10054,7 +10448,7 @@
           "Usuários"
         ],
         "summary": "Gera outra senha provisória",
-        "description": "Para quem esqueceu a senha: a senha de antes deixa de valer, a troca passa a ser obrigatória no próximo acesso e as sessões da pessoa caem. A senha nova só aparece nesta resposta, que não fica em cache. A redefinição vai para a auditoria, sem a senha.",
+        "description": "Para quem esqueceu a senha: a senha de antes deixa de valer, a troca passa a ser obrigatória no próximo acesso, as sessões da pessoa caem e o convite, se houver, deixa de valer. A senha nova só aparece nesta resposta, que não fica em cache. A redefinição vai para a auditoria, sem a senha.",
         "security": [
           {
             "tokenAcesso": []
@@ -10091,7 +10485,7 @@
                       "properties": {
                         "senhaProvisoria": {
                           "type": "string",
-                          "description": "Gerada pela API e mostrada só nesta resposta: o banco guarda o hash. Segue a regra de senha, e a troca é obrigatória no primeiro acesso.",
+                          "description": "Gerada pela API e mostrada só nesta resposta: o banco guarda o hash. Segue a regra de senha, e a troca é obrigatória no próximo acesso.",
                           "example": "Kp7m-Qx3r-Tz9w"
                         }
                       },
@@ -10192,6 +10586,183 @@
                   "erro": {
                     "codigo": "CONFLITO",
                     "mensagem": "Esta é uma conta de demonstração, usada por todos que testam o sistema: ela não pode ser alterada. Para testar, crie outra conta.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/usuarios/{id}/convite": {
+      "post": {
+        "tags": [
+          "Usuários"
+        ],
+        "summary": "Gera outro convite",
+        "description": "Para quem ainda não criou a senha e perdeu o link ou o código, deixou o convite vencer ou o bloqueou. O convite anterior e a senha provisória, se houver, deixam de valer, e as sessões da pessoa caem. O token e o código só aparecem nesta resposta, que não fica em cache. Vai para a auditoria, sem nenhum dos dois.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "example": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Convite gerado.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "convite": {
+                      "token": "3f9a1c7e5b2d8046f1e3a5c7092b4d6e8f0a1b3c5d7e9f2041638597a0b2c4d6",
+                      "codigoDeAcesso": "048213",
+                      "expiraEm": "2026-11-23T11:42:05.120Z"
+                    }
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "convite": {
+                          "$ref": "#/components/schemas/ConviteGerado"
+                        }
+                      },
+                      "required": [
+                        "convite"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: dados inválidos, com um item em `detalhes` para cada campo errado.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "contato.telefone",
+                        "mensagem": "Telefone com DDD, só números"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `usuarios:gerenciar` (só o Super Admin a tem) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: não existe usuário com este ID.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Usuário não encontrado.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONFLITO`: a pessoa já criou a própria senha, a conta está desativada, ou a conta é uma das da entrada de demonstração, com ela ligada no servidor.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "CONFLITO",
+                    "mensagem": "Esta pessoa já criou a senha dela. Se ela esqueceu, use \"Redefinir senha\".",
                     "detalhes": [],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
                   }

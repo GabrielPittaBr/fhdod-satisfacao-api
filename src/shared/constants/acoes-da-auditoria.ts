@@ -7,6 +7,7 @@ export const ACOES_DA_AUDITORIA = [
   // Acesso de quem usa o painel.
   'login',
   'troca_de_senha',
+  'aceite_de_convite',
   // Perguntas do setor.
   'criacao_de_pergunta',
   'edicao_de_pergunta',
@@ -30,6 +31,7 @@ export const ACOES_DA_AUDITORIA = [
   'alteracao_de_perfil',
   'alteracao_de_status_de_usuario',
   'redefinicao_de_senha',
+  'geracao_de_convite',
   'alteracao_de_setores_do_usuario',
   // Setores.
   'criacao_de_setor',

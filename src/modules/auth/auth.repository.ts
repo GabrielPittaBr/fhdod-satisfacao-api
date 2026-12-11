@@ -1,5 +1,9 @@
+import { timingSafeEqual } from 'node:crypto'
 import { linhaDeAuditoria, type Autor } from '../../database/auditoria'
 import { prisma } from '../../database/prisma'
+import type { Prisma } from '../../generated/prisma/client'
+import { enxergaTodosOsSetores } from '../../shared/constants/perfis'
+import { situacaoDoConvite, TENTATIVAS_DO_CONVITE } from '../../shared/rules/convite'
 
 /** Um refresh token novo: o hash vai para o banco; o token em claro, só para o cookie. */
 export interface NovoRefresh {
@@ -10,6 +14,79 @@ export interface NovoRefresh {
 
 // Linhas da auditoria: `acao` diz o que aconteceu, e `entidade` e `entidadeId`, a linha de que tabela.
 const ENTIDADE_USUARIO = 'usuarios'
+
+/**
+ * Trava a conta até o fim da transação, sem mudar nada, como um `UPDATE` a travaria. Tudo o que cria, troca, usa ou
+ * apaga o convite começa por ela, aqui e no `usuarios.repository.ts`: assim, as mudanças entram uma de cada vez, e
+ * nunca em ordens diferentes, que travariam uma à outra.
+ */
+async function travarConta(tx: Prisma.TransactionClient, usuarioId: number): Promise<void> {
+  await tx.$executeRaw`SELECT 1 FROM usuarios WHERE id = ${usuarioId} FOR NO KEY UPDATE`
+}
+
+/** Os hashes do token e do código que a pessoa mandou. */
+export interface HashesDoConvite {
+  tokenHash: string
+  codigoHash: string
+}
+
+const CAMPOS_DO_CONVITE = {
+  usuarioId: true,
+  codigoHash: true,
+  tentativas: true,
+  expiraEm: true,
+  usuario: {
+    select: {
+      nome: true,
+      email: true,
+      perfil: true,
+      ativo: true,
+      trocarSenha: true,
+      setores: { select: { setorId: true } },
+    },
+  },
+} satisfies Prisma.ConviteSelect
+
+type ConviteGravado = Prisma.ConviteGetPayload<{ select: typeof CAMPOS_DO_CONVITE }>
+
+export type ConferenciaDoConvite =
+  | { resultado: 'CERTO'; convite: ConviteGravado }
+  | { resultado: 'CODIGO_ERRADO'; restantes: number }
+  /** Não existe, venceu, foi bloqueado ou é de uma conta inativa ou que já tem a senha. */
+  | { resultado: 'NAO_VALE' }
+
+/**
+ * Confere o token e o código com a conta travada e conta a tentativa errada. Devolve o resultado em vez de lançar o
+ * erro: lançado dentro da transação, ele desfaria a contagem.
+ */
+async function conferirNaTransacao(
+  tx: Prisma.TransactionClient,
+  { tokenHash, codigoHash }: HashesDoConvite,
+): Promise<ConferenciaDoConvite> {
+  const achado = await tx.convite.findUnique({ where: { tokenHash }, select: { usuarioId: true } })
+  if (!achado) return { resultado: 'NAO_VALE' }
+  await travarConta(tx, achado.usuarioId)
+
+  // Lido de novo, agora com a conta travada: outro pedido pode ter usado, trocado ou bloqueado o convite.
+  const convite = await tx.convite.findUnique({ where: { tokenHash }, select: CAMPOS_DO_CONVITE })
+  if (
+    !convite ||
+    !convite.usuario.ativo ||
+    !convite.usuario.trocarSenha ||
+    situacaoDoConvite(convite) !== 'PENDENTE'
+  ) {
+    return { resultado: 'NAO_VALE' }
+  }
+  if (!timingSafeEqual(Buffer.from(convite.codigoHash), Buffer.from(codigoHash))) {
+    const { tentativas } = await tx.convite.update({
+      where: { tokenHash },
+      data: { tentativas: { increment: 1 } },
+      select: { tentativas: true },
+    })
+    return { resultado: 'CODIGO_ERRADO', restantes: TENTATIVAS_DO_CONVITE - tentativas }
+  }
+  return { resultado: 'CERTO', convite }
+}
 
 export const authRepository = {
   /**
@@ -154,23 +231,33 @@ export const authRepository = {
 
   /**
    * Troca de senha, tudo ou nada: grava o hash novo, desliga a obrigação de trocar, revoga todas as sessões,
-   * abre a sessão nova de quem trocou e registra na auditoria, dizendo se a troca veio sem a senha atual.
+   * abre a sessão nova de quem trocou e registra na auditoria, dizendo se a troca veio sem a senha atual. Devolve
+   * `false`, sem mudar nada, se a conta tem um convite (a senha provisória com que a pessoa entrou já não vale, e a
+   * primeira senha só se cria por ele) ou se o `trocarSenha` não é mais o de quando a sessão foi conferida: a pessoa
+   * criou a senha pelo convite nesse meio tempo, e a sessão provisória de antes não a troca por outra.
    */
   async trocarSenha(
     senhaHash: string,
+    trocarSenha: boolean,
     refresh: NovoRefresh,
     autor: Autor,
     dados: { semSenhaAtual: boolean },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { usuarioId } = refresh
-    await prisma.$transaction([
-      prisma.usuario.update({ where: { id: usuarioId }, data: { senhaHash, trocarSenha: false } }),
-      prisma.refreshToken.updateMany({
+    return prisma.$transaction(async (tx) => {
+      await travarConta(tx, usuarioId)
+      if ((await tx.convite.count({ where: { usuarioId } })) > 0) return false
+      const { count } = await tx.usuario.updateMany({
+        where: { id: usuarioId, trocarSenha },
+        data: { senhaHash, trocarSenha: false },
+      })
+      if (count === 0) return false
+      await tx.refreshToken.updateMany({
         where: { usuarioId, revogadoEm: null },
         data: { revogadoEm: new Date() },
-      }),
-      prisma.refreshToken.create({ data: refresh }),
-      prisma.auditoria.create({
+      })
+      await tx.refreshToken.create({ data: refresh })
+      await tx.auditoria.create({
         data: linhaDeAuditoria(autor, {
           acao: 'troca_de_senha',
           entidade: ENTIDADE_USUARIO,
@@ -178,7 +265,48 @@ export const authRepository = {
           dados,
           setores: [],
         }),
-      }),
-    ])
+      })
+      return true
+    })
+  },
+
+  /** Confere o convite sem gastá-lo; só a tentativa errada fica gravada. */
+  conferirConvite(hashes: HashesDoConvite): Promise<ConferenciaDoConvite> {
+    return prisma.$transaction((tx) => conferirNaTransacao(tx, hashes))
+  },
+
+  /**
+   * Aceita o convite, tudo ou nada: confere de novo e, com o código certo, grava a senha e o último login, desliga a
+   * obrigação de trocar, apaga o convite, abre a sessão e registra na auditoria, com a própria pessoa como autora.
+   */
+  aceitarConvite(
+    hashes: HashesDoConvite,
+    {
+      senhaHash,
+      refresh,
+      ip,
+    }: { senhaHash: string; refresh: Omit<NovoRefresh, 'usuarioId'>; ip: string | null },
+  ): Promise<ConferenciaDoConvite> {
+    return prisma.$transaction(async (tx) => {
+      const conferencia = await conferirNaTransacao(tx, hashes)
+      if (conferencia.resultado !== 'CERTO') return conferencia
+      const { usuarioId, usuario } = conferencia.convite
+      await tx.usuario.update({
+        where: { id: usuarioId },
+        data: { senhaHash, trocarSenha: false, ultimoLoginEm: new Date() },
+      })
+      await tx.convite.delete({ where: { usuarioId } })
+      await tx.refreshToken.create({ data: { usuarioId, ...refresh } })
+      const setores = enxergaTodosOsSetores(usuario.perfil)
+        ? []
+        : usuario.setores.map(({ setorId }) => setorId)
+      await tx.auditoria.create({
+        data: linhaDeAuditoria(
+          { usuarioId, ip, setores },
+          { acao: 'aceite_de_convite', entidade: ENTIDADE_USUARIO, entidadeId: usuarioId, setores: [] },
+        ),
+      })
+      return conferencia
+    })
   },
 }

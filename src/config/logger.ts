@@ -14,6 +14,8 @@ export const CHAVES_OCULTAS = [
   'senhaProvisoria',
   'tokenAcesso',
   'tokenComplemento',
+  // O código do convite. O nome não é só `codigo` porque esse é o código de erro da API, que fica legível no log.
+  'codigoDeAcesso',
   'token',
   'telefone',
   // O que foi conversado com o paciente num pedido de retorno: as ligações, a devolução e o encerramento.

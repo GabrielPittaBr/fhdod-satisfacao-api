@@ -21,6 +21,7 @@ flowchart LR
 | `Usuario` | `usuarios` | auth, usuarios (e o `UPDATE` do último login) |
 | `UsuarioSetor` | `usuario_setores` | usuarios (leitura também pelo auth) |
 | `RefreshToken` | `refresh_tokens` | auth, usuarios |
+| `Convite` | `convites` | usuarios (cria, troca e apaga), auth (confere e aceita) |
 | `Setor` | `setores` | setores, pesquisa, perguntas, usuarios, auth, exportacao; nas junções do SQL dos relatórios |
 | `Categoria` | `categorias` | categorias, perguntas; nas junções do SQL |
 | `Turno` | `turnos` | turnos, pesquisa, exportacao; nas junções do SQL |
@@ -40,7 +41,7 @@ Um por módulo, em `src/modules/<modulo>/<modulo>.repository.ts`, cada um um obj
 
 | Repositório | Funções | Operações do Prisma | SQL puro | Transação |
 | --- | --- | --- | --- | --- |
-| [auth](../src/modules/auth/auth.repository.ts) | `buscarParaLogin`, `buscarParaAutenticar`, `buscarSenhaHash`, `buscarSetores`, `registrarLogin`, `buscarRefresh`, `trocarRefresh`, `revogarSessoes`, `trocarSenha` | `usuario` (find, update), `refreshToken` (create, find, update, updateMany), `setor.findMany`, `auditoria.create` | `UPDATE usuarios SET ultimo_login_em` | Login (sessão + último login + auditoria), troca do refresh, troca de senha |
+| [auth](../src/modules/auth/auth.repository.ts) | `buscarParaLogin`, `buscarParaAutenticar`, `buscarSenhaHash`, `buscarSetores`, `registrarLogin`, `buscarRefresh`, `trocarRefresh`, `revogarSessoes`, `trocarSenha`, `conferirConvite`, `aceitarConvite` | `usuario` (find, update, updateMany), `refreshToken` (create, find, update, updateMany), `convite` (findUnique, update, delete, count), `setor.findMany`, `auditoria.create` | `UPDATE usuarios SET ultimo_login_em`; `SELECT ... FOR NO KEY UPDATE` na conta, antes de mexer no convite | Login (sessão + último login + auditoria), troca do refresh, troca de senha, conferência do convite (a tentativa errada fica gravada), aceite (senha + sessão + fim do convite + auditoria) |
 | [auditoria](../src/modules/auditoria/auditoria.repository.ts) | `listar`, `pessoas`, `usuarios`, `setores`, `categorias`, `perguntas`, `turnos`, `telas` | `usuario`, `setor`, `categoria`, `pergunta`, `turno` e `tvTela` (findMany, para os nomes) | O registro de ações e o total; quem aparece nele | Lista + total |
 | [categorias](../src/modules/categorias/categorias.repository.ts) | `listar`, `criar`, `editar` | `categoria` (findMany, aggregate da maior ordem, create, findUnique, update), `auditoria.create` | — | Mudança + auditoria |
 | [configuracoes](../src/modules/configuracoes/configuracoes.repository.ts) | `ler`, `mudar` | `configuracao` (findMany, pelo `lerConfiguracoes`, e upsert de cada chave que mudou), `auditoria.create` | `LOCK TABLE configuracoes` | Trava da tabela, leitura do antes, conferência da ordem dos limites, mudança e auditoria |
@@ -54,7 +55,7 @@ Um por módulo, em `src/modules/<modulo>/<modulo>.repository.ts`, cada um um obj
 | [setores](../src/modules/setores/setores.repository.ts) | `listar`, `criar`, `editar`, `alterarStatus` | `setor` (findMany, create, findUnique, update, updateMany, count), `auditoria.create` | — | Mudança + auditoria |
 | [turnos](../src/modules/turnos/turnos.repository.ts) | `listar`, `criar`, `editar` | `turno` (findMany, aggregate, create, findUnique, update), `auditoria.create` | — | Mudança + auditoria |
 | [tv-wall](../src/modules/tv-wall/tv-wall.repository.ts) | `listar`, `criar`, `alterarStatus`, `buscarPeloToken`, `registrarAcesso` | `tvTela` (findMany, create, updateMany, count, findUnique), `auditoria.create` | `UPDATE tv_telas SET ultimo_acesso_em` | Mudança + auditoria |
-| [usuarios](../src/modules/usuarios/usuarios.repository.ts) | `listar`, `buscar`, `criar`, `editar`, `setoresExistem`, `definirSetores`, `alterarStatus`, `redefinirSenha` | `usuario` (find, create, update), `usuarioSetor` (createMany, deleteMany), `refreshToken.updateMany`, `setor.count`, `auditoria.create` | — | Mudança + auditoria; setores trocados juntos; desativação ou nova senha + revogação das sessões |
+| [usuarios](../src/modules/usuarios/usuarios.repository.ts) | `listar`, `buscar`, `criar`, `editar`, `setoresExistem`, `definirSetores`, `alterarStatus`, `redefinirSenha`, `gerarConvite` | `usuario` (find, create, update, updateMany), `usuarioSetor` (createMany, deleteMany), `convite` (create, upsert, deleteMany), `refreshToken.updateMany`, `setor.count`, `auditoria.create` | — | Mudança + auditoria; conta + convite; setores trocados juntos; desativação, nova senha ou outro convite + revogação das sessões |
 
 - **Os dois `UPDATE` em SQL** (último login e último acesso da TV) existem para não mexer no `atualizado_em`, que o Prisma atualiza sozinho em todo `update` e que marca a última mudança no **cadastro**, não o acesso.
 - **Os indicadores da TV** não têm consulta própria: o `tv-wall.service` chama o `dashboardService`, então a TV usa as mesmas consultas do dashboard.

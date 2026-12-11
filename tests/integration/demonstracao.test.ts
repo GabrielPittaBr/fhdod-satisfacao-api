@@ -27,6 +27,7 @@ import { hojeEmBrasilia, somarDias } from '../../src/shared/rules/calendario'
 import { classificarNota } from '../../src/shared/rules/classificar-nota'
 import { telefoneValido } from '../../src/shared/rules/telefone'
 import { decifrar } from '../../src/shared/security/crypto'
+import { gerarConvite } from '../../src/shared/security/convite'
 import { senhaConfere } from '../../src/shared/security/password'
 import { hashDoToken } from '../../src/shared/security/tokens'
 import { criarPergunta } from '../factories/perguntas'
@@ -596,6 +597,10 @@ describe('dados de demonstração: rodar de novo', () => {
       where: { email: 'luana@fhdod.example' },
       data: { trocarSenha: false, senhaHash: 'trocada', ativo: false, setores: { deleteMany: {} } },
     })
+    await prisma.usuario.update({
+      where: { email: 'luana@fhdod.example' },
+      data: { convite: { create: gerarConvite().registro } },
+    })
     await prisma.usuario.update({ where: { email: 'marta@fhdod.example' }, data: { perfil: 'VISUALIZADOR' } })
     await prisma.tvTela.updateMany({ data: { ativa: false, ultimoAcessoEm: AGORA } })
 
@@ -637,9 +642,14 @@ describe('dados de demonstração: rodar de novo', () => {
 
     const luana = await prisma.usuario.findUniqueOrThrow({
       where: { email: 'luana@fhdod.example' },
-      include: { setores: true },
+      include: { setores: true, convite: true },
     })
-    expect(luana).toMatchObject({ trocarSenha: true, ativo: true, setores: [expect.anything()] })
+    expect(luana).toMatchObject({
+      trocarSenha: true,
+      ativo: true,
+      convite: null,
+      setores: [expect.anything()],
+    })
     await expect(senhaConfere(luana.senhaHash, 'provisoria-2026')).resolves.toBe(true)
     await expect(
       prisma.usuario.findUnique({ where: { email: 'marta@fhdod.example' } }),
