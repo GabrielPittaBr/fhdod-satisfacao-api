@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { lerConfiguracoes } from '../../../src/database/configuracoes'
 import { refazerVinculos } from '../../../src/database/vinculos'
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client'
-import { CHAVE_DAS_SUGESTOES_DO_COMENTARIO } from '../../../src/shared/constants/configuracoes'
+import {
+  CHAVE_DAS_SUGESTOES_DO_COMENTARIO,
+  CHAVES_COM_FAIXA,
+  CONFIGURACOES_PADRAO,
+} from '../../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../../src/shared/rules/calendario'
 import { MENSAGEM_SENHA_FRACA, senhaSegueARegra } from '../../../src/shared/rules/senha'
 import { finalDoTelefone } from '../../../src/shared/rules/telefone'
@@ -148,8 +152,9 @@ async function categoriasDoSeedBase(tx: Prisma.TransactionClient): Promise<Map<N
  * Rodar de novo substitui tudo o que é da demonstração, sem duplicar: os setores são achados pelo slug, as contas
  * pelo e-mail e as telas pelo token, e voltam ao que está em `dados.ts`, com os mesmos IDs; as perguntas e as
  * avaliações dos seis setores, também as respondidas depois, são apagadas e geradas de novo até a data de hoje.
- * As contas voltam com a senha de demonstração, e as sessões delas são encerradas. O que não é da demonstração
- * (outros setores, contas e telas, as categorias, os turnos e as configurações) fica como está.
+ * As contas voltam com a senha de demonstração, e as sessões delas são encerradas. As sugestões do comentário voltam
+ * às de `dados.ts`, e as configurações da tela do painel (os tempos do totem), ao padrão. O que não é da demonstração
+ * (outros setores, contas e telas, as categorias, os turnos e as outras configurações) fica como está.
  *
  * Roda numa transação: se algo falhar, nada fica pela metade.
  */
@@ -197,6 +202,13 @@ export async function semearDemonstracao(
         create: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO, ...sugestoesDoComentario },
         update: sugestoesDoComentario,
       })
+
+      // O que muda na tela de configurações volta ao padrão: na demonstração pública, qualquer visitante entra
+      // como Super Admin.
+      for (const chave of CHAVES_COM_FAIXA) {
+        const padrao = { valor: CONFIGURACOES_PADRAO[chave], atualizadoPorId: null }
+        await tx.configuracao.upsert({ where: { chave }, create: { chave, ...padrao }, update: padrao })
+      }
       const setorIds = [...setores.values()]
 
       // As avaliações e as perguntas dos setores saem e voltam do zero (os itens, os comentários e os pedidos de
