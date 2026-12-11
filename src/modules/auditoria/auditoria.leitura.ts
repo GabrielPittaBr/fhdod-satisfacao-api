@@ -101,6 +101,11 @@ const DO_SETOR = [campo('nome'), campo('slug'), campo('descricao')]
 const DA_CATEGORIA = [campo('nome'), campo('ativa')]
 const DO_TURNO = [campo('nome'), campo('horaInicio'), campo('horaFim')]
 const DA_TELA = [campo('nome')]
+/** As configurações que mudam pelo painel, gravadas pela chave da tabela; os tempos, em segundos. */
+const DAS_CONFIGURACOES = [
+  campo('totemReinicioSegundos', { chave: 'totem_reinicio_segundos' }),
+  campo('totemInatividadeSegundos', { chave: 'totem_inatividade_segundos' }),
+]
 
 /** Como ler as mudanças de cada ação. */
 type Leitura =
@@ -162,6 +167,7 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   criacao_de_tela_de_tv: { tipo: 'criacao', campos: DA_TELA },
   alteracao_de_status_de_tela_de_tv: { tipo: 'situacao', campo: 'ativa' },
   exclusao_de_tela_de_tv: NADA,
+  edicao_de_configuracoes: { tipo: 'edicao', campos: DAS_CONFIGURACOES },
   importacao_de_escala: NADA,
   confirmacao_de_escala: NADA,
 }

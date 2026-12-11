@@ -132,6 +132,38 @@ describe('montarAcao', () => {
     })
   })
 
+  it('os tempos do totem: cada um com os segundos de antes e de depois, só o que mudou, sem alvo', () => {
+    const daConfiguracao = (antes: object, depois: object) =>
+      montarAcao(
+        linha({
+          acao: 'edicao_de_configuracoes',
+          entidade: 'configuracoes',
+          entidadeId: null,
+          setoresDaAcao: [],
+          dados: { antes, depois },
+        }),
+        NOMES,
+        { comIp: false },
+      )
+
+    expect(
+      daConfiguracao({ totem_inatividade_segundos: 60 }, { totem_inatividade_segundos: 45 }),
+    ).toMatchObject({
+      alvo: null,
+      setores: [],
+      mudancas: [{ campo: 'totemInatividadeSegundos', antes: 60, depois: 45 }],
+    })
+    expect(
+      daConfiguracao(
+        { totem_reinicio_segundos: 15, totem_inatividade_segundos: 60 },
+        { totem_reinicio_segundos: 10, totem_inatividade_segundos: 90 },
+      ).mudancas,
+    ).toEqual([
+      { campo: 'totemReinicioSegundos', antes: 15, depois: 10 },
+      { campo: 'totemInatividadeSegundos', antes: 60, depois: 90 },
+    ])
+  })
+
   it('as sugestões do comentário gravadas antes, por setor, continuam sobre o setor', () => {
     const vazias = { ELOGIO: [], RECLAMACAO: [], SUGESTAO: [], OUTRO: [] }
     const acao = montarAcao(

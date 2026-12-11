@@ -68,10 +68,11 @@
           "criacao_de_tela_de_tv",
           "alteracao_de_status_de_tela_de_tv",
           "exclusao_de_tela_de_tv",
+          "edicao_de_configuracoes",
           "importacao_de_escala",
           "confirmacao_de_escala"
         ],
-        "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone` e as do atendimento dos pedidos de retorno (assumir, registrar a ligação, devolver e encerrar), do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin."
+        "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone` e as do atendimento dos pedidos de retorno (assumir, registrar a ligação, devolver e encerrar), do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno, tela de TV e configurações, do Super Admin."
       },
       "AcaoRegistrada": {
         "type": "object",
@@ -135,7 +136,7 @@
               "id",
               "nome"
             ],
-            "description": "Sobre o quê; `null` nas exportações, que não são de um registro."
+            "description": "Sobre o quê; `null` nas exportações e nas configurações, que não são de um registro."
           },
           "setores": {
             "type": "array",
@@ -353,9 +354,11 @@
           "horaInicio",
           "horaFim",
           "ativa",
-          "ativo"
+          "ativo",
+          "totemReinicioSegundos",
+          "totemInatividadeSegundos"
         ],
-        "description": "O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); `perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo. `sugestoes` são as do motivo da nota ruim de uma pergunta, e `sugestoesDeElogio`, `sugestoesDeReclamacao`, `sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor."
+        "description": "O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); `perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo. `sugestoes` são as do motivo da nota ruim de uma pergunta, e `sugestoesDeElogio`, `sugestoesDeReclamacao`, `sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor. `totemReinicioSegundos` e `totemInatividadeSegundos` são os tempos do totem, em segundos."
       },
       "Canal": {
         "type": "string",
@@ -514,6 +517,59 @@
             "consentimento": true
           }
         }
+      },
+      "ConfiguracaoNumerica": {
+        "type": "object",
+        "properties": {
+          "valor": {
+            "type": "integer",
+            "description": "O que vale agora."
+          },
+          "padrao": {
+            "type": "integer",
+            "description": "O que vale enquanto ninguém muda."
+          },
+          "minimo": {
+            "type": "integer",
+            "description": "O menor valor aceito."
+          },
+          "maximo": {
+            "type": "integer",
+            "description": "O maior valor aceito."
+          }
+        },
+        "required": [
+          "valor",
+          "padrao",
+          "minimo",
+          "maximo"
+        ],
+        "description": "Um número das configurações, com o padrão e a faixa aceita (as duas pontas valem), para a tela mostrá-los sem repeti-los no código."
+      },
+      "Configuracoes": {
+        "type": "object",
+        "properties": {
+          "totem": {
+            "type": "object",
+            "properties": {
+              "reinicioSegundos": {
+                "$ref": "#/components/schemas/ConfiguracaoNumerica"
+              },
+              "inatividadeSegundos": {
+                "$ref": "#/components/schemas/ConfiguracaoNumerica"
+              }
+            },
+            "required": [
+              "reinicioSegundos",
+              "inatividadeSegundos"
+            ],
+            "description": "Os tempos do totem, em segundos, os mesmos em todos os aparelhos. `reinicioSegundos`: quanto o agradecimento fica na tela antes de a pesquisa recomeçar. `inatividadeSegundos`: quanto tempo sem toque até o totem perguntar se a pessoa ainda está lá."
+          }
+        },
+        "required": [
+          "totem"
+        ],
+        "description": "As configurações que mudam pelo painel."
       },
       "ContaDeDemonstracao": {
         "type": "object",
@@ -14660,6 +14716,281 @@
         }
       }
     },
+    "/api/v1/configuracoes": {
+      "get": {
+        "tags": [
+          "Configurações"
+        ],
+        "summary": "Configurações que mudam pelo painel",
+        "description": "Os tempos do totem, cada um com o valor de agora, o padrão e a faixa aceita. Enquanto ninguém os muda, o valor é o padrão. Os limites de nota e o tamanho dos textos ainda não mudam por aqui; a pergunta de 0 a 10 e as sugestões do comentário têm as próprias rotas, em Perguntas.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As configurações.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "totem": {
+                      "reinicioSegundos": {
+                        "valor": 15,
+                        "padrao": 15,
+                        "minimo": 10,
+                        "maximo": 15
+                      },
+                      "inatividadeSegundos": {
+                        "valor": 60,
+                        "padrao": 60,
+                        "minimo": 30,
+                        "maximo": 300
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Configuracoes"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `configuracoes:gerenciar` (só o Super Admin a tem) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Configurações"
+        ],
+        "summary": "Muda as configurações",
+        "description": "Recebe só o que muda, pelo menos uma configuração, e devolve todas, como ficaram. O totem recebe os tempos na abertura da pesquisa: a mudança vale na próxima, e a que já está na tela continua com os antigos. Nenhuma avaliação gravada e nenhum indicador dependem deles. A mudança vai para a auditoria, com o antes e o depois; um pedido que não muda nada não grava.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "totem": {
+                    "type": "object",
+                    "properties": {
+                      "reinicioSegundos": {
+                        "type": "integer",
+                        "minimum": 10,
+                        "maximum": 15,
+                        "description": "Quantos segundos o agradecimento fica na tela do totem. Sem o campo, não muda.",
+                        "example": 15
+                      },
+                      "inatividadeSegundos": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 300,
+                        "description": "Quantos segundos sem toque até o \"Ainda está aí?\". Sem o campo, não muda.",
+                        "example": 60
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Só os tempos que mudam, pelo menos um."
+                  }
+                },
+                "required": [
+                  "totem"
+                ],
+                "additionalProperties": false,
+                "example": {
+                  "totem": {
+                    "reinicioSegundos": 12
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "As configurações, como ficaram.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "totem": {
+                      "reinicioSegundos": {
+                        "valor": 12,
+                        "padrao": 15,
+                        "minimo": 10,
+                        "maximo": 15
+                      },
+                      "inatividadeSegundos": {
+                        "valor": 60,
+                        "padrao": 60,
+                        "minimo": 30,
+                        "maximo": 300
+                      }
+                    }
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Configuracoes"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: valor fora da faixa, quebrado ou que não é número (no campo, como `totem.reinicioSegundos`, com a faixa na mensagem), nenhuma configuração no pedido ou uma que não existe.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "totem.reinicioSegundos",
+                        "mensagem": "Use um número inteiro de segundos, de 10 a 15"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `configuracoes:gerenciar` (só o Super Admin a tem) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auditoria": {
       "get": {
         "tags": [
@@ -14715,7 +15046,7 @@
               "$ref": "#/components/schemas/AcaoDaAuditoria"
             },
             "required": false,
-            "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone` e as do atendimento dos pedidos de retorno (assumir, registrar a ligação, devolver e encerrar), do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno e tela de TV, do Super Admin.",
+            "description": "O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone` e as do atendimento dos pedidos de retorno (assumir, registrar a ligação, devolver e encerrar), do Super Admin e da Ouvidoria; as de usuário, setor, categoria, turno, tela de TV e configurações, do Super Admin.",
             "name": "acao",
             "in": "query"
           },

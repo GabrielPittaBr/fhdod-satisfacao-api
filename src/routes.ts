@@ -2,6 +2,7 @@ import { Router } from 'express'
 import auditoriaRoutes from './modules/auditoria/auditoria.routes'
 import { criarAuthRoutes } from './modules/auth/auth.routes'
 import categoriasRoutes from './modules/categorias/categorias.routes'
+import configuracoesRoutes from './modules/configuracoes/configuracoes.routes'
 import contatosRoutes from './modules/contatos/contatos.routes'
 import dashboardRoutes from './modules/dashboard/dashboard.routes'
 import escalasRoutes from './modules/escalas/escalas.routes'
@@ -33,6 +34,7 @@ export function criarRotas(): Router {
   routes.use(dashboardRoutes)
   routes.use(exportacaoRoutes)
   routes.use(tvWallRoutes)
+  routes.use(configuracoesRoutes)
   routes.use(auditoriaRoutes)
   routes.use(escalasRoutes)
   return routes

@@ -44,6 +44,8 @@ export const ACOES_DA_AUDITORIA = [
   'criacao_de_tela_de_tv',
   'alteracao_de_status_de_tela_de_tv',
   'exclusao_de_tela_de_tv',
+  // Configurações do sistema.
+  'edicao_de_configuracoes',
   // Escalas.
   'importacao_de_escala',
   'confirmacao_de_escala',
