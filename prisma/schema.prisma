@@ -150,6 +150,7 @@ model Usuario {
 
   setores                UsuarioSetor[]
   refreshTokens          RefreshToken[]
+  convite                Convite?
   contatosResponsavel    ContatoRetorno[]
   contatosHistorico      ContatoHistorico[]
   telasCriadas           TvTela[]
@@ -189,6 +190,22 @@ model RefreshToken {
 
   @@index([usuarioId])
   @@map("refresh_tokens")
+}
+
+/// O convite com que a pessoa cria a primeira senha (ticket 36): no máximo um por conta. Guarda só os hashes; o do
+/// código é calculado junto com o token. Aceito, trocado, com a conta desativada ou a senha redefinida, sai daqui.
+model Convite {
+  usuarioId  Int      @id @map("usuario_id")
+  tokenHash  String   @unique @map("token_hash") @db.VarChar(64)
+  codigoHash String   @map("codigo_hash") @db.VarChar(64)
+  /// Códigos errados até agora: com 5, o convite fica bloqueado.
+  tentativas Int      @default(0) @db.SmallInt
+  expiraEm   DateTime @map("expira_em") @db.Timestamptz(3)
+  criadoEm   DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@map("convites")
 }
 
 // ---------- Cadastros ----------

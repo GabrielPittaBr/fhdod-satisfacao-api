@@ -116,7 +116,7 @@ const DAS_CONFIGURACOES = [
 /** Como ler as mudanças de cada ação. */
 type Leitura =
   /**
-   * Nada mudou num registro: o login, as senhas, a revelação do telefone. A exclusão de uma tela de TV também:
+   * Nada mudou num registro: o login, as senhas, o convite, a revelação do telefone. A exclusão de uma tela de TV também:
    * o que a tela era fica em `dados`, e o nome dela, no alvo. O atendimento de um pedido de retorno guarda em
    * `dados` os status e o resultado ou o desfecho, sem os textos; quem pode ver o pedido os lê no histórico dele. Nas escalas, a importação e a confirmação guardam
    * em `dados` o arquivo, o tipo, a data de início e as contagens, e os setores ficam nos setores da ação; as
@@ -140,6 +140,7 @@ const EXPORTACAO: Leitura = { tipo: 'exportacao' }
 const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   login: NADA,
   troca_de_senha: NADA,
+  aceite_de_convite: NADA,
   criacao_de_pergunta: { tipo: 'criacao', campos: DA_PERGUNTA },
   edicao_de_pergunta: { tipo: 'edicao', campos: DA_PERGUNTA },
   reordenacao_de_perguntas: { tipo: 'troca', campo: campo('ordem', { cadastro: 'perguntas' }) },
@@ -159,6 +160,7 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   alteracao_de_perfil: { tipo: 'troca', campo: campo('perfil') },
   alteracao_de_status_de_usuario: { tipo: 'situacao', campo: 'ativo' },
   redefinicao_de_senha: NADA,
+  geracao_de_convite: NADA,
   alteracao_de_setores_do_usuario: {
     tipo: 'troca',
     campo: campo('setores', { cadastro: 'setores', emOrdemAlfabetica: true }),

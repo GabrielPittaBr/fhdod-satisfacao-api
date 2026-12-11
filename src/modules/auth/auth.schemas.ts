@@ -15,6 +15,13 @@ export const MENSAGEM_SENHA_ATUAL_ERRADA = 'A senha atual não confere.'
 export const MENSAGEM_SENHA_ATUAL_FALTANDO = 'Digite a senha atual'
 export const MENSAGEM_SENHA_IGUAL_A_ATUAL = 'A nova senha precisa ser diferente da atual.'
 export const MENSAGEM_SENHA_IGUAL_A_PROVISORIA = 'A nova senha precisa ser diferente da provisória.'
+export const MENSAGEM_CONVITE_NAO_VALE = 'Este convite não vale mais. Peça outro a quem enviou.'
+
+/** O erro do código do convite, com as tentativas que ainda restam; sem nenhuma, o convite acabou de ser bloqueado. */
+export function mensagemDoCodigoErrado(restantes: number): string {
+  if (restantes === 0) return 'Código incorreto. O convite foi bloqueado: peça outro a quem enviou.'
+  return `Código incorreto. ${restantes === 1 ? 'Resta 1 tentativa.' : `Restam ${restantes} tentativas.`}`
+}
 
 /**
  * A sessão aberta com a senha provisória dura 30 minutos, e a renovação não estica o prazo: ela só serve para
@@ -79,6 +86,11 @@ export type Sessao = z.output<typeof sessaoSchema>
 
 // ---------- PATCH /auth/senha ----------
 
+const novaSenhaSchema = z
+  .string()
+  .min(SENHA_MINIMO, MENSAGEM_SENHA_FRACA)
+  .refine(temLetrasENumeros, MENSAGEM_SENHA_FRACA)
+
 const trocarSenhaBody = z
   .object({
     senhaAtual: z
@@ -91,15 +103,11 @@ const trocarSenhaBody = z
           'no `/auth/me`), no primeiro acesso ou depois de "Redefinir senha": a pessoa acabou de digitá-la no ' +
           'login. Se vier, é conferida. Nas outras contas é obrigatória.',
       }),
-    novaSenha: z
-      .string()
-      .min(SENHA_MINIMO, MENSAGEM_SENHA_FRACA)
-      .refine(temLetrasENumeros, MENSAGEM_SENHA_FRACA)
-      .meta({
-        description:
-          `Pelo menos ${SENHA_MINIMO} caracteres, com letras e números, e diferente da atual. A API a confere ` +
-          'contra a senha gravada, também quando a senha atual não vem.',
-      }),
+    novaSenha: novaSenhaSchema.meta({
+      description:
+        `Pelo menos ${SENHA_MINIMO} caracteres, com letras e números, e diferente da atual. A API a confere ` +
+        'contra a senha gravada, também quando a senha atual não vem.',
+    }),
   })
   .refine(({ senhaAtual, novaSenha }) => novaSenha !== senhaAtual, {
     path: ['novaSenha'],
@@ -109,6 +117,47 @@ const trocarSenhaBody = z
 export const trocarSenha = { body: trocarSenhaBody }
 
 export type DadosDaTrocaDeSenha = z.output<typeof trocarSenhaBody>
+
+// ---------- POST /auth/convite/conferir e /auth/convite/aceitar ----------
+
+const conferirConviteBody = z.object({
+  token: z.string().meta({
+    description:
+      'O que vem depois do `#` no link do convite. Um que não existe, mesmo fora do formato, dá o mesmo 404.',
+    example: '3f9a1c7e5b2d8046f1e3a5c7092b4d6e8f0a1b3c5d7e9f2041638597a0b2c4d6',
+  }),
+  codigoDeAcesso: z
+    .string()
+    .regex(/^\d{6}$/, 'Digite os 6 números do código')
+    .meta({
+      description: 'Os 6 números que vieram separados do link. Fora do formato, não conta como tentativa.',
+      example: '048213',
+    }),
+})
+
+export const conferirConvite = { body: conferirConviteBody }
+
+export type CredenciaisDoConvite = z.output<typeof conferirConviteBody>
+
+export const conviteConferidoSchema = z
+  .object({
+    nome: z.string(),
+    email: z.string().meta({ description: 'O login da pessoa.' }),
+    expiraEm: z.iso.datetime().meta({ description: 'Até quando o convite vale, em UTC.' }),
+  })
+  .meta({ id: 'ConviteConferido', description: 'De quem é o convite, depois do código certo.' })
+
+export type ConviteConferido = z.output<typeof conviteConferidoSchema>
+
+const aceitarConviteBody = conferirConviteBody.extend({
+  novaSenha: novaSenhaSchema.meta({
+    description: `A primeira senha da pessoa: pelo menos ${SENHA_MINIMO} caracteres, com letras e números.`,
+  }),
+})
+
+export const aceitarConvite = { body: aceitarConviteBody }
+
+export type DadosDoAceiteDoConvite = z.output<typeof aceitarConviteBody>
 
 // ---------- GET e POST /auth/demonstracao ----------
 

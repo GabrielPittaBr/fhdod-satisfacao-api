@@ -4,7 +4,6 @@ import { createApp } from '../../src/app'
 import { prisma } from '../../src/database/prisma'
 import type { Usuario, UsuarioCriado } from '../../src/modules/usuarios/usuarios.schemas'
 import { senhaSegueARegra } from '../../src/shared/rules/senha'
-import { senhaConfere } from '../../src/shared/security/password'
 import { emitirTokenDeAcesso } from '../../src/shared/security/tokens'
 import { criarSetor } from '../factories/setores'
 import { criarUsuario, SENHA_DE_TESTE, type DadosDoUsuario } from '../factories/usuarios'
@@ -110,6 +109,7 @@ describe('permissões', () => {
       ['put', `/usuarios/${alvo.id}/setores`, { setorIds: [] }],
       ['patch', `/usuarios/${alvo.id}/status`, { ativo: false }],
       ['post', `/usuarios/${alvo.id}/redefinir-senha`, undefined],
+      ['post', `/usuarios/${alvo.id}/convite`, undefined],
     ] as const
 
     for (const [metodo, caminho, corpo] of rotas) {
@@ -178,6 +178,7 @@ describe('GET /usuarios', () => {
         perfil: 'OUVIDORIA',
         ativo: true,
         trocarSenha: true,
+        convite: null,
         setorIds: [],
         ultimoLoginEm: null,
       },
@@ -188,6 +189,7 @@ describe('GET /usuarios', () => {
         perfil: 'GESTOR',
         ativo: true,
         trocarSenha: false,
+        convite: null,
         setorIds: [raioX.id, laboratorio.id],
         ultimoLoginEm: ultimoLogin?.toISOString(),
       },
@@ -198,6 +200,7 @@ describe('GET /usuarios', () => {
         perfil: 'VISUALIZADOR',
         ativo: false,
         trocarSenha: false,
+        convite: null,
         setorIds: [],
         ultimoLoginEm: null,
       },
@@ -210,7 +213,7 @@ describe('GET /usuarios', () => {
 describe('POST /usuarios', () => {
   const NOVO = { nome: '  Ana Souza ', email: 'Ana.Souza@Hospital.com.br', perfil: 'GESTOR' }
 
-  it('cria a conta com senha provisória: 201, e-mail em minúsculas, troca obrigatória e a senha só nesta resposta', async () => {
+  it('cria a conta com o convite: 201, e-mail em minúsculas, troca obrigatória e o convite só nesta resposta', async () => {
     const admin = await superAdmin()
 
     const resposta = await pedir('post', '/usuarios', admin.token).send({
@@ -221,7 +224,8 @@ describe('POST /usuarios', () => {
 
     expect(resposta.status).toBe(201)
     expect(resposta.headers['cache-control']).toBe('no-store')
-    const { usuario, senhaProvisoria } = dadosDe<UsuarioCriado>(resposta)
+    const { usuario, convite } = dadosDe<UsuarioCriado>(resposta)
+    expect(Object.keys(dadosDe<UsuarioCriado>(resposta))).toEqual(['usuario', 'convite'])
     expect(usuario).toEqual({
       id: usuario.id,
       nome: 'Ana Souza',
@@ -229,17 +233,15 @@ describe('POST /usuarios', () => {
       perfil: 'GESTOR',
       ativo: true,
       trocarSenha: true,
+      convite: { situacao: 'PENDENTE', expiraEm: convite.expiraEm },
       setorIds: [],
       ultimoLoginEm: null,
     })
-    expect(senhaSegueARegra(senhaProvisoria)).toBe(true)
-
-    // O banco guarda só o hash, e a senha não volta em nenhuma outra resposta.
-    const { senhaHash } = await prisma.usuario.findUniqueOrThrow({ where: { id: usuario.id } })
-    expect(senhaHash).not.toContain(senhaProvisoria)
-    await expect(senhaConfere(senhaHash, senhaProvisoria)).resolves.toBe(true)
-    const lista = await pedir('get', '/usuarios', admin.token)
-    expect(JSON.stringify(lista.body)).not.toContain(senhaProvisoria)
+    expect(convite).toEqual({
+      token: expect.stringMatching(/^[0-9a-f]{64}$/),
+      codigoDeAcesso: expect.stringMatching(/^\d{6}$/),
+      expiraEm: expect.any(String),
+    })
 
     expect(await auditoria()).toEqual([
       {
@@ -252,37 +254,14 @@ describe('POST /usuarios', () => {
         setoresDoAutor: [],
       },
     ])
-    expect(JSON.stringify(await prisma.auditoria.findMany())).not.toContain(senhaProvisoria)
 
-    // Cada conta ganha a sua senha.
+    // Cada conta ganha o seu convite.
     const outra = await pedir('post', '/usuarios', admin.token).send({
       nome: 'Bruno Lima',
       email: 'bruno.lima@hospital.com.br',
       perfil: 'VISUALIZADOR',
     })
-    expect(dadosDe<UsuarioCriado>(outra).senhaProvisoria).not.toBe(senhaProvisoria)
-  })
-
-  it('a senha provisória entra no primeiro acesso, que pede a troca antes de abrir o painel', async () => {
-    const { token } = await superAdmin()
-    const criada = await pedir('post', '/usuarios', token).send(NOVO)
-    const { senhaProvisoria } = dadosDe<UsuarioCriado>(criada)
-
-    const primeiroAcesso = await sessaoDe('ana.souza@hospital.com.br', senhaProvisoria)
-
-    const sessao = await pedir('get', '/auth/me', primeiroAcesso.tokenAcesso)
-    expect(sessao.status).toBe(200)
-    expect(sessao.body.data.usuario).toMatchObject({ email: 'ana.souza@hospital.com.br', trocarSenha: true })
-    const painel = await pedir('get', '/setores', primeiroAcesso.tokenAcesso)
-    expect(painel.status).toBe(403)
-    expect(erroDe(painel).mensagem).toBe(MENSAGEM_SENHA_PROVISORIA)
-
-    const troca = await pedir('patch', '/auth/senha', primeiroAcesso.tokenAcesso).send({
-      senhaAtual: senhaProvisoria,
-      novaSenha: 'minha-senha-nova-42',
-    })
-    expect(troca.status).toBe(204)
-    expect((await pedir('get', '/setores', primeiroAcesso.tokenAcesso)).status).toBe(200)
+    expect(dadosDe<UsuarioCriado>(outra).convite.token).not.toBe(convite.token)
   })
 
   it('e-mail repetido, mesmo com outras maiúsculas ou de uma conta inativa: 409, sem criar nada', async () => {

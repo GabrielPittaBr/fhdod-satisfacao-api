@@ -73,6 +73,21 @@ export function criarLimiteDeLogin(): RequestHandler {
 }
 
 /**
+ * Convite: depois de 20 falhas em 15 minutos no mesmo IP, a próxima recebe 429. Conferir e aceitar dividem um
+ * contador só, e o que dá certo não conta. É a segunda tranca: os códigos errados de cada convite são contados no
+ * banco, porque este contador zera a cada reinício e, na Vercel, não é o mesmo em todas as instâncias.
+ */
+export function criarLimiteDoConvite(): RequestHandler {
+  return limitarTentativas({
+    janelaMs: QUINZE_MINUTOS_MS,
+    maximo: 20,
+    soFalhas: true,
+    chave: (req) => ipKeyGenerator(req.ip ?? ''),
+    mensagem: 'Muitas tentativas. Espere 15 minutos e tente de novo.',
+  })
+}
+
+/**
  * Entrada de demonstração: até 100 entradas a cada 15 minutos por IP; a seguinte recebe 429. Cada entrada grava
  * uma sessão e uma linha na auditoria, e o limite segura um robô sem barrar uma turma que testa o sistema junta,
  * atrás do mesmo IP da escola.

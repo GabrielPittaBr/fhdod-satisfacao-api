@@ -41,6 +41,6 @@ GRANT SELECT (id, contato_id, evento, status_anterior, status_novo, resultado, u
   ON contato_historico TO banca_leitura;
 GRANT SELECT (id, nome, ativa, ultimo_acesso_em, criado_por_id, criado_em, atualizado_em)
   ON tv_telas TO banca_leitura;
--- refresh_tokens fica de fora: só tem sessões e hashes.
+-- refresh_tokens e convites ficam de fora: só têm sessões, convites e hashes.
 
 COMMIT;

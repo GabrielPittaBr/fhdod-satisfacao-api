@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { idNoCorpo, idParams } from '../../shared/http/parametros'
+import { HORAS_DO_CONVITE, SITUACOES_DO_CONVITE } from '../../shared/rules/convite'
 import { perfilSchema } from '../auth/auth.schemas'
 
 export const MENSAGEM_USUARIO_NAO_ENCONTRADO = 'Usuário não encontrado.'
@@ -7,6 +8,10 @@ export const MENSAGEM_EMAIL_REPETIDO = 'Já existe um usuário com este e-mail.'
 export const MENSAGEM_DESATIVAR_A_PROPRIA_CONTA = 'Você não pode desativar a própria conta.'
 export const MENSAGEM_MUDAR_O_PROPRIO_PERFIL = 'Você não pode mudar o próprio perfil.'
 export const MENSAGEM_SETOR_INEXISTENTE = 'Um dos setores escolhidos não existe.'
+export const MENSAGEM_CONVITE_DE_CONTA_INATIVA =
+  'Esta conta está desativada. Ative a conta para gerar o convite.'
+export const MENSAGEM_CONVITE_DE_QUEM_JA_TEM_SENHA =
+  'Esta pessoa já criou a senha dela. Se ela esqueceu, use "Redefinir senha".'
 
 const NOME_MINIMO = 3
 const NOME_MAXIMO = 100
@@ -23,6 +28,20 @@ const nomeSchema = z
     example: 'Ana Souza',
   })
 
+const conviteDoUsuarioSchema = z
+  .object({
+    situacao: z.enum(SITUACOES_DO_CONVITE).meta({
+      description:
+        '`PENDENTE` ainda vale; `VENCIDO` passou do prazo; `BLOQUEADO` levou códigos errados demais. Nos dois ' +
+        'últimos, só outro convite serve.',
+    }),
+    expiraEm: z.iso.datetime().meta({ description: 'Até quando o convite vale, em UTC.' }),
+  })
+  .meta({
+    id: 'ConviteDoUsuario',
+    description: 'A situação do convite de uma conta, sem o token e sem o código.',
+  })
+
 export const usuarioSchema = z
   .object({
     id: z.number().int(),
@@ -31,7 +50,14 @@ export const usuarioSchema = z
     perfil: perfilSchema,
     ativo: z.boolean().meta({ description: 'A conta inativa não entra no painel, e as sessões dela caem.' }),
     trocarSenha: z.boolean().meta({
-      description: 'Ainda com a senha provisória: a troca é obrigatória no próximo acesso.',
+      description:
+        'A pessoa ainda não criou a própria senha: tem um convite ou está com a senha provisória, e a troca é ' +
+        'obrigatória no próximo acesso.',
+    }),
+    convite: conviteDoUsuarioSchema.nullable().meta({
+      description:
+        'O convite que a pessoa ainda não aceitou; `null` se não há nenhum. Com `trocarSenha: true` e sem ' +
+        'convite, a conta está com a senha provisória, ou o convite foi apagado quando ela foi desativada.',
     }),
     setorIds: z.array(z.number().int()).meta({
       description:
@@ -50,9 +76,30 @@ export type Usuario = z.output<typeof usuarioSchema>
 const senhaProvisoriaSchema = z.string().meta({
   description:
     'Gerada pela API e mostrada só nesta resposta: o banco guarda o hash. Segue a regra de senha, e a troca é ' +
-    'obrigatória no primeiro acesso.',
+    'obrigatória no próximo acesso.',
   example: 'Kp7m-Qx3r-Tz9w',
 })
+
+const conviteGeradoSchema = z
+  .object({
+    token: z.string().meta({
+      description:
+        'Vai no link, depois do `#` (`/convite#<token>`), que o navegador não manda ao servidor. 64 caracteres, ' +
+        'só letras e números.',
+      example: '3f9a1c7e5b2d8046f1e3a5c7092b4d6e8f0a1b3c5d7e9f2041638597a0b2c4d6',
+    }),
+    codigoDeAcesso: z.string().meta({
+      description: 'Os 6 números que a pessoa digita ao abrir o link. Vão separados do link.',
+      example: '048213',
+    }),
+    expiraEm: z.iso.datetime().meta({ description: `${HORAS_DO_CONVITE} horas depois da criação, em UTC.` }),
+  })
+  .meta({
+    id: 'ConviteGerado',
+    description:
+      'O convite com que a pessoa cria a primeira senha, de uso único. O token e o código só aparecem nesta ' +
+      'resposta: o banco guarda os hashes.',
+  })
 
 // ---------- POST /usuarios ----------
 
@@ -75,7 +122,7 @@ export type DadosDoNovoUsuario = z.output<typeof criarUsuarioBody>
 
 export const usuarioCriadoSchema = z.object({
   usuario: usuarioSchema,
-  senhaProvisoria: senhaProvisoriaSchema,
+  convite: conviteGeradoSchema,
 })
 
 export type UsuarioCriado = z.output<typeof usuarioCriadoSchema>
@@ -119,3 +166,11 @@ export const alterarStatusDoUsuario = { params: idParams, body: statusBody }
 export const redefinirSenhaDoUsuario = { params: idParams }
 
 export const senhaRedefinidaSchema = z.object({ senhaProvisoria: senhaProvisoriaSchema })
+
+// ---------- POST /usuarios/:id/convite ----------
+
+export const gerarConviteDoUsuario = { params: idParams }
+
+export const conviteDaContaSchema = z.object({ convite: conviteGeradoSchema })
+
+export type ConviteDaConta = z.output<typeof conviteDaContaSchema>
