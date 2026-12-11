@@ -30,7 +30,7 @@ Cada necessidade vem do pedido do hospital ou de uma regra do plano, e cada uma 
 | Perfis e setores de cada pessoa do painel | Níveis de acesso por setor | `usuarios.perfil` e a tabela `usuario_setores` |
 | Sessões revogáveis | Segurança do login | `refresh_tokens`, só com o hash, e a cadeia de substituição |
 | Rastro de quem fez o quê | Segurança e LGPD | `auditoria`, com os detalhes em `jsonb` |
-| Limites de nota e tempos do totem ajustáveis | Regras "Notas baixas" e "Totem" | `configuracoes`, uma linha por chave, com o valor em `jsonb` |
+| Limites de nota e tempos do totem ajustáveis | Regras "Notas baixas" e "Totem" | `configuracoes`, uma linha por chave, com o valor em `jsonb` e quem o mudou |
 | Frases prontas para o paciente não precisar escrever | Regra "Sugestões de resposta" | `perguntas.sugestoes` (`text[]`), as do motivo, e `setores.sugestoes_do_comentario` (`jsonb`), uma lista por tipo de comentário |
 | Nada se perde quando um cadastro sai de uso | Histórico das respostas | Exclusão lógica (`ativo`/`ativa`) em setores, perguntas, categorias e usuários |
 
@@ -565,9 +565,11 @@ Uma linha por passo, que nenhuma rota edita nem apaga; o `id` dá a ordem.
 | Coluna | Tipo | Nulo | Chave / restrição | Descrição |
 | --- | --- | --- | --- | --- |
 | `chave` | `text` | Não | PK | `nps_limite_baixa`, `totem_reinicio_segundos`... (lista em `src/shared/constants/configuracoes.ts`) |
-| `valor` | `jsonb` | Não | | Número ou texto |
-| `atualizado_por_id` | `integer` | Sim | FK → `usuarios` | |
+| `valor` | `jsonb` | Não | | Número, texto ou, nas sugestões do comentário, um objeto com as listas |
+| `atualizado_por_id` | `integer` | Sim | FK → `usuarios` | Quem mudou pelo painel; nulo no valor do seed |
 | `atualizado_em` | `timestamptz(3)` | Não | | |
+
+Uma chave que falta, ou com valor de outro tipo, vale o padrão. Os dois tempos do totem mudam pelo `PATCH /configuracoes`, dentro da faixa (`totem_reinicio_segundos` de 10 a 15 e `totem_inatividade_segundos` de 30 a 300). As faixas ficam ao lado dos padrões, no código, e não num `CHECK`: a coluna é a mesma para todas as chaves.
 
 ### `auditoria`: ações sensíveis
 

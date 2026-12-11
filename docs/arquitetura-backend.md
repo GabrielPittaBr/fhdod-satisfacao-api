@@ -39,8 +39,8 @@ flowchart LR
 | [`src/routes.ts`](../src/routes.ts) | Junta os roteadores dos módulos em `/api/v1` |
 | [`src/config/`](../src/config/) | `env.ts` (variáveis validadas com Zod ao iniciar), `logger.ts` (pino), `openapi.ts` (o documento OpenAPI) |
 | [`src/middlewares/`](../src/middlewares/) | `request-id`, `http-logger`, `rate-limit`, `authenticate`, `tv-token`, `authorize`, `setor-scope`, `validate`, `not-found`, `error-handler` |
-| [`src/modules/`](../src/modules/) | 16 módulos: `auditoria`, `auth`, `categorias`, `contatos`, `dashboard`, `docs`, `escalas`, `exportacao`, `health`, `perguntas`, `pesquisa`, `respostas`, `setores`, `turnos`, `tv-wall`, `usuarios` |
-| [`src/shared/`](../src/shared/) | `constants/` (perfis, permissões, configurações), `errors/` (`AppError`), `http/` (paginação, filtros, download), `rules/` (NPS, classificação, médias, ranking, calendário), `security/` (cifra, senha, tokens, escopo) |
+| [`src/modules/`](../src/modules/) | 17 módulos: `auditoria`, `auth`, `categorias`, `configuracoes`, `contatos`, `dashboard`, `docs`, `escalas`, `exportacao`, `health`, `perguntas`, `pesquisa`, `respostas`, `setores`, `turnos`, `tv-wall`, `usuarios` |
+| [`src/shared/`](../src/shared/) | `constants/` (perfis, permissões, configurações com os padrões e as faixas), `errors/` (`AppError`), `http/` (paginação, filtros, download), `rules/` (NPS, classificação, médias, ranking, calendário), `security/` (cifra, senha, tokens, escopo) |
 | [`src/database/`](../src/database/) | O cliente Prisma único e os auxiliares de banco |
 | `src/generated/prisma/` | Cliente gerado pelo Prisma; não se edita |
 
@@ -159,7 +159,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | --- | --- |
 | Telefone cifrado com AES-256-GCM, mascarado nas telas, revelado só com `contatos:ver`, a quem assumiu o pedido (ou ao Super Admin), e sempre auditado. Os textos do atendimento só saem nas rotas dos contatos | [`crypto.ts`](../src/shared/security/crypto.ts), módulo `contatos` |
 | Logs sem dados sensíveis: `authorization`, `cookie`, tokens, senhas, `telefone` e os textos do atendimento são trocados por `[oculto]` em qualquer nível do objeto | [`src/config/logger.ts`](../src/config/logger.ts) |
-| Auditoria de login, troca e redefinição de senha, mudanças em usuários, perguntas, sugestões do comentário, setores, categorias, turnos e telas de TV, exportações, telefones revelados e o atendimento dos pedidos de retorno (sem os textos), com o registro só para leitura: o Super Admin vê tudo, com o IP, e o Gestor, as ações das pessoas dos seus setores, sem o IP | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria`, módulo `auditoria` |
+| Auditoria de login, troca e redefinição de senha, mudanças em usuários, perguntas, sugestões do comentário, setores, categorias, turnos, telas de TV e configurações, exportações, telefones revelados e o atendimento dos pedidos de retorno (sem os textos), com o registro só para leitura: o Super Admin vê tudo, com o IP, e o Gestor, as ações das pessoas dos seus setores, sem o IP | [`src/database/auditoria.ts`](../src/database/auditoria.ts), tabela `auditoria`, módulo `auditoria` |
 | HTTPS no Caddy; `helmet` com os cabeçalhos de segurança; `x-powered-by` desligado; CORS só para a origem configurada | Infra, [`src/app.ts`](../src/app.ts) |
 | TV sem dados pessoais: o endpoint da TV nem devolve comentários | Módulo `tv-wall` |
 | IP do paciente nunca gravado | Modelo de dados |
