@@ -29,7 +29,7 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-Tv-Token",
-        "description": "O token do link da tela, o que vem depois do `#` em `/tv#<token>`, devolvido uma vez só pelo `POST /tv-telas`. Vale enquanto a tela estiver ativa."
+        "description": "O token da tela: o do link, o que vem depois do `#` em `/tv#<token>`, devolvido uma vez só pelo `POST /tv-telas`, ou o que a TV recebeu do `POST /tv/ativacao`. Vale enquanto a tela estiver ativa e até um código dela ser usado, que o troca por outro."
       }
     },
     "schemas": {
@@ -70,6 +70,7 @@
           "criacao_de_tela_de_tv",
           "alteracao_de_status_de_tela_de_tv",
           "exclusao_de_tela_de_tv",
+          "geracao_de_codigo_de_tela_de_tv",
           "edicao_de_configuracoes",
           "importacao_de_escala",
           "confirmacao_de_escala"
@@ -410,6 +411,26 @@
           "BAIXISSIMA"
         ],
         "description": "A pior entre a do NPS e a de cada nota de 1 a 5, com os limites das configurações de quando a avaliação nasceu (no padrão, NPS até 6 é baixa e até 2 é baixíssima; nota até 3 é baixa e 1 é baixíssima). Mudar um limite depois não a muda. O front escolhe a próxima tela por ela."
+      },
+      "CodigoDaTelaTv": {
+        "type": "object",
+        "properties": {
+          "codigoDeAcesso": {
+            "type": "string",
+            "description": "Os 6 números que alguém digita na TV, em `/tv`. Texto, para não perder os zeros da esquerda. Mostrado só nesta resposta: o banco guarda o HMAC.",
+            "example": "048213"
+          },
+          "expiraEm": {
+            "type": "string",
+            "format": "date-time",
+            "description": "60 minutos depois da geração, em UTC. Vale uma vez só."
+          }
+        },
+        "required": [
+          "codigoDeAcesso",
+          "expiraEm"
+        ],
+        "description": "O código que põe a tela no ar: digitado na TV, troca-se por um token novo, só daquela TV. O token anterior da tela continua valendo até o código ser usado."
       },
       "CodigoDeErro": {
         "type": "string",
@@ -3612,15 +3633,38 @@
             ],
             "format": "date-time",
             "description": "A última vez que a TV abriu os indicadores, em UTC, gravada no máximo a cada 5 minutos; `null` se a tela nunca foi aberta."
+          },
+          "codigoExpiraEm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Até quando vale o código de ativação que ainda pode ser usado, em UTC; `null` sem código pendente (nunca gerado, já usado, vencido, trocado ou com a tela desativada). O código em si só aparece na resposta que o cria."
           }
         },
         "required": [
           "id",
           "nome",
           "ativa",
-          "ultimoAcessoEm"
+          "ultimoAcessoEm",
+          "codigoExpiraEm"
         ],
         "description": "Uma TV do hospital, com o seu link."
+      },
+      "TelaTvAtivada": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "O token novo da tela, só desta TV: ela o guarda e o manda no `X-Tv-Token`, como o do link. O token anterior da tela deixa de valer na hora.",
+            "example": "Qm3v8Yd0hT2rN6kLp1sWc9zXa4bE7fGj5uI0oR2yT8w"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "description": "A tela no ar, com o token que a TV passa a usar."
       },
       "TipoComentario": {
         "type": "string",
@@ -14647,7 +14691,7 @@
           "TV Wall"
         ],
         "summary": "Telas de TV cadastradas",
-        "description": "Ativas e desativadas, em ordem alfabética e sem paginação. O token não volta: ele só aparece na criação. O `ultimoAcessoEm` mostra se a TV está ligada; ele é gravado no máximo a cada 5 minutos, e a TV consulta os indicadores a cada 30 s.",
+        "description": "Ativas e desativadas, em ordem alfabética e sem paginação. O token e o código não voltam: só aparecem na resposta que os cria; do código, a lista mostra só até quando ele vale (`codigoExpiraEm`). O `ultimoAcessoEm` mostra se a TV está ligada; ele é gravado no máximo a cada 5 minutos, e a TV consulta os indicadores a cada 30 s.",
         "security": [
           {
             "tokenAcesso": []
@@ -14664,19 +14708,22 @@
                       "id": 2,
                       "nome": "Corredor da Internação",
                       "ativa": false,
-                      "ultimoAcessoEm": "2026-11-10T21:40:11.006Z"
+                      "ultimoAcessoEm": "2026-11-10T21:40:11.006Z",
+                      "codigoExpiraEm": null
                     },
                     {
                       "id": 3,
                       "nome": "Pronto Atendimento",
                       "ativa": true,
-                      "ultimoAcessoEm": null
+                      "ultimoAcessoEm": null,
+                      "codigoExpiraEm": "2026-11-24T15:52:40.511Z"
                     },
                     {
                       "id": 1,
                       "nome": "Recepção principal",
                       "ativa": true,
-                      "ultimoAcessoEm": "2026-11-24T14:55:02.318Z"
+                      "ultimoAcessoEm": "2026-11-24T14:55:02.318Z",
+                      "codigoExpiraEm": null
                     }
                   ]
                 },
@@ -14757,8 +14804,8 @@
         "tags": [
           "TV Wall"
         ],
-        "summary": "Cria uma tela e devolve o token do link, uma única vez",
-        "description": "A tela nasce ativa. O `token` só aparece nesta resposta, que não fica em cache (`Cache-Control: no-store`): o banco guarda o hash, e o link não pode ser mostrado de novo. O front monta o link `/tv#<token>`, com o token depois do `#`, a parte da URL que o navegador não envia ao servidor. Perdido o link, a tela é excluída (ou desativada) e outra é criada.",
+        "summary": "Cria uma tela e devolve o token do link e um código de ativação, uma única vez",
+        "description": "A tela nasce ativa. O `token` e o `codigo` só aparecem nesta resposta, que não fica em cache (`Cache-Control: no-store`): o banco guarda os hashes, e nenhum dos dois pode ser mostrado de novo. Há dois jeitos de pôr a tela no ar: abrir na TV o link `/tv#<token>` (o token depois do `#`, a parte da URL que o navegador não envia ao servidor) ou digitar o código em `/tv`, que vale 60 minutos e uma vez só. Perdido o link, gera-se outro código (`POST /tv-telas/{id}/codigo`). A auditoria guarda só a criação, com o nome.",
         "security": [
           {
             "tokenAcesso": []
@@ -14788,7 +14835,7 @@
         },
         "responses": {
           "201": {
-            "description": "Tela criada, com o token do link.",
+            "description": "Tela criada, com o token do link e o código.",
             "content": {
               "application/json": {
                 "example": {
@@ -14797,9 +14844,14 @@
                       "id": 3,
                       "nome": "Pronto Atendimento",
                       "ativa": true,
-                      "ultimoAcessoEm": null
+                      "ultimoAcessoEm": null,
+                      "codigoExpiraEm": "2026-11-24T15:52:40.511Z"
                     },
-                    "token": "jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs"
+                    "token": "jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs",
+                    "codigo": {
+                      "codigoDeAcesso": "048213",
+                      "expiraEm": "2026-11-24T15:52:40.511Z"
+                    }
                   }
                 },
                 "schema": {
@@ -14813,13 +14865,17 @@
                         },
                         "token": {
                           "type": "string",
-                          "description": "Aleatório e mostrado só nesta resposta: o banco guarda o hash. O front monta o link `/tv#<token>`, e a TV o manda no cabeçalho `X-Tv-Token`. Perdido o link, a tela é excluída (ou desativada) e outra é criada.",
+                          "description": "Aleatório e mostrado só nesta resposta: o banco guarda o hash. O front monta o link `/tv#<token>`, e a TV o manda no cabeçalho `X-Tv-Token`. Perdido o link, gera-se um código para a tela (`POST /tv-telas/{id}/codigo`).",
                           "example": "jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs"
+                        },
+                        "codigo": {
+                          "$ref": "#/components/schemas/CodigoDaTelaTv"
                         }
                       },
                       "required": [
                         "tela",
-                        "token"
+                        "token",
+                        "codigo"
                       ]
                     }
                   },
@@ -14916,7 +14972,7 @@
           "TV Wall"
         ],
         "summary": "Ativa ou desativa uma tela",
-        "description": "Desativada, a tela para de abrir na consulta seguinte da TV, em até 30 s: o link recebe 401. Ativada de novo, o mesmo link volta a abrir. Nada é apagado: para tirar a tela da lista, use o `DELETE`.",
+        "description": "Desativada, a tela para de abrir na consulta seguinte da TV, em até 30 s: o link recebe 401, e o código pendente, se houver, é apagado. Ativada de novo, o mesmo token volta a abrir, mas o código não volta. Nada é apagado: para tirar a tela da lista, use o `DELETE`.",
         "security": [
           {
             "tokenAcesso": []
@@ -15025,6 +15081,314 @@
                   "erro": {
                     "codigo": "NAO_ENCONTRADO",
                     "mensagem": "Tela não encontrada.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tv-telas/{id}/codigo": {
+      "post": {
+        "tags": [
+          "TV Wall"
+        ],
+        "summary": "Gera outro código de ativação para a tela",
+        "description": "O código vale 60 minutos e uma vez só, e só aparece nesta resposta, que não fica em cache (`Cache-Control: no-store`). O código anterior da tela, se houver, deixa de valer na hora. Gerar não derruba ninguém: o token de agora continua abrindo a TV até o código novo ser usado. Uma tela é uma TV: trocar de aparelho, perder o link ou desconfiar de que ele vazou se resolve com outro código, sem excluir a tela. A geração vai para a auditoria (`geracao_de_codigo_de_tela_de_tv`), sem o código.",
+        "security": [
+          {
+            "tokenAcesso": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 2147483647,
+              "example": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "O código novo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "codigo": {
+                      "codigoDeAcesso": "048213",
+                      "expiraEm": "2026-11-24T15:52:40.511Z"
+                    }
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "codigo": {
+                          "$ref": "#/components/schemas/CodigoDaTelaTv"
+                        }
+                      },
+                      "required": [
+                        "codigo"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: dados inválidos, com um item em `detalhes` para cada campo errado.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "contato.telefone",
+                        "mensagem": "Telefone com DDD, só números"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`NAO_AUTENTICADO`: sem login, com a sessão expirada ou com o usuário inativo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_AUTENTICADO",
+                    "mensagem": "Sua sessão terminou. Entre de novo.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SEM_PERMISSAO`: sem a permissão `tvwall:gerenciar` (só o Super Admin a tem) ou com a senha provisória.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "SEM_PERMISSAO",
+                    "mensagem": "Você não tem permissão para isso.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: não existe tela com este ID.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Tela não encontrada.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`CONFLITO`: a tela está desativada: ela precisa ser ativada antes.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "CONFLITO",
+                    "mensagem": "Esta tela está desativada. Ative a tela antes de gerar um código.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`ERRO_INTERNO`: erro inesperado. A mensagem é sempre a mesma, e o detalhe fica só no log.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "ERRO_INTERNO",
+                    "mensagem": "Erro inesperado. Tente de novo em instantes.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tv/ativacao": {
+      "post": {
+        "tags": [
+          "TV Wall"
+        ],
+        "summary": "A TV troca o código de 6 números pelo token dela",
+        "description": "Sem login: a TV manda o código gerado no painel e recebe um token novo, só dela, que manda no `X-Tv-Token` do `GET /tv/indicadores`, como o do link. O token novo toma o lugar do anterior da tela, que para de abrir na consulta seguinte; o código é apagado e o último acesso passa para agora, na mesma gravação. De dois usos do mesmo código ao mesmo tempo, só um entra. A resposta não fica em cache (`Cache-Control: no-store`). Depois de 10 falhas em 15 minutos no mesmo IP, 429; a ativação que dá certo não conta. A ativação não entra na auditoria, porque a TV não tem login: fica no log, com o ID da tela.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "codigoDeAcesso": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$",
+                    "description": "Os 6 números gerados no painel, só os algarismos.",
+                    "example": "048213"
+                  }
+                },
+                "required": [
+                  "codigoDeAcesso"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A tela está no ar, com o token novo.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "data": {
+                    "token": "Qm3v8Yd0hT2rN6kLp1sWc9zXa4bE7fGj5uI0oR2yT8w"
+                  }
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TelaTvAtivada"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`VALIDACAO`: o código não tem 6 algarismos (em `codigoDeAcesso`).",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "VALIDACAO",
+                    "mensagem": "Dados inválidos",
+                    "detalhes": [
+                      {
+                        "campo": "codigoDeAcesso",
+                        "mensagem": "Digite os 6 números do código"
+                      }
+                    ],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NAO_ENCONTRADO`: código que não existe, vencido, já usado ou de uma tela desativada: sempre a mesma resposta.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "NAO_ENCONTRADO",
+                    "mensagem": "Código errado ou vencido. Confira os números ou peça outro código.",
+                    "detalhes": [],
+                    "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`LIMITE_ATINGIDO`: 10 falhas em 15 minutos no mesmo IP.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "erro": {
+                    "codigo": "LIMITE_ATINGIDO",
+                    "mensagem": "Muitos códigos errados. Espere 15 minutos e digite o código de novo.",
                     "detalhes": [],
                     "requestId": "01JC9W2K7QXZ4N5M8R3T6V0B1D"
                   }
@@ -15328,7 +15692,7 @@
             }
           },
           "401": {
-            "description": "`NAO_AUTENTICADO`: sem o token, com um que não existe (também o de uma tela excluída) ou com o de uma tela desativada.",
+            "description": "`NAO_AUTENTICADO`: sem o token, com um que não existe (também o de uma tela excluída ou o que um código já trocou) ou com o de uma tela desativada.",
             "content": {
               "application/json": {
                 "example": {

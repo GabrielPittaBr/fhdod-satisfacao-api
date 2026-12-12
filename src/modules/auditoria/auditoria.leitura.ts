@@ -116,7 +116,8 @@ const DAS_CONFIGURACOES = [
 /** Como ler as mudanças de cada ação. */
 type Leitura =
   /**
-   * Nada mudou num registro: o login, as senhas, o convite, a revelação do telefone. A exclusão de uma tela de TV também:
+   * Nada mudou num registro: o login, as senhas, o convite, o código de uma tela de TV, a revelação do
+   * telefone. A exclusão de uma tela de TV também:
    * o que a tela era fica em `dados`, e o nome dela, no alvo. O atendimento de um pedido de retorno guarda em
    * `dados` os status e o resultado ou o desfecho, sem os textos; quem pode ver o pedido os lê no histórico dele. Nas escalas, a importação e a confirmação guardam
    * em `dados` o arquivo, o tipo, a data de início e as contagens, e os setores ficam nos setores da ação; as
@@ -175,6 +176,7 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   criacao_de_tela_de_tv: { tipo: 'criacao', campos: DA_TELA },
   alteracao_de_status_de_tela_de_tv: { tipo: 'situacao', campo: 'ativa' },
   exclusao_de_tela_de_tv: NADA,
+  geracao_de_codigo_de_tela_de_tv: NADA,
   edicao_de_configuracoes: { tipo: 'edicao', campos: DAS_CONFIGURACOES },
   importacao_de_escala: NADA,
   confirmacao_de_escala: NADA,

@@ -1,4 +1,5 @@
 import { autorDe } from '../../database/auditoria'
+import { ehErroDoPrisma } from '../../database/erros'
 import { AppError } from '../../shared/errors/app-error'
 import type { FiltrosDoDashboard } from '../../shared/http/filtros-do-painel'
 import {
@@ -8,20 +9,27 @@ import {
   segundaDaSemana,
   somarDias,
 } from '../../shared/rules/calendario'
+import { SORTEIOS_DO_CODIGO_DA_TELA, VALIDADE_DO_CODIGO_DA_TELA_MS } from '../../shared/rules/codigo-da-tela'
 import { destacarPontos } from '../../shared/rules/ranking-de-pontos'
 import type { TelaAutenticada, UsuarioAutenticado } from '../../shared/security/acesso'
+import { codigoDaTela } from '../../shared/security/codigo-da-tela'
 import { gerarTokenOpaco, hashDoToken } from '../../shared/security/tokens'
 import { dashboardService } from '../dashboard/dashboard.service'
-import { tvWallRepository } from './tv-wall.repository'
+import { tvWallRepository, type CodigoGravado } from './tv-wall.repository'
 import {
   DIAS_DOS_INDICADORES,
+  MENSAGEM_CODIGO_DE_TELA_DESATIVADA,
+  MENSAGEM_CODIGO_NAO_VALE,
   MENSAGEM_TELA_INATIVA,
   MENSAGEM_TELA_NAO_ENCONTRADA,
   MINUTOS_ENTRE_ACESSOS,
   SEMANAS_DA_EVOLUCAO,
+  type CodigoDaTelaGerado,
+  type CodigoDaTelaTv,
   type DadosDaNovaTela,
   type IndicadoresTv,
   type TelaTv,
+  type TelaTvAtivada,
   type TelaTvCriada,
 } from './tv-wall.schemas'
 
@@ -44,16 +52,46 @@ function periodosDaTv(agora: Date): Record<'ultimosDias' | 'semanas', FiltrosDoD
   }
 }
 
+/** Um código sorteado: o que só aparece na resposta (`codigo`) e o que vai para o banco (`gravado`). */
+interface CodigoSorteado {
+  codigo: CodigoDaTelaTv
+  gravado: CodigoGravado
+}
+
+function sortearCodigo(agora: Date): CodigoSorteado {
+  const codigoDeAcesso = codigoDaTela.sortear()
+  const expiraEm = new Date(agora.getTime() + VALIDADE_DO_CODIGO_DA_TELA_MS)
+  return {
+    codigo: { codigoDeAcesso, expiraEm: expiraEm.toISOString() },
+    gravado: { codigoHash: codigoDaTela.hash(codigoDeAcesso), codigoExpiraEm: expiraEm },
+  }
+}
+
+/**
+ * Grava a tela com um código sorteado. Se o número já for o de outra tela que ainda vale (o índice único recusa
+ * com `P2002`, e a transação não grava nada), sorteia outro, sem erro para quem pediu, até
+ * `SORTEIOS_DO_CODIGO_DA_TELA` vezes. O código vencido não ocupa o número: o repository o solta antes.
+ */
+async function comCodigoNovo<T>(gravar: (codigo: CodigoSorteado) => Promise<T>): Promise<T> {
+  for (let sorteio = 1; ; sorteio++) {
+    try {
+      return await gravar(sortearCodigo(new Date()))
+    } catch (erro) {
+      if (!ehErroDoPrisma(erro, 'valorRepetido') || sorteio >= SORTEIOS_DO_CODIGO_DA_TELA) throw erro
+    }
+  }
+}
+
 export const tvWallService = {
-  /** Todas as telas, ativas e desativadas, em ordem alfabética, sem o token. */
+  /** Todas as telas, ativas e desativadas, em ordem alfabética, sem o token nem o código. */
   listar(): Promise<TelaTv[]> {
-    return tvWallRepository.listar()
+    return tvWallRepository.listar(new Date())
   },
 
   /**
-   * Cria a tela, já ativa, com um token aleatório que só sai nesta resposta: o banco guarda o hash, e o link
-   * não pode ser mostrado de novo. Quem criou fica em `criado_por_id` e na auditoria, que guarda o nome da tela e
-   * nunca o token.
+   * Cria a tela, já ativa, com um token aleatório e um código de ativação, que só saem nesta resposta: o banco
+   * guarda os hashes, e nenhum dos dois pode ser mostrado de novo. Quem criou fica em `criado_por_id` e na
+   * auditoria, que guarda o nome da tela e nunca o token nem o código.
    */
   async criar(
     usuario: UsuarioAutenticado,
@@ -61,11 +99,48 @@ export const tvWallService = {
     ip: string | null,
   ): Promise<TelaTvCriada> {
     const token = gerarTokenOpaco()
-    const tela = await tvWallRepository.criar(
-      { nome, tokenHash: hashDoToken(token), criadoPorId: usuario.id },
-      autorDe(usuario, ip),
+    const tokenHash = hashDoToken(token)
+    return comCodigoNovo(async ({ codigo, gravado }) => {
+      const tela = await tvWallRepository.criar(
+        { nome, tokenHash, criadoPorId: usuario.id, ...gravado },
+        new Date(),
+        autorDe(usuario, ip),
+      )
+      return { tela, token, codigo }
+    })
+  },
+
+  /**
+   * Gera outro código para a tela, que vale `MINUTOS_DO_CODIGO_DA_TELA` minutos e uma vez só. O anterior deixa
+   * de valer na hora; o token de agora continua valendo até o código novo ser usado. Tela desativada dá 409, e
+   * inexistente, 404. A geração vai para a auditoria, sem o código.
+   */
+  async gerarCodigo(usuario: UsuarioAutenticado, id: number, ip: string | null): Promise<CodigoDaTelaGerado> {
+    return comCodigoNovo(async ({ codigo, gravado }) => {
+      const recusa = await tvWallRepository.gravarCodigo(id, gravado, new Date(), autorDe(usuario, ip))
+      if (recusa === 'inexistente') throw AppError.naoEncontrado(MENSAGEM_TELA_NAO_ENCONTRADA)
+      if (recusa === 'desativada') throw AppError.conflito(MENSAGEM_CODIGO_DE_TELA_DESATIVADA)
+      return { codigo }
+    })
+  },
+
+  /**
+   * A TV troca o código por um token novo, só dela, que toma o lugar do anterior: uma tela é uma TV. O código sai
+   * e o último acesso passa para agora, na mesma gravação. Código que não existe, vencido, já usado ou de tela
+   * desativada: sempre o mesmo 404. Devolve também o ID da tela, para o log.
+   */
+  async ativar(
+    codigoDeAcesso: string,
+    agora = new Date(),
+  ): Promise<{ ativada: TelaTvAtivada; telaId: number }> {
+    const token = gerarTokenOpaco()
+    const telaId = await tvWallRepository.ativarPeloCodigo(
+      codigoDaTela.hash(codigoDeAcesso),
+      hashDoToken(token),
+      agora,
     )
-    return { tela, token }
+    if (telaId === null) throw AppError.naoEncontrado(MENSAGEM_CODIGO_NAO_VALE)
+    return { ativada: { token }, telaId }
   },
 
   /**

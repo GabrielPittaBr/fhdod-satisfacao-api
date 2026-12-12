@@ -137,13 +137,26 @@ describe('GET /tv-telas', () => {
     expect(resposta.status).toBe(200)
     expect(resposta.body).toEqual({
       data: [
-        { id: corredor.tela.id, nome: 'Corredor da Internação', ativa: false, ultimoAcessoEm: null },
-        { id: etica.tela.id, nome: 'Ética e Ouvidoria', ativa: true, ultimoAcessoEm: null },
+        {
+          id: corredor.tela.id,
+          nome: 'Corredor da Internação',
+          ativa: false,
+          ultimoAcessoEm: null,
+          codigoExpiraEm: null,
+        },
+        {
+          id: etica.tela.id,
+          nome: 'Ética e Ouvidoria',
+          ativa: true,
+          ultimoAcessoEm: null,
+          codigoExpiraEm: null,
+        },
         {
           id: recepcao.tela.id,
           nome: 'Recepção principal',
           ativa: true,
           ultimoAcessoEm: '2026-11-24T14:55:02.318Z',
+          codigoExpiraEm: null,
         },
       ],
     })
@@ -174,7 +187,7 @@ describe('POST /tv-telas', () => {
     expect(await prisma.tvTela.count()).toBe(0)
   })
 
-  it('o Super Admin cria a tela, já ativa: 201 com o token, fora do cache, e o banco guarda só o hash', async () => {
+  it('o Super Admin cria a tela, já ativa: 201 com o token e o código, fora do cache, e o banco guarda só os hashes', async () => {
     const admin = await criarUsuario({ perfil: 'SUPER_ADMIN' })
 
     const resposta = await pedir('post', '/tv-telas', await emitirTokenDeAcesso(admin.id)).send({
@@ -185,11 +198,19 @@ describe('POST /tv-telas', () => {
     expect(resposta.headers['cache-control']).toBe('no-store')
     expect(resposta.body).toEqual({
       data: {
-        tela: { id: expect.any(Number), nome: 'Recepção principal', ativa: true, ultimoAcessoEm: null },
+        tela: {
+          id: expect.any(Number),
+          nome: 'Recepção principal',
+          ativa: true,
+          ultimoAcessoEm: null,
+          codigoExpiraEm: expect.any(String),
+        },
         // 32 bytes aleatórios em base64url.
         token: expect.stringMatching(/^[\w-]{43}$/),
+        codigo: { codigoDeAcesso: expect.stringMatching(/^\d{6}$/), expiraEm: expect.any(String) },
       },
     })
+    expect(resposta.body.data.tela.codigoExpiraEm).toBe(resposta.body.data.codigo.expiraEm)
     const { tela, token } = (resposta.body as { data: { tela: { id: number }; token: string } }).data
     expect(await telaNoBanco(tela.id)).toMatchObject({
       nome: 'Recepção principal',
