@@ -34,6 +34,7 @@ import {
   type PesquisaPublica,
   type RespostaCriada,
   type RespostaCriadaDoSetor,
+  TEXTO_MAXIMO,
 } from './pesquisa.schemas'
 
 const TAGS = ['Pesquisa pública']
@@ -124,6 +125,7 @@ const PESQUISA_GERAL_DE_EXEMPLO: PesquisaGeral = {
   turnos: PESQUISA_DE_EXEMPLO.turnos,
   npsTexto: PESQUISA_DE_EXEMPLO.npsTexto,
   textoLimiteCaracteres: PESQUISA_DE_EXEMPLO.textoLimiteCaracteres,
+  totem: PESQUISA_DE_EXEMPLO.totem,
 }
 
 const RESPOSTAS_CRIADAS_DOS_SETORES: RespostaCriadaDoSetor[] = [
@@ -210,11 +212,12 @@ export function documentarPesquisa(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Abre a pesquisa geral',
     description:
-      'Sem login. A pesquisa do link geral (`/avaliar`), em que a pessoa escolhe um ou mais setores e responde ' +
-      'só as perguntas deles: os setores ativos em ordem alfabética, cada um com a descrição e as perguntas ' +
-      'ativas na ordem (as do setor e depois as gerais, que se repetem em todos), os turnos e os textos que a ' +
-      'tela usa. Cada setor traz as sugestões do comentário, as mesmas em todos, e cada pergunta de 1 a 5, as ' +
-      'do motivo. Sem setores ativos, a lista vem vazia.',
+      'Sem login. A pesquisa do link geral (`/avaliar`) e do totem geral (`/totem`), em que a pessoa escolhe um ' +
+      'ou mais setores e responde só as perguntas deles: os setores ativos em ordem alfabética, cada um com a ' +
+      'descrição e as perguntas ativas na ordem (as do setor e depois as gerais, que se repetem em todos), os ' +
+      'turnos e os textos e tempos que a tela usa, lidos das configurações. Cada setor traz as sugestões do ' +
+      'comentário, as mesmas em todos, e cada pergunta de 1 a 5, as do motivo. Sem setores ativos, a lista vem ' +
+      'vazia, e os outros campos vêm do mesmo jeito.',
     respostas: {
       200: respostaJson('A pesquisa geral.', envelope(pesquisaGeralSchema), {
         data: PESQUISA_GERAL_DE_EXEMPLO,
@@ -413,7 +416,8 @@ export function documentarPesquisa(registry: OpenAPIRegistry) {
         codigo: 'VALIDACAO',
         quando:
           'um item em `detalhes` por problema: corpo sem o comentário nem o telefone (em `body`), tipo fora da ' +
-          'lista (em `comentario.tipo`), texto vazio ou acima do `textoLimiteCaracteres` (em `comentario.texto`), ' +
+          'lista (em `comentario.tipo`), texto vazio ou com mais de ' +
+          `${TEXTO_MAXIMO} caracteres (em \`comentario.texto\`), ` +
           'telefone sem DDD ou sem 10 ou 11 dígitos (em `contato.telefone`) e consentimento que não é `true` (em ' +
           '`contato.consentimento`).',
         detalhes: [{ campo: 'contato.telefone', mensagem: MENSAGENS_DO_COMPLEMENTO.telefone }],

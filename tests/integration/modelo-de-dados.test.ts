@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { limitesParaGravar } from '../../src/database/limites-da-avaliacao'
 import { prisma } from '../../src/database/prisma'
+import type { Prisma } from '../../src/generated/prisma/client'
+import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
+import { criarTelaTv } from '../factories/telas-tv'
 import { limparBanco } from '../helpers/banco'
 import { rodarPrisma } from '../helpers/prisma-cli'
 
@@ -52,6 +56,7 @@ function gravarResposta(
       nps,
       concluidaEm,
       classificacao: 'NORMAL',
+      ...limitesParaGravar(CONFIGURACOES_PADRAO),
       chaveIdempotencia: randomUUID(),
     },
   })
@@ -155,6 +160,98 @@ describe('restrições do banco', () => {
     })
   })
 
+  describe('atendimento dos pedidos de retorno (ticket 32)', () => {
+    /** Um pedido novo e uma pessoa para assumi-lo. */
+    async function criarPedido() {
+      const { id: respostaId } = await gravarResposta(await criarCadastros(), 3)
+      const { id: responsavelId } = await prisma.usuario.create({
+        data: { nome: 'Maria Souza', email: 'maria@hospital.test', senhaHash: 'hash', perfil: 'OUVIDORIA' },
+      })
+      const { id } = await prisma.contatoRetorno.create({
+        data: { respostaId, telefoneCifrado: 'cifrado', telefoneFinal: '0042', consentimentoEm: new Date() },
+      })
+      return { id, respostaId, responsavelId }
+    }
+
+    it('só o pedido assumido ou encerrado tem responsável, com a hora em que assumiu', async () => {
+      const { id, responsavelId } = await criarPedido()
+      const mudar = (data: Prisma.ContatoRetornoUncheckedUpdateInput) =>
+        prisma.contatoRetorno.update({ where: { id }, data })
+
+      await expect(mudar({ status: 'EM_ATENDIMENTO' })).rejects.toThrow(/contatos_retorno_responsavel_check/)
+      await expect(mudar({ status: 'EM_ATENDIMENTO', responsavelId })).rejects.toThrow(
+        /contatos_retorno_responsavel_check/,
+      )
+      await expect(mudar({ responsavelId, assumidoEm: new Date() })).rejects.toThrow(
+        /contatos_retorno_responsavel_check/,
+      )
+      await expect(
+        mudar({ status: 'EM_ATENDIMENTO', responsavelId, assumidoEm: new Date() }),
+      ).resolves.toMatchObject({ status: 'EM_ATENDIMENTO', responsavelId })
+    })
+
+    it('o encerramento existe inteiro no pedido RESOLVIDO, e só nele', async () => {
+      const { id, responsavelId } = await criarPedido()
+      const mudar = (data: Prisma.ContatoRetornoUncheckedUpdateInput) =>
+        prisma.contatoRetorno.update({ where: { id }, data })
+      const assumido = { responsavelId, assumidoEm: new Date() }
+      const encerramento = {
+        desfecho: 'SEM_CONTATO',
+        observacoes: 'Ninguém atendeu.',
+        resolvidoEm: new Date(),
+      } as const
+
+      for (const data of [
+        { status: 'RESOLVIDO' as const, ...assumido },
+        { status: 'RESOLVIDO' as const, ...assumido, ...encerramento, observacoes: null },
+        { status: 'EM_ATENDIMENTO' as const, ...assumido, desfecho: 'SEM_CONTATO' as const },
+      ]) {
+        await expect(mudar(data)).rejects.toThrow(/contatos_retorno_encerramento_check/)
+      }
+      await expect(mudar({ status: 'RESOLVIDO', ...assumido, ...encerramento })).resolves.toMatchObject({
+        status: 'RESOLVIDO',
+        desfecho: 'SEM_CONTATO',
+      })
+    })
+
+    it('a ligação tem resultado, e os outros eventos, não; o histórico sai junto com a avaliação', async () => {
+      const { id: contatoId, respostaId, responsavelId: usuarioId } = await criarPedido()
+      const status = { statusAnterior: 'EM_ATENDIMENTO', statusNovo: 'EM_ATENDIMENTO' } as const
+      const gravar = (data: Pick<Prisma.ContatoHistoricoUncheckedCreateInput, 'evento' | 'resultado'>) =>
+        prisma.contatoHistorico.create({ data: { contatoId, usuarioId, ...status, ...data } })
+
+      await expect(gravar({ evento: 'LIGACAO' })).rejects.toThrow(/contato_historico_resultado_check/)
+      await expect(gravar({ evento: 'DEVOLVEU', resultado: 'ATENDEU' })).rejects.toThrow(
+        /contato_historico_resultado_check/,
+      )
+      await gravar({ evento: 'LIGACAO', resultado: 'ATENDEU' })
+
+      await prisma.resposta.delete({ where: { id: respostaId } })
+      await expect(prisma.contatoHistorico.count()).resolves.toBe(0)
+    })
+  })
+
+  describe('código da tela de TV (ticket 37)', () => {
+    it('o código e a validade andam juntos, e o mesmo código não fica em duas telas', async () => {
+      const { tela } = await criarTelaTv()
+      const mudar = (data: Prisma.TvTelaUncheckedUpdateInput) =>
+        prisma.tvTela.update({ where: { id: tela.id }, data })
+
+      await expect(mudar({ codigoHash: 'a'.repeat(64) })).rejects.toThrow(/tv_telas_codigo_check/)
+      await expect(mudar({ codigoExpiraEm: new Date() })).rejects.toThrow(/tv_telas_codigo_check/)
+      await mudar({ codigoHash: 'a'.repeat(64), codigoExpiraEm: new Date() })
+
+      const outra = await criarTelaTv()
+      await expect(
+        prisma.tvTela.update({
+          where: { id: outra.tela.id },
+          data: { codigoHash: 'a'.repeat(64), codigoExpiraEm: new Date() },
+        }),
+      ).rejects.toMatchObject({ code: 'P2002' })
+      await mudar({ codigoHash: null, codigoExpiraEm: null })
+    })
+  })
+
   describe('horários do turno', () => {
     it('aceita o turno que passa da meia-noite e devolve os horários em HH:mm', async () => {
       await prisma.turno.create({ data: { nome: 'Noite', horaInicio: '19:00', horaFim: '07:00', ordem: 1 } })
@@ -193,7 +290,7 @@ describe('tabelas, colunas e tipos', () => {
     return new Map(colunas.map((coluna) => [`${coluna.tabela}.${coluna.coluna}`, coluna]))
   }
 
-  it('tem as 14 tabelas do MVP e as 4 das escalas', async () => {
+  it('tem as 14 tabelas do MVP, as 4 das escalas, a do histórico dos pedidos de retorno e a dos convites', async () => {
     const tabelas = await prisma.$queryRaw<{ nome: string }[]>`
       SELECT tablename AS nome FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
     `
@@ -219,6 +316,10 @@ describe('tabelas, colunas e tipos', () => {
         'profissionais',
         'plantoes',
         'resposta_vinculos',
+        // O atendimento dos pedidos de retorno (ticket 32).
+        'contato_historico',
+        // O convite de usuário (ticket 36).
+        'convites',
       ].sort(),
     )
   })
@@ -239,6 +340,9 @@ describe('tabelas, colunas e tipos', () => {
       classificacao: ['NORMAL', 'BAIXA', 'BAIXISSIMA'],
       tipo_comentario: ['ELOGIO', 'RECLAMACAO', 'SUGESTAO', 'OUTRO'],
       status_retorno: ['NOVO', 'PENDENTE', 'EM_ATENDIMENTO', 'RESOLVIDO'],
+      evento_retorno: ['ASSUMIU', 'LIGACAO', 'DEVOLVEU', 'ENCERROU'],
+      resultado_ligacao: ['ATENDEU', 'NAO_ATENDEU', 'CAIXA_POSTAL', 'NUMERO_ERRADO'],
+      desfecho_retorno: ['CONTATO_FEITO', 'SEM_CONTATO', 'NUMERO_ERRADO'],
       tipo_escala: ['SEMANAL', 'DATAS'],
       status_escala: ['RASCUNHO', 'CONFIRMADA'],
       status_vinculo: ['VINCULADA_EQUIPE', 'NAO_VINCULADA'],
@@ -326,6 +430,8 @@ describe('índices', () => {
         'respostas(data_atendimento)',
         'resposta_itens(categoria_id)',
         'contatos_retorno(status)',
+        'contatos_retorno(responsavel_id)',
+        'contato_historico(contato_id)',
         'auditoria(criado_em, id)',
         'auditoria(usuario_id, criado_em)',
         'auditoria(setores_da_acao)',
@@ -342,7 +448,7 @@ describe('índices', () => {
   const CHAVES_SEM_INDICE: Record<string, string> = {
     'comentarios.categoria_id': 'nenhuma tela busca comentários pela categoria',
     'configuracoes.atualizado_por_id': 'a tabela tem uma linha por configuração',
-    'contatos_retorno.responsavel_id': 'o responsável pelo retorno é do fluxo da fase 2',
+    'contato_historico.usuario_id': 'o histórico é buscado pelo pedido, nunca por quem fez o passo',
     'perguntas.categoria_id': 'as perguntas são buscadas pelo setor',
     'plantoes.turno_id': 'os plantões são buscados pela escala e pelo setor, com o turno no mesmo índice',
     'respostas.turno_id': 'o filtro por turno vem sempre com o período, que já tem índice',

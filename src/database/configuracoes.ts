@@ -6,8 +6,8 @@ import { prisma } from './prisma'
 type LeitorDasConfiguracoes = Pick<Prisma.TransactionClient, 'configuracao'>
 
 /**
- * As configurações do banco, para a pesquisa e para o painel. Uma chave que falta, ou com valor de outro tipo,
- * vale o padrão de `CONFIGURACOES_PADRAO`: nada para por causa de uma configuração errada.
+ * As configurações do banco, para a pesquisa e para o painel. Uma chave que falta, com valor de outro tipo ou com
+ * um número quebrado vale o padrão de `CONFIGURACOES_PADRAO`: nada para por causa de uma configuração errada.
  */
 export async function lerConfiguracoes(banco: LeitorDasConfiguracoes = prisma): Promise<Configuracoes> {
   const linhas = await banco.configuracao.findMany({ select: { chave: true, valor: true } })
@@ -15,7 +15,8 @@ export async function lerConfiguracoes(banco: LeitorDasConfiguracoes = prisma): 
   return Object.fromEntries(
     Object.entries(CONFIGURACOES_PADRAO).map(([chave, padrao]) => {
       const valor = noBanco.get(chave)
-      return [chave, typeof valor === typeof padrao ? valor : padrao]
+      const serve = typeof valor === typeof padrao && (typeof valor !== 'number' || Number.isInteger(valor))
+      return [chave, serve ? valor : padrao]
     }),
   ) as unknown as Configuracoes
 }

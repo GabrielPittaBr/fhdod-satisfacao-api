@@ -1,4 +1,4 @@
-import { lerConfiguracoes } from '../../database/configuracoes'
+import { limitesDaAvaliacao } from '../../database/limites-da-avaliacao'
 import { AppError } from '../../shared/errors/app-error'
 import type { Meta } from '../../shared/http/pagination'
 import { classificarNotaDaEscala } from '../../shared/rules/classificar-nota'
@@ -77,16 +77,18 @@ export const respostasService = {
 
   /**
    * Uma resposta inteira: 404 se não existir, 403 se for de um setor que a pessoa não enxerga. Cada nota de 1 a
-   * 5 vem classificada com os limites de agora; o telefone, mascarado com os 4 últimos dígitos, sem decifrar.
+   * 5 vem classificada com os limites com que a avaliação nasceu, os mesmos da classificação gravada; o telefone,
+   * mascarado com os 4 últimos dígitos, sem decifrar.
    */
   async detalhar(usuario: UsuarioAutenticado, id: number): Promise<RespostaDetalhe> {
     const resposta = await respostasRepository.buscar(id)
     if (!resposta) throw AppError.naoEncontrado(MENSAGEM_RESPOSTA_NAO_ENCONTRADA)
     if (!podeAcessarSetor(usuario, resposta.setorId)) throw AppError.semPermissao(MENSAGEM_FORA_DO_SETOR)
 
-    const [partes, limites] = await Promise.all([respostasRepository.partesDoDetalhe(id), lerConfiguracoes()])
+    const partes = await respostasRepository.partesDoDetalhe(id)
     // As partes saem junto com a resposta (`ON DELETE CASCADE`), e nada apaga uma resposta.
     if (!partes) throw new Error(`Resposta ${id} sem as partes do detalhe`)
+    const limites = limitesDaAvaliacao(partes)
 
     return {
       ...resumoDe(resposta),

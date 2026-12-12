@@ -18,7 +18,7 @@ O **Sistema de Satisfação Hospitalar** substitui a pesquisa em papel e o formu
 
 | Entra no MVP | Fica para depois | Fora do projeto |
 | --- | --- | --- |
-| Pesquisa por setor (celular, computador e totem) e pesquisa geral (`/avaliar`), com NPS obrigatório, comentário e telefone para retorno · Cadastros de setores, categorias, turnos, perguntas e usuários · Login com perfis e escopo por setor · Dashboard · Respostas e pedidos de retorno · TV Wall · Exportação em Excel e PDF · Registro de ações (auditoria) · Importação das escalas e vínculo da avaliação com a equipe do plantão (ticket 25) | **Fase 2:** gestão da ouvidoria (status e responsável), alertas por e-mail, notas por equipe no dashboard, configurações pela tela · **Fase 3:** atualização em tempo real (SSE), WhatsApp, taxa de adesão | Leitura da pulseira e dados de prontuário |
+| Pesquisa por setor (celular, computador e totem) e pesquisa geral (`/avaliar`), com NPS obrigatório, comentário e telefone para retorno · Cadastros de setores, categorias, turnos, perguntas e usuários · Login com perfis e escopo por setor · Dashboard · Respostas e pedidos de retorno, com o atendimento de cada pedido (ticket 32) · TV Wall · Exportação em Excel e PDF · Registro de ações (auditoria) · Tempos do totem (ticket 34), limites de nota e tamanho dos textos (ticket 35) ajustáveis pelo Super Admin · Importação das escalas e vínculo da avaliação com a equipe do plantão (ticket 25) | **Fase 2:** alertas por e-mail, notas por equipe no dashboard, tela dos limites de nota e do tamanho dos textos · **Fase 3:** atualização em tempo real (SSE), WhatsApp, taxa de adesão | Leitura da pulseira e dados de prontuário |
 
 ### 1.3 Definições e siglas
 
@@ -33,7 +33,7 @@ O **Sistema de Satisfação Hospitalar** substitui a pesquisa em papel e o formu
 | Turno | Período do dia (Manhã, Tarde, Noite) |
 | Escala e plantão | A escala é a planilha do hospital que diz quem trabalha em cada setor, dia e turno; cada linha dela é um plantão ([`escalas.md`](escalas.md)) |
 | Canal | Por onde a avaliação chegou: `WEB` ou `TOTEM` (e `WHATSAPP`, na fase 3) |
-| Totem | Aparelho fixo de um setor, em modo quiosque |
+| Totem | Aparelho fixo do hospital, em modo quiosque: de um setor ou da pesquisa geral, para todos os setores |
 | TV Wall | Tela com os indicadores gerais, para exibição pública |
 | Complemento | Comentário e telefone enviados depois do NPS |
 | Slug | Identificador do setor no endereço, como `pronto-atendimento` |
@@ -64,7 +64,7 @@ O sistema é novo e independente: um front web e uma API com banco próprio, sem
 ```mermaid
 flowchart LR
     pac["Paciente ou acompanhante<br/>celular, computador"] -->|QR Code ou link| sis
-    tot["Totem do setor"] --> sis
+    tot["Totem"] --> sis
     ges["Gestão e Ouvidoria<br/>painel"] --> sis
     tv["TV Wall"] --> sis
     sis["Sistema de Satisfação<br/>Hospitalar"] --> arq["Excel e PDF"]
@@ -73,7 +73,7 @@ flowchart LR
 ### 2.2 Funções do produto
 
 1. **Pesquisa:** por setor (pelo QR Code ou pelo totem) ou geral (a pessoa escolhe os setores); data e turno do atendimento; perguntas da jornada, todas opcionais, cada resposta gravada na hora; NPS obrigatório para terminar; comentário e telefone para retorno.
-2. **Painel:** indicadores com filtros, NPS por setor, evolução, médias por categoria, ranking, comentários, lista de avaliações e pedidos de retorno.
+2. **Painel:** indicadores com filtros, NPS por setor, evolução, médias por categoria, ranking, comentários, lista de avaliações e pedidos de retorno, que a Ouvidoria assume, atende e encerra.
 3. **Cadastros:** setores com links e QR Codes, categorias, turnos, perguntas de cada setor, usuários e telas da TV.
 4. **TV Wall:** indicadores gerais em tela cheia, sem dados pessoais.
 5. **Exportação:** resumo em Excel e PDF; respostas detalhadas em Excel.
@@ -105,10 +105,10 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 
 | Requisito | Fase | Por quê |
 | --- | --- | --- |
-| Status, responsável e histórico dos pedidos de retorno | 2 | O MVP registra os pedidos; o fluxo de atendimento depende da rotina da Ouvidoria |
+| Reabrir um pedido de retorno encerrado, passar um pedido direto para outra pessoa, e prazo e alerta para pedido parado | 2 | O atendimento (status, responsável e histórico) veio antes, no ticket 32; o resto depende do uso da Ouvidoria |
 | E-mail em nota baixíssima e recuperação de senha por e-mail | 2 | Precisa do servidor de e-mail do hospital; a classificação já é gravada desde o MVP |
 | Notas por plantão, equipe e profissional no dashboard | 2 | Precisa de escalas importadas. A importação e o vínculo da avaliação com a equipe vieram antes, no ticket 25 ([`escalas.md`](escalas.md)); notas por profissional, só com o aval do hospital |
-| Tela de configurações | 2 | Os padrões atendem o MVP |
+| Tela dos limites de nota, de até qual nota perguntar o motivo e do tamanho dos textos | 2 | Os padrões atendem o MVP, e mudá-los não é recomendado. As rotas vieram no ticket 35; a tela, com o aviso em destaque, é o ticket 28 do front |
 | Atualização em tempo real (SSE) | 3 | A consulta a cada 60 s (painel) e 30 s (TV) atende indicadores que mudam devagar |
 | Pesquisa pelo WhatsApp | 3 | A API já tem o campo `canal` e as regras nos services |
 | Taxa de adesão | 3 | Precisa do número de atendimentos de cada mês |
@@ -119,7 +119,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 
 | Tipo | Descrição |
 | --- | --- |
-| Usuário | Quatro áreas num só front: pesquisa (`/s/:setor`, `/avaliar`), totem (`/totem/:setor`), TV (`/tv#<token>`) e painel (`/login`, `/painel/...`) |
+| Usuário | Quatro áreas num só front: pesquisa (`/s/:setor`, `/avaliar`), totem (`/totem/:setor` e, na pesquisa geral, `/totem`, do ticket 26 do front), TV (`/tv#<token>`) e painel (`/login`, `/painel/...`) |
 | Software | API REST em `/api/v1`, JSON, documentada em OpenAPI (Swagger em `/api/docs`); erros sempre no formato `{ "erro": { codigo, mensagem, detalhes, requestId } }` |
 | Hardware | Totem com tela de toque em modo quiosque; TV em tela cheia (1920 × 1080); celulares, tablets e computadores |
 | Comunicação | HTTPS; front e API no mesmo domínio; sessão em cookie `HttpOnly`, `Secure` e `SameSite=Strict` |
@@ -138,14 +138,14 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-PES-04 | Responder as perguntas do setor, uma por tela, todas opcionais, com cada resposta gravada na hora. **Aceite:** um toque responde e avança; "Pular" sempre visível; pergunta pulada não gera registro; a primeira resposta cria a avaliação, as seguintes vão pelo token dela, trocar a resposta a atualiza e voltar e pular a apaga; só perguntas ativas do setor, com as regras de valor do envio (400) | E | B-03, B-04, RN-02, RN-03 | `POST /publico/setores/:slug/respostas`, `PUT` e `DELETE /publico/respostas/:id/itens/:perguntaId` · Tela de pergunta | Front `fluxo.test.ts`; `pesquisa.test.ts`, `gravacao-de-cada-resposta.test.ts` |
 | RF-PES-05 | Dar a nota de 0 a 10 (NPS), a única obrigatória para terminar, que conclui a avaliação. **Aceite:** a nota grava a conclusão e devolve a classificação final; depois dela, as respostas não mudam (409); a mesma nota de novo devolve a avaliação, e outra nota dá 409; a criação sem resposta nenhuma e sem o NPS é recusada (400) | E | B-02, RN-01, RN-02 | `PUT /publico/respostas/:id/nps`, ou a criação com tudo de uma vez | `pesquisa.test.ts`, `gravacao-de-cada-resposta.test.ts` |
 | RF-PES-06 | Não duplicar a avaliação. **Aceite:** a mesma chave de idempotência enviada de novo devolve a avaliação já gravada, com um token novo, sem criar outra; com a avaliação ainda aberta, o reenvio com a nota a completa com o que veio nele (o envio com tudo de uma vez) | E | RN-08 | `POST /publico/setores/:slug/respostas` | `pesquisa.test.ts`, `gravacao-de-cada-resposta.test.ts` |
-| RF-PES-07 | Classificar a avaliação. **Aceite:** NPS até 6 ou nota de 1 a 5 até 3 é `BAIXA`; NPS até 2 ou nota 1 é `BAIXISSIMA`; a classificação é a pior entre o NPS, se houver, e as notas, refeita a cada gravação | E | RN-04, RN-19 | Service da pesquisa | `src/shared/rules/classificar-nota.test.ts` |
-| RF-PES-08 | Deixar um comentário depois do NPS. **Aceite:** "Quer contar o que aconteceu?" na avaliação baixa e "Quer deixar um elogio ou uma sugestão?" nas outras; tipos elogio, reclamação, sugestão ou outro; até 500 caracteres; vale só com o token da avaliação, depois da nota (antes dela, 409), uma vez, até 30 minutos depois da última gravação | E | B-05 | `POST /publico/respostas/:id/complemento` | `complemento.test.ts` |
+| RF-PES-07 | Classificar a avaliação. **Aceite:** NPS até 6 ou nota de 1 a 5 até 3 é `BAIXA`; NPS até 2 ou nota 1 é `BAIXISSIMA`; a classificação é a pior entre o NPS, se houver, e as notas, refeita a cada gravação, pelos limites com que a avaliação nasceu | E | RN-04, RN-19 | Service e repositório da pesquisa | `src/shared/rules/classificar-nota.test.ts`, `limites-de-nota.test.ts` |
+| RF-PES-08 | Deixar um comentário depois do NPS. **Aceite:** "Quer contar o que aconteceu?" na avaliação baixa e "Quer deixar um elogio ou uma sugestão?" nas outras; tipos elogio, reclamação, sugestão ou outro; até o tamanho que a pesquisa recebe da API (500, no padrão); vale só com o token da avaliação, depois da nota (antes dela, 409), uma vez, até 30 minutos depois da última gravação | E | B-05 | `POST /publico/respostas/:id/complemento` | `complemento.test.ts` |
 | RF-PES-09 | Pedir retorno do hospital. **Aceite:** telefone e consentimento explícito (desmarcado por padrão); na web, oferecido a todos; no totem, só na avaliação baixa; o telefone é gravado cifrado | E | B-05, RN-05 | Mesma rota | `complemento.test.ts`, `src/shared/rules/telefone.test.ts` |
 | RF-PES-10 | Na pesquisa geral com vários setores, escolher o setor do comentário. **Aceite:** "Sobre qual setor?"; o comentário e o telefone vão para a avaliação desse setor | E | L-01, RN-07 | Complemento | `pesquisa-geral.test.ts`; front `fluxo-geral.test.ts` |
-| RF-PES-11 | Modo totem. **Aceite:** depois do envio, volta ao início sozinho no tempo configurado (10 a 15 s); com 60 s sem toque no meio da pesquisa, pergunta "Ainda está aí?"; nada fica guardado no navegador | E | RN-09 | `/totem/:setor` | Front `fluxo.test.ts`; os tempos, a conferir no totem na homologação |
+| RF-PES-11 | Modo totem. **Aceite:** depois do envio, volta ao início sozinho no tempo configurado (10 a 15 s); com 60 s sem toque no meio da pesquisa, pergunta "Ainda está aí?"; nada fica guardado no navegador; os tempos vêm da API, na pesquisa do setor e na geral | E | RN-09 | `GET /publico/setores/:slug/pesquisa`, `GET /publico/pesquisa` · `/totem/:setor`; o `/totem`, da pesquisa geral, é o ticket 26 do front | `pesquisa.test.ts`, `pesquisa-geral.test.ts`; front `fluxo.test.ts`; os tempos, a conferir no totem na homologação |
 | RF-PES-12 | Mostrar o progresso sem dizer quantas perguntas faltam | D | RN-12 | Pesquisa | Inspeção da tela |
 | RF-PES-13 | Recusar robôs. **Aceite:** um campo isca preenchido é recusado (400); mais de 30 criações de avaliação em 15 min do mesmo IP recebem 429, menos o IP do hospital; a pesquisa geral conta uma vez, e as gravações pelo token da avaliação não contam | E | Segurança | Rotas públicas | `pesquisa.test.ts`, `pesquisa-geral.test.ts`, `gravacao-de-cada-resposta.test.ts` |
-| RF-PES-14 | Contar o motivo da nota ruim. **Aceite:** na escala de 1 a 5, a nota até o limite que a pesquisa recebe da API (2, no padrão) pergunta o motivo, que dá para pular; o motivo vai no item, até 500 caracteres; motivo em nota acima do limite ou noutro tipo de pergunta é recusado (400); o detalhe da resposta e a planilha mostram o motivo | E | RN-20 | `GET /publico/setores/:slug/pesquisa`, os dois envios, `GET /respostas/:id` e a planilha das respostas | `pesquisa.test.ts`, `pesquisa-geral.test.ts`, `respostas.test.ts`, `exportacao.test.ts` |
+| RF-PES-14 | Contar o motivo da nota ruim. **Aceite:** na escala de 1 a 5, a nota até o limite que a pesquisa recebe da API (2, no padrão) pergunta o motivo, que dá para pular; o motivo vai no item, até o tamanho que a pesquisa recebe da API (500, no padrão); motivo na nota 5 ou noutro tipo de pergunta é recusado (400); o detalhe da resposta e a planilha mostram o motivo | E | RN-20 | `GET /publico/setores/:slug/pesquisa`, os dois envios, `GET /respostas/:id` e a planilha das respostas | `pesquisa.test.ts`, `pesquisa-geral.test.ts`, `respostas.test.ts`, `exportacao.test.ts` |
 | RF-PES-15 | Oferecer sugestões de resposta. **Aceite:** as duas pesquisas entregam as sugestões do motivo em cada pergunta de 1 a 5 e as do comentário em cada setor, por tipo; tocar numa sugestão põe a frase na caixa de texto, onde dá para mudá-la; o motivo e o comentário continuam texto livre, sem validação nova | D | RN-21 | `GET /publico/setores/:slug/pesquisa`, `GET /publico/pesquisa` | `pesquisa.test.ts`, `pesquisa-geral.test.ts` |
 | RF-PES-16 | Guardar as respostas de quem para no meio. **Aceite:** a avaliação interrompida antes da nota conta nas médias, nas categorias, no ranking e nas notas baixas, e não no NPS; a lista das respostas mostra se a avaliação foi concluída e filtra as interrompidas; a planilha das avaliações tem a coluna "Concluída"; a avaliação que ficou sem resposta nenhuma não aparece | E | RN-02, RN-22 | Dashboard, TV, `GET /respostas` e exportações | `gravacao-de-cada-resposta.test.ts`, `dashboard.test.ts`, `respostas.test.ts`, `exportacao.test.ts` |
 
@@ -159,6 +159,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-AUT-04 | Saber quem está logado, com perfil, permissões e setores. **Aceite:** o menu mostra só o que o perfil pode usar | E | B-07 | `GET /auth/me` | `auth.test.ts`; front `menu.test.ts` |
 | RF-AUT-05 | Trocar a própria senha, obrigatório no primeiro acesso. **Aceite:** mínimo de 10 caracteres, com letras e números; a troca encerra as outras sessões; com a senha provisória, a troca não pede a senha atual, a nova precisa ser diferente da provisória e a sessão provisória dura 30 minutos | E | Segurança | `PATCH /auth/senha` | `auth.test.ts`, `senha.test.ts` |
 | RF-AUT-06 | Entrar na demonstração pública sem a senha, escolhendo o perfil. **Aceite:** só com `DEMO_LOGIN_ENABLED=true` (sem ela, 404); um botão por perfil entra na conta de demonstração dele; as contas de demonstração não mudam (409); sair encerra só a sessão de quem saiu; a auditoria não grava o IP | E | Apresentação | `GET` e `POST /auth/demonstracao` · `/login` | `entrada-de-demonstracao.test.ts`; front `auth/api.test.ts` |
+| RF-AUT-07 | Criar a primeira senha pelo convite. **Aceite:** com o link e o código certos, a pessoa vê o próprio nome e e-mail, cria a senha e já entra; abrir o link ou conferir o código não gasta o convite, que vale 72 horas e uma vez só; 5 códigos errados o bloqueiam, mesmo enviados ao mesmo tempo; vencido, bloqueado, usado, trocado ou de conta inativa, sempre o mesmo 404; 20 falhas em 15 min no mesmo IP, 429 | E | B-07, Segurança | `POST /auth/convite/conferir` e `/auth/convite/aceitar` · `/convite` (ticket 29 do front) | `convites.test.ts`, `convite.test.ts` |
 
 #### Cadastros
 
@@ -176,10 +177,12 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-PER-04 | Avisar, sem bloquear, quando o setor passar de 8 perguntas ativas | D | Risco de abandono | Tela de perguntas | Inspeção da tela |
 | RF-PER-05 | Escolher as sugestões de resposta (Super Admin e Gestor do setor; as do comentário, só o Super Admin). **Aceite:** a pergunta de 1 a 5 guarda as sugestões do motivo; as do comentário valem para todos os setores, uma lista por tipo (elogio, reclamação, sugestão e outro); até 5 frases por lista, cada uma com até 80 caracteres, sem frase vazia e sem repetir, nem com maiúsculas diferentes; sugestão em outro tipo de pergunta é recusada (400); a troca fica na auditoria | D | RN-21 | `POST /setores/:setorId/perguntas`, `PATCH /perguntas/:id`, `GET` e `PUT /sugestoes-do-comentario` · `/painel/perguntas` | `perguntas.test.ts`, `auditoria.test.ts` |
 | RF-PER-06 | Perguntas gerais, que valem para todos os setores (Super Admin; o Gestor só lê). **Aceite:** a pergunta geral entra na pesquisa de cada setor, e na geral, depois das perguntas do setor, e é respondida como as outras; cria, edita, ordena e desativa como as do setor, com a auditoria sem setor | D | Pedido do hospital | `GET` e `POST /perguntas-gerais`, `PUT /perguntas-gerais/ordem` · `/painel/perguntas` | `perguntas.test.ts`, `pesquisa.test.ts`, `pesquisa-geral.test.ts` |
-| RF-USU-01 | Criar usuários com senha provisória e editar nome e perfil (Super Admin). **Aceite:** e-mail único | E | B-07 | `POST /usuarios`, `PATCH /usuarios/:id` · `/painel/usuarios` | `usuarios.test.ts` |
+| RF-USU-01 | Criar usuários com um convite e editar nome e perfil (Super Admin). **Aceite:** e-mail único; a conta nova devolve um link de uso único e um código de 6 números, uma vez só; enquanto a pessoa não criou a senha, dá para gerar outro convite, e o anterior deixa de valer; a lista mostra o convite pendente, vencido ou bloqueado | E | B-07 | `POST /usuarios`, `POST /usuarios/:id/convite`, `GET /usuarios`, `PATCH /usuarios/:id` · `/painel/usuarios` | `usuarios.test.ts`, `convites.test.ts` |
 | RF-USU-02 | Definir os setores de cada usuário | E | B-07 | `PUT /usuarios/:id/setores` | `usuarios.test.ts` |
 | RF-USU-03 | Ativar e desativar usuários. **Aceite:** desativar revoga as sessões na hora | E | Segurança | `PATCH /usuarios/:id/status` | `usuarios.test.ts` |
 | RF-USU-04 | Redefinir a senha de um usuário (nova senha provisória) | E | Senha esquecida no MVP | `POST /usuarios/:id/redefinir-senha` | `usuarios.test.ts` |
+| RF-CFG-01 | Mudar os tempos do totem (Super Admin). **Aceite:** o tempo do agradecimento, de 10 a 15 s, e o tempo sem toque, de 30 a 300 s, sempre inteiros; fora da faixa, 400 no campo, com a faixa na mensagem; a mudança vale na abertura seguinte da pesquisa do setor e da geral, sem reiniciar a API, e fica na auditoria com o antes e o depois; mandar o que já vale não grava nada | D | RN-09, RN-18 | `GET` e `PATCH /configuracoes` · `/painel/configuracoes` (ticket 27 do front) | `configuracoes.test.ts`, `auditoria.leitura.test.ts` |
+| RF-CFG-02 | Mudar os limites de nota, até qual nota perguntar o motivo e o tamanho dos textos (Super Admin), **o que não é recomendado**. **Aceite:** um aviso em destaque diz isso antes da mudança; cada número é inteiro e fica na faixa dele, e o da baixíssima, abaixo do da baixa, também com duas mudanças ao mesmo tempo; fora disso, 400 no campo, com a explicação; nenhuma avaliação que já existe muda de classificação, nem no detalhe; a começada antes termina com os limites de antes; quem está com a pesquisa aberta consegue terminar; a mudança fica na auditoria | D | RN-04, RN-18, RN-19, RN-20 | `GET` e `PATCH /configuracoes`, `GET /configuracoes/limites-de-nota` · `/painel/configuracoes` (ticket 28 do front) | `configuracoes.test.ts`, `limites-de-nota.test.ts`, `auditoria.leitura.test.ts` |
 
 #### Painel e indicadores
 
@@ -195,17 +198,22 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-DSH-08 | Atualizar os números sozinho a cada 60 s | E | B-08 | `/painel` | Inspeção do código (`refetchInterval`) |
 | RF-RES-01 | Listar as avaliações com filtros (classificação, situação, com comentário, com pedido de retorno), ordem e páginas. **Aceite:** cada avaliação diz se foi concluída; a interrompida vem com a nota de 0 a 10 vazia | E | Ouvidoria | `GET /respostas` · `/painel/respostas` | `respostas.test.ts` |
 | RF-RES-02 | Ver o detalhe de uma avaliação, com as perguntas que a pessoa leu e o telefone mascarado; na interrompida, só as perguntas respondidas até ali e a nota vazia | E | Ouvidoria | `GET /respostas/:id` | `respostas.test.ts` |
-| RF-CON-01 | Listar os pedidos de retorno (Super Admin e Ouvidoria) | E | B-05 | `GET /contatos` · `/painel/contatos` | `contatos.test.ts` |
-| RF-CON-02 | Revelar o telefone completo de um pedido. **Aceite:** só com `contatos:ver`, e cada revelação vai para a auditoria | E | B-05, LGPD | `POST /contatos/:id/revelar-telefone` | `contatos.test.ts` |
+| RF-CON-01 | Listar os pedidos de retorno (Super Admin e Ouvidoria), com filtros por status e pelos que estão com a pessoa. **Aceite:** cada pedido diz quem está com ele, quantas ligações teve, a última e como foi encerrado | E | B-05 | `GET /contatos` · `/painel/contatos` | `contatos.test.ts` |
+| RF-CON-02 | Revelar o telefone completo de um pedido. **Aceite:** só com `contatos:ver` e com o pedido assumido por quem revela (o Super Admin, em qualquer pedido), e cada revelação vai para a auditoria | E | B-05, LGPD | `POST /contatos/:id/revelar-telefone` | `contatos.test.ts` |
+| RF-CON-03 | Assumir um pedido da fila e devolvê-lo. **Aceite:** de dois cliques ao mesmo tempo, só um assume; o devolvido volta como `PENDENTE` se já teve ligação e `NOVO` se não teve; o Super Admin devolve o de outra pessoa | E | B-05, RN-23 | `POST /contatos/:id/assumir`, `POST /contatos/:id/devolver` | `contatos.test.ts` |
+| RF-CON-04 | Registrar cada ligação, com o resultado e como foi a conversa. **Aceite:** só o responsável; a conversa é obrigatória quando a pessoa atendeu | E | B-05, RN-23 | `POST /contatos/:id/ligacoes` | `contatos.test.ts` |
+| RF-CON-05 | Encerrar um pedido com o desfecho e a mensagem. **Aceite:** só o responsável; o desfecho é conferido com as ligações registradas; encerrado, o pedido não aceita mais nenhuma ação | E | B-05, RN-23 | `POST /contatos/:id/encerrar` | `contatos.test.ts` |
+| RF-CON-06 | Ver o histórico de um pedido, com quem fez cada passo e quando. **Aceite:** os textos só aparecem para quem tem `contatos:ver`, e nunca na auditoria, nos logs, na TV ou nos arquivos | E | B-05, LGPD | `GET /contatos/:id` | `contatos.test.ts` |
 
 #### TV Wall
 
 | ID | Requisito e critério de aceite | Prior. | Origem | Rota da API / tela | Teste |
 | --- | --- | --- | --- | --- | --- |
-| RF-TV-01 | Cadastrar telas da TV (Super Admin). **Aceite:** o link com o token aparece uma única vez, ao criar | E | B-09 | `POST /tv-telas`, `GET /tv-telas` · `/painel/tv` | `tv-wall.test.ts` |
+| RF-TV-01 | Cadastrar telas da TV (Super Admin). **Aceite:** o link com o token e um código de ativação aparecem uma única vez, ao criar; a lista mostra só até quando o código vale | E | B-09 | `POST /tv-telas`, `GET /tv-telas` · `/painel/tv` | `tv-wall.test.ts`, `codigo-da-tela.test.ts` |
 | RF-TV-02 | Desativar uma tela. **Aceite:** o link para de funcionar na hora | E | B-09 | `PATCH /tv-telas/:id/status` | `tv-wall.test.ts` |
 | RF-TV-03 | Mostrar os indicadores gerais em tela cheia, legíveis de longe, alternando as visões sozinha. **Aceite:** nenhum comentário, reclamação ou dado pessoal; o endpoint nem devolve esses campos | E | B-09, RN-15 | `GET /tv/indicadores` · `/tv#<token>` | `tv-wall.test.ts`; front `tv-wall/visoes.test.ts` |
 | RF-TV-04 | Atualizar a cada 30 s e, se a rede cair, manter os últimos números com a hora da última atualização | E | B-09 | `/tv` | Front `tv-wall/api.test.ts`; a queda de rede, a conferir na homologação |
+| RF-TV-06 | Pôr a tela no ar com um código de 6 números (ticket 37). **Aceite:** o Super Admin gera o código (ao criar a tela ou depois), que vale 1 hora e uma vez só; a TV o digita e recebe um token novo, só dela, e o anterior para; gerar não derruba ninguém; código errado, vencido, usado ou de tela desativada dá sempre a mesma mensagem; tela desativada não gera código | D | B-09 | `POST /tv-telas/:id/codigo`, `POST /tv/ativacao` · `/tv` (ticket 31 do front) | `codigo-da-tela.test.ts` |
 | RF-TV-05 | Excluir uma tela, ativa ou desativada (Super Admin). **Aceite:** ela sai da lista, o link para na consulta seguinte da TV e a exclusão fica na auditoria, com o nome da tela | D | B-09 | `DELETE /tv-telas/:id` · `/painel/tv` (ticket 17 do front) | `tv-wall.test.ts`, `auditoria.test.ts` |
 
 #### Exportação e auditoria
@@ -215,7 +223,7 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 | RF-EXP-01 | Exportar o resumo dos indicadores em Excel, com os filtros aplicados | E | B-10 | `GET /exportacoes/resumo.xlsx` | `exportacao.test.ts` |
 | RF-EXP-02 | Exportar as avaliações detalhadas em Excel (avaliações, itens e comentários). **Aceite:** telefones só para quem tem `contatos:ver`; as interrompidas saem com a nota vazia e "Não" na coluna "Concluída" | E | B-10 | `GET /exportacoes/respostas.xlsx` | `exportacao.test.ts` |
 | RF-EXP-03 | Exportar o resumo em PDF | D | RN-14 | `GET /exportacoes/resumo.pdf` | `exportacao-pdf.test.ts` |
-| RF-AUD-01 | Registrar ações sensíveis: login, troca e redefinição de senha, mudanças em usuários, perguntas (com as sugestões do motivo), sugestões do comentário, setores, categorias, turnos e telas de TV, exportações, telefones revelados e a importação e a confirmação das escalas. **Aceite:** a linha entra na mesma transação da mudança, com o antes e o depois nas edições, e guarda os setores da ação e os de quem fez | E | Segurança, LGPD | `src/database/auditoria.ts` | `auth.test.ts`, `usuarios.test.ts`, `perguntas.test.ts`, `contatos.test.ts`, `exportacao.test.ts`, `auditoria.test.ts` |
+| RF-AUD-01 | Registrar ações sensíveis: login, convite gerado e aceito, troca e redefinição de senha, mudanças em usuários, perguntas (com as sugestões do motivo), sugestões do comentário, setores, categorias, turnos, telas de TV e configurações, exportações, telefones revelados e a importação e a confirmação das escalas. **Aceite:** a linha entra na mesma transação da mudança, com o antes e o depois nas edições, e guarda os setores da ação e os de quem fez | E | Segurança, LGPD | `src/database/auditoria.ts` | `auth.test.ts`, `usuarios.test.ts`, `perguntas.test.ts`, `contatos.test.ts`, `exportacao.test.ts`, `auditoria.test.ts` |
 | RF-AUD-02 | Consultar o registro de ações: quem fez, o quê, sobre o quê, o que mudou e quando, com filtros por período, pessoa, ação e setor. **Aceite:** o Super Admin vê tudo, com o IP; o Gestor, as ações das pessoas dos seus setores, sem setor de fora e sem o IP; a Ouvidoria e o Visualizador, nada. Nenhuma rota edita ou apaga uma linha | E | Segurança, ticket 23 | `GET /auditoria`, `GET /auditoria/pessoas` | `auditoria.test.ts`, `auditoria.leitura.test.ts` |
 
 #### Escalas
@@ -257,7 +265,7 @@ As regras estão em [`escalas.md`](escalas.md). A tela é o ticket 23 do front.
 | RNF-CON-04 | Confiabilidade | A TV mantém os últimos números se a rede cair | Homologação |
 | RNF-SEG-01 | Segurança | Senhas com argon2id; nunca gravadas nem registradas em log | `password.test.ts` |
 | RNF-SEG-02 | Segurança | Token de acesso de 15 min; refresh de 7 dias, trocado a cada uso, em cookie `HttpOnly`, `Secure` e `SameSite=Strict`, revogável | `auth.test.ts`, `tokens.test.ts` |
-| RNF-SEG-03 | Segurança | Login limitado a 5 erros em 15 min por IP e e-mail; pesquisa limitada a 30 envios em 15 min por IP | `auth.test.ts`, `pesquisa.test.ts` |
+| RNF-SEG-03 | Segurança | Login limitado a 5 erros em 15 min por IP e e-mail; convite, a 5 códigos errados por convite e 20 falhas em 15 min por IP; ativação da TV por código, a 10 falhas em 15 min por IP; pesquisa limitada a 30 envios em 15 min por IP | `auth.test.ts`, `convites.test.ts`, `codigo-da-tela.test.ts`, `pesquisa.test.ts` |
 | RNF-SEG-04 | Segurança | Permissão e escopo de setor conferidos no backend em toda rota; listagens nunca devolvem outro setor | `permissoes.test.ts` e os testes de cada módulo |
 | RNF-SEG-05 | Segurança | Telefone cifrado com AES-256-GCM, mascarado nas telas, revelado só com permissão e sempre auditado | `crypto.test.ts`, `contatos.test.ts` |
 | RNF-SEG-06 | Segurança | Toda entrada validada (Zod); SQL sempre parametrizado | `middlewares.test.ts`, `injecao.test.ts` |
@@ -278,12 +286,12 @@ A ISO/IEC 25010 ganhou uma revisão em 2023, que renomeia algumas característic
 | RN-01 | Pergunta obrigatória | NPS de 0 a 10, obrigatório para terminar a pesquisa; não é uma pergunta editável pelos gestores |
 | RN-02 | Ordem | A pesquisa fecha com o NPS. Cada resposta é gravada na hora em que é dada: a avaliação nasce na primeira resposta, e a nota de 0 a 10 a conclui. O comentário e o telefone chegam depois da nota, como complemento |
 | RN-03 | Demais perguntas | Todas podem ser puladas; pergunta pulada não gera registro, e voltar e pular uma pergunta apaga a resposta dada. Avaliação sem resposta nenhuma não existe |
-| RN-04 | Notas baixas | Escala de 1 a 5: 3 ou menos é baixa, 1 é baixíssima. NPS: 0 a 6 é baixa, 0 a 2 é baixíssima. Os limites ficam no banco e são ajustáveis |
+| RN-04 | Notas baixas | Escala de 1 a 5: 3 ou menos é baixa, 1 é baixíssima. NPS: 0 a 6 é baixa, 0 a 2 é baixíssima. Os limites ficam no banco e são ajustáveis, o que não é recomendado; cada avaliação guarda os de quando nasceu |
 | RN-05 | Retorno ao paciente | Telefone opcional, com consentimento: na web, oferecido a todos no fim; no totem, só na avaliação baixa |
-| RN-06 | Setor | Definido pelo endereço (`/s/:setor`, `/totem/:setor`), cada setor com o seu totem |
+| RN-06 | Setor | Definido pelo endereço (`/s/:setor`, `/totem/:setor`), cada setor com o seu totem, ou escolhido na pesquisa geral (`/avaliar` e, no aparelho do hospital que atende todos, `/totem`) |
 | RN-07 | Vários setores | Na pesquisa geral, uma nota de 0 a 10 vale para todos os setores escolhidos; uma avaliação por setor, cada uma classificada pelas notas do próprio setor; comentário e telefone vão para o setor que a pessoa indicar |
 | RN-08 | Envio repetido | A mesma chave de idempotência devolve a avaliação já gravada, com um token novo |
-| RN-09 | Totem | Reinicia sozinho de 10 a 15 s depois do envio, limpando tudo |
+| RN-09 | Totem | Reinicia sozinho de 10 a 15 s depois do envio, limpando tudo. Sem toque no meio da pesquisa, de 30 a 300 s, pergunta se a pessoa ainda está lá. O Super Admin escolhe os dois tempos (RN-18), os mesmos em todos os aparelhos. Nos aparelhos do hospital abre-se sempre um link de totem, e nunca o `/avaliar`, que não tem limite de tempo |
 | RN-10 | Cadastros | O Super Admin cria setores; os gestores criam e editam as perguntas dos seus setores |
 | RN-11 | Dispositivos | Celular, computador, tablet e totem; a mesma tela atende todos |
 | RN-12 | Progresso | Barra discreta, sem mostrar quantas perguntas existem |
@@ -292,11 +300,12 @@ A ISO/IEC 25010 ganhou uma revisão em 2023, que renomeia algumas característic
 | RN-15 | TV Wall | Só avaliações gerais, sem comentários nem reclamações |
 | RN-16 | WhatsApp | A API fica preparada (fase 3) |
 | RN-17 | Pulseira | Fora do projeto |
-| RN-18 | Configurações | `nps_limite_baixa` 6, `nps_limite_baixissima` 2, `escala_limite_baixa` 3, `escala_limite_baixissima` 1, `escala_motivo_ate_nota` 2, `totem_reinicio_segundos` 15, `totem_inatividade_segundos` 60, `texto_limite_caracteres` 500 e o texto do NPS |
-| RN-19 | Classificação | A classificação da avaliação é a pior entre o NPS, se houver, e as notas de 1 a 5, refeita a cada gravação e calculada só pela API |
-| RN-20 | Motivo da nota ruim | Na escala de 1 a 5, a nota até `escala_motivo_ate_nota` (2) pergunta o motivo, que dá para pular; o motivo fica no item, não muda a classificação e só aparece para quem vê as respostas |
+| RN-18 | Configurações | `nps_limite_baixa` 6, `nps_limite_baixissima` 2, `escala_limite_baixa` 3, `escala_limite_baixissima` 1, `escala_motivo_ate_nota` 2, `totem_reinicio_segundos` 15, `totem_inatividade_segundos` 60, `texto_limite_caracteres` 500 e o texto do NPS. O Super Admin muda o texto do NPS em Perguntas e as outras em `/configuracoes`, cada uma na sua faixa: reinício do totem de 10 a 15 s, tempo sem toque de 30 a 300 s, `nps_limite_baixa` de 1 a 8, `nps_limite_baixissima` de 0 a 7, `escala_limite_baixa` de 2 a 4, `escala_limite_baixissima` de 1 a 3, `escala_motivo_ate_nota` de 1 a 4 e `texto_limite_caracteres` de 200 a 1.000. O limite da baixíssima fica sempre abaixo do da baixa. Mudar os limites de nota, o do motivo ou o dos textos não é recomendado, e a tela avisa em destaque |
+| RN-19 | Classificação | A classificação da avaliação é a pior entre o NPS, se houver, e as notas de 1 a 5, refeita a cada gravação e calculada só pela API, sempre pelos limites que a avaliação guarda desde que nasceu: mudar um limite vale para as avaliações novas e não reclassifica nenhuma das que já existem |
+| RN-20 | Motivo da nota ruim | Na escala de 1 a 5, a nota até `escala_motivo_ate_nota` (2) pergunta o motivo, que dá para pular (a API aceita o motivo até a nota 4, para quem está com a pesquisa aberta quando o limite muda); o motivo fica no item, não muda a classificação e só aparece para quem vê as respostas |
 | RN-21 | Sugestões de resposta | O motivo da nota ruim e o comentário podem oferecer frases prontas, que a pessoa toca e pode mudar antes de enviar; até 5 por lista, escolhidas por quem cuida das perguntas do setor. O motivo e o comentário continuam texto livre |
 | RN-22 | Avaliação interrompida | Quem para antes da nota de 0 a 10 deixa as respostas que deu: elas contam nas médias, nas categorias, no ranking e nas notas baixas. O NPS, os promotores, os neutros e os detratores contam só as avaliações com a nota, e o número ao lado do NPS é o de quem deu a nota |
+| RN-23 | Atendimento do pedido de retorno | O pedido fica na fila (`NOVO` ou `PENDENTE`) até alguém o assumir (`EM_ATENDIMENTO`); só o responsável vê o telefone, registra ligações e encerra (`RESOLVIDO`), e o Super Admin pode devolver o de qualquer pessoa e ver qualquer telefone. `CONTATO_FEITO` exige uma ligação atendida; os outros desfechos, pelo menos uma ligação. Cada passo fica no histórico, com quem fez e quando |
 
 ### 3.5 Requisitos de dados
 
@@ -305,7 +314,8 @@ As entidades, os atributos, as chaves e as restrições estão em [`modelo-de-da
 ### 3.6 Privacidade e LGPD
 
 - Coleta mínima: a pesquisa é anônima; o único dado pessoal é o telefone, opcional e com consentimento explícito.
-- O telefone é cifrado no banco, mascarado nas telas e revelado só com permissão, sempre com registro na auditoria.
+- O telefone é cifrado no banco, mascarado nas telas e revelado só com permissão, a quem assumiu o pedido (ou ao Super Admin), sempre com registro na auditoria.
+- O que foi conversado com o paciente num pedido de retorno tem a mesma proteção do telefone: só aparece para quem pode ver os pedidos.
 - Nenhum dado pessoal vai para os logs, para a TV ou para as exportações de quem não tem permissão.
 - O texto da pesquisa evita prometer anonimato absoluto ("Você pode responder sem informar nome ou telefone"), porque um comentário livre pode identificar alguém.
 - O prazo de retenção das respostas e dos telefones depende do hospital (seção 5).
@@ -320,11 +330,11 @@ As entidades, os atributos, as chaves e as restrições estão em [`modelo-de-da
 | B-02 | Apenas uma pergunta obrigatória (a classificação geral); as demais opcionais | RN-01, RN-02, RN-03 | RF-PES-04, RF-PES-05 | `respostas.nps` vazio só na avaliação interrompida, amarrado a `concluida_em` | ✅ MVP | **Mudança registrada:** no levantamento de setembro, a classificação geral era de 1 a 5; o plano de 29/10 adotou o NPS de 0 a 10 como a única nota obrigatória, e as notas de 1 a 5 ficaram nas perguntas de cada etapa. Em 03/12/2026 (ticket 30), a pedido do professor, cada resposta passou a ser gravada na hora: a nota de 0 a 10 continua obrigatória para terminar, mas a avaliação existe sem ela. A confirmação do hospital está na seção 5 |
 | B-03 | Só toques: rostinhos, botões grandes, etapas curtas, no celular e no tablet | RN-11 | RF-PES-04, RNF-USA-01..03 | Escala de rostinhos com texto, uma pergunta por tela | ✅ MVP | |
 | B-04 | Perguntas pela jornada do paciente (Recepção, Triagem, Enfermagem, Médico), exibidas só quando fizerem sentido | RN-03, RN-10 | RF-PER-01..03, RF-CAT-01, RF-DSH-04 | Categorias comuns e perguntas próprias de cada setor, na ordem da jornada | 🟡 MVP | "Quando fizer sentido" foi resolvido **por setor**: cada setor só tem as perguntas que se aplicam a ele. Não há pergunta condicional dentro do mesmo setor; o modelo comporta isso no futuro |
-| B-05 | Espaço para elogio, reclamação ou sugestão, sem identificação ou com telefone para retorno da Ouvidoria | RN-05 | RF-PES-08..10, RF-CON-01..02 | Complemento depois do NPS; pedidos de retorno no painel | ✅ MVP | O elogio é convidado também nas avaliações boas |
+| B-05 | Espaço para elogio, reclamação ou sugestão, sem identificação ou com telefone para retorno da Ouvidoria | RN-05, RN-23 | RF-PES-08..10, RF-CON-01..06 | Complemento depois do NPS; pedidos de retorno no painel, com o atendimento de cada um (ticket 32) | ✅ MVP | O elogio é convidado também nas avaliações boas |
 | B-06 | Cruzar a avaliação com a escala mensal (setor + data + turno) para saber a equipe envolvida | — | RF-PES-03, RF-TUR-01, RF-ESC-01..05 | A importação das escalas (`/escalas`) liga cada avaliação aos plantões do setor, do dia e do turno; o detalhe da avaliação mostra a equipe | ✅ Ticket 25 | O formato da planilha e as regras do vínculo estão em [`escalas.md`](escalas.md). A tela é o ticket 23 do front, e as notas por equipe no dashboard ficam para a fase 2. O cruzamento não atribui nota a um profissional sem evidência |
-| B-07 | Perfis: Super Admin, Admin de Setor, Gestão, Ouvidoria e Visualizador | RN-10 | RF-AUT-01..05, RF-USU-01..04 | 4 perfis: `SUPER_ADMIN`, `GESTOR`, `OUVIDORIA`, `VISUALIZADOR` | 🟡 MVP | O plano definiu 4 perfis: as funções de "Admin de Setor" e de "Gestão" ficaram no `GESTOR`, que gerencia as perguntas e vê os indicadores e as avaliações dos seus setores. Permissões extras por usuário, para o que o perfil não cobrir, ficam para a fase 2 |
+| B-07 | Perfis: Super Admin, Admin de Setor, Gestão, Ouvidoria e Visualizador | RN-10 | RF-AUT-01..05, RF-AUT-07, RF-USU-01..04 | 4 perfis: `SUPER_ADMIN`, `GESTOR`, `OUVIDORIA`, `VISUALIZADOR` | 🟡 MVP | O plano definiu 4 perfis: as funções de "Admin de Setor" e de "Gestão" ficaram no `GESTOR`, que gerencia as perguntas e vê os indicadores e as avaliações dos seus setores. Permissões extras por usuário, para o que o perfil não cobrir, ficam para a fase 2 |
 | B-08 | Dashboard em tempo real, do hospital ao setor, ao turno e à equipe | — | RF-DSH-01..08 | Painel com filtros por setor, turno, canal e período; atualização a cada 60 s | 🟡 MVP | "Tempo real" por consulta a cada 60 s (SSE na fase 3); o nível da equipe vem com as escalas (fase 2) |
-| B-09 | TV Wall com indicadores para exibição em tela | RN-15 | RF-TV-01..05 | `/tv#<token>`, só números agregados | ✅ MVP | |
+| B-09 | TV Wall com indicadores para exibição em tela | RN-15 | RF-TV-01..06 | `/tv#<token>`, só números agregados | ✅ MVP | |
 | B-10 | Exportação dos dados em Excel | RN-14 | RF-EXP-01..02 | Excel com abas (resumo, avaliações, itens, comentários) | ✅ MVP | O PDF do resumo (RF-EXP-03) foi além do pedido |
 | L-01 | Substituir o link do Google Forms, em que a pessoa escolhia o setor (levantamento de 26/11) | RN-07 | RF-PES-02, RF-PES-10 | `/avaliar` | ✅ MVP | O telefone passou a ser oferecido a todos na web, como no Forms |
 
@@ -335,7 +345,7 @@ As entidades, os atributos, as chaves e as restrições estão em [`modelo-de-da
 | Pergunta do briefing | Decisão | Onde está |
 | --- | --- | --- |
 | A pergunta obrigatória é NPS (0 a 10) ou rostinhos (1 a 5)? No início ou no fim? | NPS, **no fim**: as perguntas da jornada vêm antes, cada resposta é gravada na hora, e a nota de 0 a 10 conclui a avaliação. Os rostinhos ficam nas perguntas de cada etapa | RN-01, RN-02, RN-22 |
-| A partir de qual nota encaminhar à Ouvidoria? | NPS até 6 ou nota de 1 a 5 até 3 é avaliação baixa; NPS até 2 ou nota 1 é baixíssima. Os limites são ajustáveis | RN-04, RN-18 |
+| A partir de qual nota encaminhar à Ouvidoria? | NPS até 6 ou nota de 1 a 5 até 3 é avaliação baixa; NPS até 2 ou nota 1 é baixíssima. Os limites são ajustáveis, o que não é recomendado, e uma mudança só vale para as avaliações novas | RN-04, RN-18, RN-19 |
 | Como estimular quem teve boa experiência a responder? | Convite neutro, pesquisa curta e só por toques, QR Code em cada setor e espaço para elogio também nas avaliações boas | RF-PES-08, RNF-USA-03 |
 | Como vincular à equipe sem responsabilizar injustamente um profissional? | O MVP grava setor, dia e turno; o vínculo com a escala (ticket 25) liga a avaliação à equipe do plantão, ou a deixa "não vinculada", e nunca a um profissional sozinho, que pede uma evidência de quem atendeu. A TV nunca mostra resultado individual | B-06, RN-15 |
 | LGPD: que dados guardar, por quanto tempo, quem vê o telefone? | Só o telefone, opcional, cifrado; visto pela Ouvidoria e pelo Super Admin, com auditoria. Prazo de retenção a definir com o hospital | RNF-SEG-05, RNF-PRI-01, seção 5 |

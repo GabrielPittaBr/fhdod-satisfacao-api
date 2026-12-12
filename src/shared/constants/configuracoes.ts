@@ -18,7 +18,7 @@ export interface Configuracoes {
   totem_reinicio_segundos: number
   /** Segundos sem toque até o totem perguntar se a pessoa ainda está lá. */
   totem_inatividade_segundos: number
-  /** Tamanho máximo dos comentários, em caracteres. */
+  /** Tamanho máximo dos textos do paciente (o comentário, o motivo e a resposta livre), em caracteres. */
   texto_limite_caracteres: number
   /** Texto da pergunta do NPS. */
   nps_texto: string
@@ -37,6 +37,36 @@ export const CONFIGURACOES_PADRAO: Readonly<Configuracoes> = Object.freeze({
   texto_limite_caracteres: 500,
   nps_texto: 'De 0 a 10, qual a probabilidade de você recomendar o hospital a alguém?',
 })
+
+/** Até onde um número das configurações pode ir, com as duas pontas incluídas. */
+export interface Faixa {
+  minimo: number
+  maximo: number
+}
+
+/**
+ * As configurações que o Super Admin muda pelo `PATCH /configuracoes`, com a faixa de cada uma. É a única fonte das
+ * faixas: a validação do pedido e o que o `GET` mostra saem daqui. Nos limites de nota, a baixíssima ainda tem de
+ * ficar abaixo da baixa, o que a faixa sozinha não garante: quem confere é o módulo `configuracoes`.
+ */
+export const FAIXAS_DAS_CONFIGURACOES = Object.freeze({
+  // 9 e 10 são promotores, e 5 é "Muito bom": nunca contam como nota baixa.
+  nps_limite_baixa: { minimo: 1, maximo: 8 },
+  nps_limite_baixissima: { minimo: 0, maximo: 7 },
+  escala_limite_baixa: { minimo: 2, maximo: 4 },
+  escala_limite_baixissima: { minimo: 1, maximo: 3 },
+  // Não se pergunta o que não foi bom a quem deu 5.
+  escala_motivo_ate_nota: { minimo: 1, maximo: 4 },
+  texto_limite_caracteres: { minimo: 200, maximo: 1000 },
+  totem_reinicio_segundos: { minimo: 10, maximo: 15 },
+  totem_inatividade_segundos: { minimo: 30, maximo: 300 },
+} satisfies Partial<Record<ChaveConfiguracao, Faixa>>)
+
+/** Uma configuração com faixa: um número, que muda pelo painel. */
+export type ChaveComFaixa = keyof typeof FAIXAS_DAS_CONFIGURACOES
+
+/** As configurações com faixa, sempre na mesma ordem. */
+export const CHAVES_COM_FAIXA = Object.freeze(Object.keys(FAIXAS_DAS_CONFIGURACOES) as ChaveComFaixa[])
 
 /**
  * Uma linha da tabela fora das configurações acima, porque o valor é um objeto: as frases prontas do comentário no

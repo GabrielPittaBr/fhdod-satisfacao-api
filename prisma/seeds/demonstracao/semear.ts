@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { lerConfiguracoes } from '../../../src/database/configuracoes'
+import { limitesParaGravar } from '../../../src/database/limites-da-avaliacao'
 import { refazerVinculos } from '../../../src/database/vinculos'
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client'
-import { CHAVE_DAS_SUGESTOES_DO_COMENTARIO } from '../../../src/shared/constants/configuracoes'
+import {
+  CHAVE_DAS_SUGESTOES_DO_COMENTARIO,
+  CHAVES_COM_FAIXA,
+  CONFIGURACOES_PADRAO,
+} from '../../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../../src/shared/rules/calendario'
 import { MENSAGEM_SENHA_FRACA, senhaSegueARegra } from '../../../src/shared/rules/senha'
 import { finalDoTelefone } from '../../../src/shared/rules/telefone'
@@ -10,6 +15,7 @@ import { cifrar } from '../../../src/shared/security/crypto'
 import { gerarHashDaSenha } from '../../../src/shared/security/password'
 import { hashDoToken } from '../../../src/shared/security/tokens'
 import { CATEGORIAS_INICIAIS, ErroDoSeed } from '../base'
+import { gerarAtendimentos, type QuemAtende } from './atendimentos'
 import {
   ARQUIVO_DA_ESCALA_DE_DEMONSTRACAO,
   ESCALA_DE_DEMONSTRACAO,
@@ -140,14 +146,17 @@ async function categoriasDoSeedBase(tx: Prisma.TransactionClient): Promise<Map<N
 
 /**
  * Grava os dados de demonstração: os seis setores do mock do front, com as perguntas, as cinco contas, as duas
- * telas de TV e cerca de quatro meses de avaliações até hoje. Precisa do seed base (as categorias, os turnos e
+ * telas de TV e cerca de quatro meses de avaliações até hoje, com pedidos de retorno em todos os pontos do
+ * atendimento. Precisa do seed base (as categorias, os turnos e
  * as configurações).
  *
  * Rodar de novo substitui tudo o que é da demonstração, sem duplicar: os setores são achados pelo slug, as contas
  * pelo e-mail e as telas pelo token, e voltam ao que está em `dados.ts`, com os mesmos IDs; as perguntas e as
  * avaliações dos seis setores, também as respondidas depois, são apagadas e geradas de novo até a data de hoje.
- * As contas voltam com a senha de demonstração, e as sessões delas são encerradas. O que não é da demonstração
- * (outros setores, contas e telas, as categorias, os turnos e as configurações) fica como está.
+ * As contas voltam com a senha de demonstração e sem convite, e as sessões delas são encerradas. As sugestões do
+ * comentário voltam às de `dados.ts`, e as configurações da tela do painel (os tempos do totem, os limites de nota, o motivo e o tamanho
+ * dos textos), ao padrão. O que não é da demonstração
+ * (outros setores, contas e telas, as categorias, os turnos e as outras configurações) fica como está.
  *
  * Roda numa transação: se algo falhar, nada fica pela metade.
  */
@@ -174,7 +183,6 @@ export async function semearDemonstracao(
           'Os dados de demonstração não foram gravados: não há turnos. Rode antes o seed base (pnpm db:seed).',
         )
       }
-      const limites = await lerConfiguracoes(tx)
 
       // Setores: achados pelo slug, com o mesmo ID de antes.
       const setores = new Map<string, number>()
@@ -195,10 +203,19 @@ export async function semearDemonstracao(
         create: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO, ...sugestoesDoComentario },
         update: sugestoesDoComentario,
       })
+
+      // O que muda na tela de configurações volta ao padrão: na demonstração pública, qualquer visitante entra
+      // como Super Admin.
+      for (const chave of CHAVES_COM_FAIXA) {
+        const padrao = { valor: CONFIGURACOES_PADRAO[chave], atualizadoPorId: null }
+        await tx.configuracao.upsert({ where: { chave }, create: { chave, ...padrao }, update: padrao })
+      }
+      // Lidas depois da volta ao padrão: as avaliações de demonstração nascem com os limites padrão.
+      const limites = await lerConfiguracoes(tx)
       const setorIds = [...setores.values()]
 
       // As avaliações e as perguntas dos setores saem e voltam do zero (os itens, os comentários e os pedidos de
-      // retorno saem junto com a avaliação).
+      // retorno, com o histórico deles, saem junto com a avaliação).
       await tx.resposta.deleteMany({ where: { setorId: { in: setorIds } } })
       await tx.pergunta.deleteMany({ where: { setorId: { in: setorIds } } })
       const perguntas = await tx.pergunta.createManyAndReturn({
@@ -247,22 +264,35 @@ export async function semearDemonstracao(
         usuarioIds.set(usuario, id)
       }
       // A senha voltou à de demonstração: as sessões abertas com outra senha são encerradas.
+      // Um convite gerado depois da última rodada impediria a conta do primeiro acesso de trocar a senha provisória.
+      await tx.convite.deleteMany({ where: { usuarioId: { in: [...usuarioIds.values()] } } })
       await tx.refreshToken.updateMany({
         where: { usuarioId: { in: [...usuarioIds.values()] }, revogadoEm: null },
         data: { revogadoEm: agora },
       })
 
-      // Telas: achadas pelo hash do token, que é o que o banco guarda.
-      const superAdminId = usuarioIds.get(
-        USUARIOS_DE_DEMONSTRACAO.find(({ perfil }) => perfil === 'SUPER_ADMIN')!,
-      )!
+      // Telas: achadas pelo hash do token, que é o que o banco guarda. Um código usado numa tela de demonstração
+      // troca o token dela (ticket 37): sem o token conhecido, ela é achada pelo nome, entre as do Super Admin da
+      // demonstração, a mais antiga. Volta com o token conhecido e sem código, e o link da apresentação abre de novo.
+      const contaDoPerfil = (perfil: QuemAtende) =>
+        usuarioIds.get(USUARIOS_DE_DEMONSTRACAO.find((usuario) => usuario.perfil === perfil)!)!
+      const superAdminId = contaDoPerfil('SUPER_ADMIN')
       for (const { nome, token, ativa } of TELAS_DE_DEMONSTRACAO) {
         const tokenHash = hashDoToken(token)
-        await tx.tvTela.upsert({
-          where: { tokenHash },
-          create: { nome, tokenHash, ativa, criadoPorId: superAdminId },
-          update: { nome, ativa, ultimoAcessoEm: null, criadoPorId: superAdminId },
-        })
+        const existente =
+          (await tx.tvTela.findUnique({ where: { tokenHash }, select: { id: true } })) ??
+          (await tx.tvTela.findFirst({
+            where: { nome, criadoPorId: superAdminId },
+            orderBy: { id: 'asc' },
+            select: { id: true },
+          }))
+        const dados = { nome, tokenHash, ativa, criadoPorId: superAdminId }
+        await (existente
+          ? tx.tvTela.update({
+              where: { id: existente.id },
+              data: { ...dados, ultimoAcessoEm: null, codigoHash: null, codigoExpiraEm: null },
+            })
+          : tx.tvTela.create({ data: dados }))
       }
 
       // Avaliações: as das perguntas ativas, com a semente de cada dia.
@@ -306,6 +336,7 @@ export async function semearDemonstracao(
               turnoId,
               nps,
               classificacao,
+              ...limitesParaGravar(limites),
               enviadoEm,
               // A avaliação concluída é gravada de uma vez, com a nota; a interrompida, sem ela.
               concluidaEm: nps === null ? null : enviadoEm,
@@ -333,20 +364,35 @@ export async function semearDemonstracao(
       for (const lote of emLotes(comentarios)) await tx.comentario.createMany({ data: lote })
 
       // O pedido de retorno é gravado como o complemento da pesquisa grava: os dígitos cifrados e os 4 últimos
-      // em claro, com o consentimento na hora do envio, e nasce NOVO.
+      // em claro, com o consentimento na hora do envio. O atendimento de cada um segue um roteiro inventado, com o
+      // histórico que a API gravaria, e os pedidos ficam nos quatro status.
       const pedidos = comId.flatMap(({ id, telefone, enviadoEm }) =>
-        telefone
-          ? [
-              {
-                respostaId: id,
-                telefoneCifrado: cifrar(telefone),
-                telefoneFinal: finalDoTelefone(telefone),
-                consentimentoEm: enviadoEm,
-              },
-            ]
-          : [],
+        telefone ? [{ respostaId: id, telefone, em: enviadoEm }] : [],
       )
-      for (const lote of emLotes(pedidos)) await tx.contatoRetorno.createMany({ data: lote })
+      const atendimentos = gerarAtendimentos(pedidos, agora)
+      const historico: Prisma.ContatoHistoricoCreateManyInput[] = []
+      for (const [indice, { respostaId, telefone, em }] of pedidos.entries()) {
+        const { status, responsavel, assumidoEm, encerramento, passos } = atendimentos[indice]!
+        const { id: contatoId } = await tx.contatoRetorno.create({
+          data: {
+            respostaId,
+            telefoneCifrado: cifrar(telefone),
+            telefoneFinal: finalDoTelefone(telefone),
+            consentimentoEm: em,
+            status,
+            responsavelId: responsavel && contaDoPerfil(responsavel),
+            assumidoEm,
+            desfecho: encerramento?.desfecho,
+            observacoes: encerramento?.mensagem,
+            resolvidoEm: encerramento?.em,
+          },
+          select: { id: true },
+        })
+        for (const { quem, em: criadoEm, ...passo } of passos) {
+          historico.push({ ...passo, contatoId, usuarioId: contaDoPerfil(quem), criadoEm })
+        }
+      }
+      for (const lote of emLotes(historico)) await tx.contatoHistorico.createMany({ data: lote })
 
       // A escala: a de demonstração sai e volta do zero, desde o primeiro dia do histórico; os profissionais,
       // achados pelo registro, ficam com os mesmos IDs. Os vínculos das avaliações saíram com elas.

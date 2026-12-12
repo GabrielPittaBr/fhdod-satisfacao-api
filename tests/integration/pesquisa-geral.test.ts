@@ -58,6 +58,11 @@ function abrirGeral() {
   return request(app).get('/api/v1/publico/pesquisa')
 }
 
+/** Os tempos do totem, na abertura da pesquisa geral ou da de um setor. */
+function totemDe(resposta: request.Response): unknown {
+  return (resposta.body as { data: { totem?: unknown } }).data.totem
+}
+
 function enviarGeral(corpo: object, ip = IP_DO_PACIENTE) {
   return request(app).post('/api/v1/publico/respostas').set('X-Forwarded-For', ip).send(corpo)
 }
@@ -195,17 +200,42 @@ describe('GET /publico/pesquisa', () => {
         turnos: [{ id: turno.id, nome: 'Noite', horaInicio: '19:00', horaFim: '07:00' }],
         npsTexto: 'De 0 a 10, você indicaria?',
         textoLimiteCaracteres: CONFIGURACOES_PADRAO.texto_limite_caracteres,
+        // Sem as linhas nas configurações, os tempos do totem são os padrões.
+        totem: {
+          reinicioSegundos: CONFIGURACOES_PADRAO.totem_reinicio_segundos,
+          inatividadeSegundos: CONFIGURACOES_PADRAO.totem_inatividade_segundos,
+        },
       },
     })
   })
 
-  it('sem nenhum setor ativo, a lista vem vazia', async () => {
+  it('os tempos do totem são os gravados nas configurações, os mesmos da pesquisa do setor', async () => {
+    const setor = await criarSetor()
+    await prisma.configuracao.createMany({
+      data: [
+        { chave: 'totem_reinicio_segundos', valor: 10 },
+        { chave: 'totem_inatividade_segundos', valor: 45 },
+      ],
+    })
+
+    const geral = await abrirGeral().expect(200)
+    const doSetor = await request(app).get(`/api/v1/publico/setores/${setor.slug}/pesquisa`).expect(200)
+
+    expect(totemDe(geral)).toEqual({ reinicioSegundos: 10, inatividadeSegundos: 45 })
+    expect(totemDe(geral)).toEqual(totemDe(doSetor))
+  })
+
+  it('sem nenhum setor ativo, a lista vem vazia e os tempos do totem vêm do mesmo jeito', async () => {
     await criarSetor({ ativo: false })
 
     const resposta = await abrirGeral()
 
     expect(resposta.status).toBe(200)
     expect((resposta.body as { data: { setores: unknown[] } }).data.setores).toEqual([])
+    expect(totemDe(resposta)).toEqual({
+      reinicioSegundos: CONFIGURACOES_PADRAO.totem_reinicio_segundos,
+      inatividadeSegundos: CONFIGURACOES_PADRAO.totem_inatividade_segundos,
+    })
   })
 
   it('a abertura não entra no limite de envios', async () => {
@@ -366,7 +396,7 @@ describe('POST /publico/respostas', () => {
         slug: 'pronto-atendimento',
         itens: [{ perguntaId: doPronto.id, valorNumero: 1, motivo: 'Fui mal atendido.' }],
       },
-      { slug: 'raio-x', itens: [{ perguntaId: doRaioX.id, valorNumero: 4, motivo: motivoDoRaioX }] },
+      { slug: 'raio-x', itens: [{ perguntaId: doRaioX.id, valorNumero: 5, motivo: motivoDoRaioX }] },
     ]
 
     const recusada = await enviarGeral(envioGeral(turno.id, setores('Demorou.')))
@@ -374,7 +404,7 @@ describe('POST /publico/respostas', () => {
     expect(erroDe(recusada).detalhes).toEqual([
       {
         campo: 'setores.1.itens.0.motivo',
-        mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(CONFIGURACOES_PADRAO.escala_motivo_ate_nota),
+        mensagem: MENSAGENS_DOS_ITENS.motivoForaDaNota(4),
       },
     ])
     expect(await prisma.resposta.count()).toBe(0)

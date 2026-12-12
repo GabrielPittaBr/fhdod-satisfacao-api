@@ -3,6 +3,7 @@ import pacote from '../../package.json' with { type: 'json' }
 import { documentarAuditoria } from '../modules/auditoria/auditoria.docs'
 import { documentarAuth } from '../modules/auth/auth.docs'
 import { documentarCategorias } from '../modules/categorias/categorias.docs'
+import { documentarConfiguracoes } from '../modules/configuracoes/configuracoes.docs'
 import { documentarContatos } from '../modules/contatos/contatos.docs'
 import { documentarDashboard } from '../modules/dashboard/dashboard.docs'
 import { documentarEscalas } from '../modules/escalas/escalas.docs'
@@ -41,6 +42,7 @@ const MODULOS: ((registry: OpenAPIRegistry) => void)[] = [
   documentarDashboard,
   documentarExportacao,
   documentarTvWall,
+  documentarConfiguracoes,
   documentarAuditoria,
   documentarEscalas,
 ]

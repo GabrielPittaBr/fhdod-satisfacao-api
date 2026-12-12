@@ -2,6 +2,11 @@ import type { Request, RequestHandler } from 'express'
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit'
 import { logger } from '../config/logger'
 import { AppError } from '../shared/errors/app-error'
+import {
+  FALHAS_DA_ATIVACAO,
+  MENSAGEM_LIMITE_DA_ATIVACAO,
+  MINUTOS_DO_LIMITE_DA_ATIVACAO,
+} from '../shared/rules/codigo-da-tela'
 
 const QUINZE_MINUTOS_MS = 15 * 60 * 1000
 
@@ -69,6 +74,36 @@ export function criarLimiteDeLogin(): RequestHandler {
     soFalhas: true,
     chave: (req) => `${ipKeyGenerator(req.ip ?? '')} ${emailDoCorpo(req)}`,
     mensagem: 'Muitas tentativas. Espere 15 minutos e tente de novo.',
+  })
+}
+
+/**
+ * Convite: depois de 20 falhas em 15 minutos no mesmo IP, a próxima recebe 429. Conferir e aceitar dividem um
+ * contador só, e o que dá certo não conta. É a segunda tranca: os códigos errados de cada convite são contados no
+ * banco, porque este contador zera a cada reinício e, na Vercel, não é o mesmo em todas as instâncias.
+ */
+export function criarLimiteDoConvite(): RequestHandler {
+  return limitarTentativas({
+    janelaMs: QUINZE_MINUTOS_MS,
+    maximo: 20,
+    soFalhas: true,
+    chave: (req) => ipKeyGenerator(req.ip ?? ''),
+    mensagem: 'Muitas tentativas. Espere 15 minutos e tente de novo.',
+  })
+}
+
+/**
+ * Ativação da TV pelo código de 6 números: depois de `FALHAS_DA_ATIVACAO` (10) falhas em 15 minutos no mesmo IP,
+ * a próxima recebe 429. A ativação que dá certo não conta. Com o código vencendo em 1 hora e valendo uma vez só,
+ * acertar um dos códigos pendentes testando o milhão de combinações fica fora de alcance.
+ */
+export function criarLimiteDaAtivacao(): RequestHandler {
+  return limitarTentativas({
+    janelaMs: MINUTOS_DO_LIMITE_DA_ATIVACAO * 60 * 1000,
+    maximo: FALHAS_DA_ATIVACAO,
+    soFalhas: true,
+    chave: (req) => ipKeyGenerator(req.ip ?? ''),
+    mensagem: MENSAGEM_LIMITE_DA_ATIVACAO,
   })
 }
 

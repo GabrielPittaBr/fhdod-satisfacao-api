@@ -35,7 +35,9 @@ export const MENSAGENS_DA_LISTA = {
 export const statusRetornoSchema = z.enum(STATUS_DE_RETORNO).meta({
   id: 'StatusRetorno',
   description:
-    'Onde está o retorno ao paciente. No MVP, todo pedido fica `NOVO`; os outros status são do fluxo da fase 2.',
+    'Onde está o retorno ao paciente. `NOVO`: na fila, sem ninguém ter ligado. `EM_ATENDIMENTO`: alguém assumiu e ' +
+    'está tentando o contato. `PENDENTE`: já teve ligação e foi devolvido para a fila. `RESOLVIDO`: encerrado, só ' +
+    'para consulta.',
 })
 
 export const telefoneMascaradoSchema = z.string().meta({
@@ -122,8 +124,8 @@ export const itemRespostaSchema = z
       }),
     classificacao: classificacaoSchema.nullable().meta({
       description:
-        'A da nota de 1 a 5, com os limites da escala das configurações (no padrão, 1 é baixíssima e 2 e 3 ' +
-        'são baixas); `null` nos outros tipos.',
+        'A da nota de 1 a 5, com os limites da escala de quando a avaliação nasceu (no padrão, 1 é baixíssima e 2 ' +
+        'e 3 são baixas); `null` nos outros tipos.',
     }),
     motivo: z
       .string()

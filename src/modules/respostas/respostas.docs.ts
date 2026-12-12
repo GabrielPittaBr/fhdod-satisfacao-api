@@ -159,7 +159,7 @@ export function documentarRespostas(registry: OpenAPIRegistry) {
       'O resumo da lista, as perguntas como o paciente as viu (o texto, a categoria e o tipo do momento da ' +
       'resposta), a nota de cada uma, o comentário e o pedido de retorno. Na avaliação interrompida, só as ' +
       'perguntas respondidas até ali, com a nota de 0 a 10 `null`. Cada nota de 1 a 5 vem classificada ' +
-      'com os limites de agora. O telefone vem mascarado, com os 4 últimos dígitos; o número completo só sai em ' +
+      'com os limites de quando a avaliação nasceu, mesmo que as configurações mudem. O telefone vem mascarado, com os 4 últimos dígitos; o número completo só sai em ' +
       `\`POST /contatos/{id}/revelar-telefone\`, com \`contatos:ver\`. Com uma escala importada que cobre o ` +
       'dia, `equipe` diz quem estava no plantão do setor e do turno (na Noite, também o plantão da véspera, que ' +
       `pega a madrugada). ${ACESSO}`,

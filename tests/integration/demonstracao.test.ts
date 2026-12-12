@@ -7,9 +7,11 @@ import path from 'node:path'
 import request from 'supertest'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ErroDoSeed, semearBase } from '../../prisma/seeds/base'
+import { gerarAtendimentos } from '../../prisma/seeds/demonstracao/atendimentos'
 import { SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO } from '../../prisma/seeds/demonstracao/dados'
 import { semearDemonstracao, type OpcoesDaDemonstracao } from '../../prisma/seeds/demonstracao/semear'
 import { createApp } from '../../src/app'
+import { limitesDaAvaliacao } from '../../src/database/limites-da-avaliacao'
 import { prisma } from '../../src/database/prisma'
 import {
   criarPergunta as criacaoDaPergunta,
@@ -18,12 +20,14 @@ import {
 } from '../../src/modules/perguntas/perguntas.schemas'
 import {
   CHAVE_DAS_SUGESTOES_DO_COMENTARIO,
+  CHAVES_COM_FAIXA,
   CONFIGURACOES_PADRAO,
 } from '../../src/shared/constants/configuracoes'
 import { hojeEmBrasilia, somarDias } from '../../src/shared/rules/calendario'
-import { classificarNota, type LimitesDeNota } from '../../src/shared/rules/classificar-nota'
+import { classificarNota } from '../../src/shared/rules/classificar-nota'
 import { telefoneValido } from '../../src/shared/rules/telefone'
 import { decifrar } from '../../src/shared/security/crypto'
+import { gerarConvite } from '../../src/shared/security/convite'
 import { senhaConfere } from '../../src/shared/security/password'
 import { hashDoToken } from '../../src/shared/security/tokens'
 import { criarPergunta } from '../factories/perguntas'
@@ -115,7 +119,12 @@ function lerAvaliacoes() {
       setor: { select: { slug: true } },
       itens: { orderBy: { id: 'asc' }, include: { pergunta: true } },
       comentario: true,
-      contato: true,
+      contato: {
+        include: {
+          responsavel: { select: { email: true } },
+          historico: { orderBy: { id: 'asc' }, include: { usuario: { select: { email: true } } } },
+        },
+      },
     },
   })
 }
@@ -150,6 +159,18 @@ function conteudo({
     ]),
     comentario: comentario && [comentario.tipo, comentario.texto],
     telefone: contato && decifrar(contato.telefoneCifrado),
+    atendimento: contato && {
+      status: contato.status,
+      responsavel: contato.responsavel?.email,
+      encerramento: [contato.desfecho, contato.observacoes, contato.resolvidoEm],
+      passos: contato.historico.map(({ evento, resultado, observacao, usuario, criadoEm }) => [
+        evento,
+        resultado,
+        observacao,
+        usuario.email,
+        criadoEm,
+      ]),
+    },
   }
 }
 
@@ -323,20 +344,104 @@ describe('dados de demonstração: o que é gravado', () => {
       expect(telefoneValido(telefone)).toBe(true)
       expect(contato).toMatchObject({
         telefoneFinal: telefone.slice(-4),
-        status: 'NOVO',
         consentimentoEm: enviadoEm,
       })
       expect(contato!.telefoneCifrado).toMatch(/^v1\./)
       expect(contato!.telefoneCifrado).not.toContain(telefone)
     }
 
-    // A Ouvidoria revela o número pela rota de sempre: a cifra é a mesma da pesquisa.
+    // A Ouvidoria revela o número de um pedido que está com ela, pela rota de sempre: a cifra é a da pesquisa.
+    const daRenata = comPedido.find(
+      ({ contato }) =>
+        contato!.status === 'EM_ATENDIMENTO' && contato!.responsavel?.email === 'renata@fhdod.example',
+    )!.contato!
     const { tokenAcesso } = await entrar(app, 'renata@fhdod.example', 'ouvidoria-demo-2026')
     const revelado = await request(app)
-      .post(`/api/v1/contatos/${comPedido[0]!.contato!.id}/revelar-telefone`)
+      .post(`/api/v1/contatos/${daRenata.id}/revelar-telefone`)
       .set('Authorization', bearer(tokenAcesso))
     expect(revelado.status).toBe(200)
-    expect(revelado.body.data.telefone).toBe(decifrar(comPedido[0]!.contato!.telefoneCifrado))
+    expect(revelado.body.data.telefone).toBe(decifrar(daRenata.telefoneCifrado))
+  })
+
+  it('pedidos nos quatro status, com o histórico que as ações da API teriam gravado (ticket 32)', () => {
+    const pedidos = avaliacoes.flatMap(({ contato }) => (contato ? [contato] : []))
+    const status = contar(pedidos.map((pedido) => pedido.status))
+    const passos = pedidos.flatMap(({ historico }) => historico)
+
+    expect(Object.keys(status).sort()).toEqual(['EM_ATENDIMENTO', 'NOVO', 'PENDENTE', 'RESOLVIDO'])
+    expect(Object.keys(contar(passos.map(({ evento }) => evento))).sort()).toEqual([
+      'ASSUMIU',
+      'DEVOLVEU',
+      'ENCERROU',
+      'LIGACAO',
+    ])
+    expect(Object.keys(contar(pedidos.flatMap(({ desfecho }) => desfecho ?? []))).sort()).toEqual([
+      'CONTATO_FEITO',
+      'NUMERO_ERRADO',
+      'SEM_CONTATO',
+    ])
+
+    for (const pedido of pedidos) {
+      // Refaz o atendimento pelas regras da API, passo a passo, e confere cada linha e como o pedido ficou.
+      let atual = 'NOVO'
+      let com: number | null = null
+      let anterior = pedido.consentimentoEm
+      const ligacoes: (string | null)[] = []
+      for (const passo of pedido.historico) {
+        expect(passo.statusAnterior).toBe(atual)
+        expect(passo.criadoEm.getTime()).toBeGreaterThan(anterior.getTime())
+        expect(passo.criadoEm.getTime()).toBeLessThan(AGORA.getTime())
+        expect(passo.resultado === null).toBe(passo.evento !== 'LIGACAO')
+        if (passo.evento === 'ASSUMIU') {
+          expect(['NOVO', 'PENDENTE']).toContain(atual)
+          com = passo.usuarioId
+          atual = 'EM_ATENDIMENTO'
+        } else {
+          expect(atual).toBe('EM_ATENDIMENTO')
+          expect(passo.usuarioId).toBe(com)
+          if (passo.evento === 'LIGACAO') ligacoes.push(passo.resultado)
+          if (passo.evento === 'LIGACAO' && passo.resultado === 'ATENDEU') {
+            expect(passo.observacao).toBeTruthy()
+          }
+          if (passo.evento === 'DEVOLVEU') {
+            com = null
+            atual = ligacoes.length > 0 ? 'PENDENTE' : 'NOVO'
+          }
+          if (passo.evento === 'ENCERROU') atual = 'RESOLVIDO'
+        }
+        expect(passo.statusNovo).toBe(atual)
+        anterior = passo.criadoEm
+      }
+
+      expect(pedido).toMatchObject({ status: atual, responsavelId: com })
+      const ultimo = pedido.historico.at(-1)
+      if (atual === 'RESOLVIDO') {
+        expect(pedido).toMatchObject({ observacoes: ultimo!.observacao, resolvidoEm: ultimo!.criadoEm })
+        expect(ligacoes.length).toBeGreaterThan(0)
+        if (pedido.desfecho === 'CONTATO_FEITO') expect(ligacoes).toContain('ATENDEU')
+      } else {
+        expect(pedido).toMatchObject({ desfecho: null, observacoes: null, resolvidoEm: null })
+      }
+      const assumiu = pedido.historico.findLast(({ evento }) => evento === 'ASSUMIU')
+      expect(pedido.assumidoEm).toEqual(com === null ? null : assumiu!.criadoEm)
+    }
+  })
+
+  it('o atendimento de um pedido de minutos atrás cabe entre o pedido e agora, na ordem dos passos', () => {
+    // Doze pedidos na última hora: nenhum roteiro, que conta em dias úteis, caberia até agora.
+    const pedidos = Array.from({ length: 12 }, (_, i) => ({
+      em: new Date(AGORA.getTime() - (i + 1) * 300_000),
+    }))
+
+    const atendimentos = gerarAtendimentos(pedidos, AGORA)
+
+    expect(new Set(atendimentos.map(({ status }) => status)).size).toBe(4)
+    for (const [indice, { passos }] of atendimentos.entries()) {
+      const instantes = [pedidos[indice]!.em, ...passos.map(({ em }) => em), AGORA].map((em) => em.getTime())
+      for (const [posicao, instante] of instantes.slice(1).entries()) {
+        expect(instante).toBeGreaterThan(instantes[posicao]!)
+      }
+    }
   })
 
   it('os itens copiam o texto, o tipo e a categoria das perguntas ativas do setor', () => {
@@ -467,9 +572,34 @@ describe('dados de demonstração: rodar de novo', () => {
       where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO },
       data: { valor: { ELOGIO: ['Mudei pelo painel'] } },
     })
+    // Um tempo do totem mudado por alguém, e o outro sem a linha no banco.
+    const visitante = await prisma.usuario.findUniqueOrThrow({ where: { email: 'admin@fhdod.example' } })
+    await prisma.configuracao.update({
+      where: { chave: 'totem_reinicio_segundos' },
+      data: { valor: 10, atualizadoPorId: visitante.id },
+    })
+    await prisma.configuracao.delete({ where: { chave: 'totem_inatividade_segundos' } })
+    // Os limites de nota, até que nota perguntar o motivo e o tamanho dos textos, também.
+    for (const [chave, valor] of [
+      ['nps_limite_baixa', 8],
+      ['nps_limite_baixissima', 7],
+      ['escala_limite_baixa', 4],
+      ['escala_limite_baixissima', 3],
+      ['escala_motivo_ate_nota', 4],
+      ['texto_limite_caracteres', 1000],
+    ] as const) {
+      await prisma.configuracao.update({
+        where: { chave },
+        data: { valor, atualizadoPorId: visitante.id },
+      })
+    }
     await prisma.usuario.update({
       where: { email: 'luana@fhdod.example' },
       data: { trocarSenha: false, senhaHash: 'trocada', ativo: false, setores: { deleteMany: {} } },
+    })
+    await prisma.usuario.update({
+      where: { email: 'luana@fhdod.example' },
+      data: { convite: { create: gerarConvite().registro } },
     })
     await prisma.usuario.update({ where: { email: 'marta@fhdod.example' }, data: { perfil: 'VISUALIZADOR' } })
     await prisma.tvTela.updateMany({ data: { ativa: false, ultimoAcessoEm: AGORA } })
@@ -493,12 +623,33 @@ describe('dados de demonstração: rodar de novo', () => {
     await expect(
       prisma.configuracao.findUnique({ where: { chave: CHAVE_DAS_SUGESTOES_DO_COMENTARIO } }),
     ).resolves.toMatchObject({ valor: SUGESTOES_DO_COMENTARIO_DE_DEMONSTRACAO })
+    expect(
+      await prisma.configuracao.findMany({
+        where: { chave: { in: [...CHAVES_COM_FAIXA] } },
+        select: { chave: true, valor: true, atualizadoPorId: true },
+        orderBy: { chave: 'asc' },
+      }),
+    ).toEqual([
+      { chave: 'escala_limite_baixa', valor: 3, atualizadoPorId: null },
+      { chave: 'escala_limite_baixissima', valor: 1, atualizadoPorId: null },
+      { chave: 'escala_motivo_ate_nota', valor: 2, atualizadoPorId: null },
+      { chave: 'nps_limite_baixa', valor: 6, atualizadoPorId: null },
+      { chave: 'nps_limite_baixissima', valor: 2, atualizadoPorId: null },
+      { chave: 'texto_limite_caracteres', valor: 500, atualizadoPorId: null },
+      { chave: 'totem_inatividade_segundos', valor: 60, atualizadoPorId: null },
+      { chave: 'totem_reinicio_segundos', valor: 15, atualizadoPorId: null },
+    ])
 
     const luana = await prisma.usuario.findUniqueOrThrow({
       where: { email: 'luana@fhdod.example' },
-      include: { setores: true },
+      include: { setores: true, convite: true },
     })
-    expect(luana).toMatchObject({ trocarSenha: true, ativo: true, setores: [expect.anything()] })
+    expect(luana).toMatchObject({
+      trocarSenha: true,
+      ativo: true,
+      convite: null,
+      setores: [expect.anything()],
+    })
     await expect(senhaConfere(luana.senhaHash, 'provisoria-2026')).resolves.toBe(true)
     await expect(
       prisma.usuario.findUnique({ where: { email: 'marta@fhdod.example' } }),
@@ -542,9 +693,14 @@ describe('dados de demonstração: rodar de novo', () => {
     const resposta = await criarResposta({ setorId: setor.id, perguntaIds: [pergunta.id] })
     const usuario = await criarUsuario({ perfil: 'GESTOR', setorIds: [setor.id] })
     const { tela } = await criarTelaTv({ criadoPorId: usuario.id, ativa: false })
-    // As sugestões do comentário são da demonstração (ela as grava); as outras configurações, não.
+    // As sugestões do comentário e as configurações da tela do painel são da demonstração (ela as grava); as
+    // outras, não.
+    await prisma.configuracao.update({ where: { chave: 'nps_texto' }, data: { valor: 'Você indicaria?' } })
     const configuracoes = () =>
-      prisma.configuracao.findMany({ where: { chave: { not: CHAVE_DAS_SUGESTOES_DO_COMENTARIO } } })
+      prisma.configuracao.findMany({
+        where: { chave: { notIn: [CHAVE_DAS_SUGESTOES_DO_COMENTARIO, ...CHAVES_COM_FAIXA] } },
+        orderBy: { chave: 'asc' },
+      })
     const antes = {
       categorias: await prisma.categoria.findMany(),
       turnos: await prisma.turno.findMany(),
@@ -568,6 +724,45 @@ describe('dados de demonstração: rodar de novo', () => {
       turnos: await prisma.turno.findMany(),
       configuracoes: await configuracoes(),
     }).toEqual(antes)
+  })
+
+  it('a tela que trocou de token por um código volta com o link da apresentação, sem duplicar', async () => {
+    await instalar()
+    const superAdmin = await prisma.usuario.findUniqueOrThrow({ where: { email: 'admin@fhdod.example' } })
+    const telas = await prisma.tvTela.findMany({ orderBy: { id: 'asc' } })
+    const recepcao = telas.find(({ nome }) => nome === 'Recepção principal')!
+    // Um código gerado e usado na TV (ticket 37), e outro pendente, gerado depois.
+    await prisma.tvTela.update({
+      where: { id: recepcao.id },
+      data: {
+        tokenHash: hashDoToken('token-da-ativacao'),
+        codigoHash: 'f'.repeat(64),
+        codigoExpiraEm: new Date(Date.now() + 60_000),
+        ultimoAcessoEm: AGORA,
+      },
+    })
+    // Uma tela com o mesmo nome, criada por outra pessoa, e outra criada depois pelo Super Admin da demonstração.
+    const gestor = await criarUsuario({ perfil: 'GESTOR' })
+    const deOutraPessoa = await criarTelaTv({ nome: 'Recepção principal', criadoPorId: gestor.id })
+    const depois = await criarTelaTv({ nome: 'Recepção principal', criadoPorId: superAdmin.id })
+
+    await semearDemonstracao(prisma, { agora: AGORA })
+
+    expect(await prisma.tvTela.count()).toBe(telas.length + 2)
+    expect(await prisma.tvTela.findUniqueOrThrow({ where: { id: recepcao.id } })).toMatchObject({
+      tokenHash: hashDoToken(TOKEN_DA_TV),
+      codigoHash: null,
+      codigoExpiraEm: null,
+      ultimoAcessoEm: null,
+      ativa: true,
+    })
+    await expect(prisma.tvTela.findUnique({ where: { id: deOutraPessoa.tela.id } })).resolves.toEqual(
+      deOutraPessoa.tela,
+    )
+    await expect(prisma.tvTela.findUnique({ where: { id: depois.tela.id } })).resolves.toEqual(depois.tela)
+    const tv = await request(app).get('/api/v1/tv/indicadores').set('X-Tv-Token', TOKEN_DA_TV)
+    expect(tv.status).toBe(200)
+    expect(tv.body.data.tela).toBe('Recepção principal')
   })
 
   it('uma avaliação respondida agora pela pesquisa pública entra nos números', async () => {
@@ -672,23 +867,22 @@ describe('dados de demonstração: senhas e o que falta', () => {
     await expect(prisma.usuario.count()).resolves.toBe(0)
   })
 
-  it('a classificação usa os limites das configurações do banco', async () => {
+  it('cada avaliação nasce com os limites padrão e é classificada por eles, mesmo com outros no banco', async () => {
     await semearBase(prisma, { superAdmin: ADMIN_DO_SEED })
-    const limites: LimitesDeNota = { ...CONFIGURACOES_PADRAO, nps_limite_baixa: 8, escala_limite_baixa: 2 }
     await prisma.configuracao.update({ where: { chave: 'nps_limite_baixa' }, data: { valor: 8 } })
     await prisma.configuracao.update({ where: { chave: 'escala_limite_baixa' }, data: { valor: 2 } })
 
     await semearDemonstracao(prisma, { agora: AGORA })
 
-    const avaliacoes = await lerAvaliacoes()
-    const comOPadrao = avaliacoes.filter(({ nps, itens }) => {
+    for (const { nps, itens, classificacao, ...avaliacao } of await lerAvaliacoes()) {
       const notas = itens.flatMap(({ valorNumero }) => (valorNumero === null ? [] : [valorNumero]))
-      return classificarNota(nps, notas, limites) !== classificarNota(nps, notas, CONFIGURACOES_PADRAO)
-    })
-    expect(comOPadrao.length).toBeGreaterThan(0)
-    for (const { nps, itens, classificacao } of avaliacoes) {
-      const notas = itens.flatMap(({ valorNumero }) => (valorNumero === null ? [] : [valorNumero]))
-      expect(classificacao).toBe(classificarNota(nps, notas, limites))
+      expect(classificacao).toBe(classificarNota(nps, notas, CONFIGURACOES_PADRAO))
+      expect(limitesDaAvaliacao(avaliacao)).toEqual({
+        nps_limite_baixa: 6,
+        nps_limite_baixissima: 2,
+        escala_limite_baixa: 3,
+        escala_limite_baixissima: 1,
+      })
     }
   })
 })

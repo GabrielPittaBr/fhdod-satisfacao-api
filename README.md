@@ -68,7 +68,7 @@ O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem,
     <td width="33%"><b>🔐 Perfis e setores</b><br><sub>Super Admin, Gestor, Ouvidoria e Visualizador, com a permissão e o setor conferidos em cada rota. O registro de ações mostra quem fez o quê: tudo para o Super Admin, a equipe para o Gestor.</sub></td>
   </tr>
   <tr>
-    <td><b>📺 TV Wall</b><br><sub>Só números agregados, por um link com token que o Super Admin cria e desativa.</sub></td>
+    <td><b>📺 TV Wall</b><br><sub>Só números agregados, por um link com token ou por um código de 6 números que o Super Admin gera, e que a TV digita em <code>/tv</code>.</sub></td>
     <td><b>📤 Exportações</b><br><sub>O resumo em Excel e em PDF e as respostas em Excel, com os filtros da tela e registro na auditoria.</sub></td>
     <td><b>🛡️ LGPD</b><br><sub>Telefone cifrado (AES-256-GCM), mascarado nas telas e revelado só com permissão e auditoria.</sub></td>
   </tr>
@@ -139,7 +139,7 @@ O primeiro Super Admin entra com o `SEED_ADMIN_EMAIL` e o `SEED_ADMIN_PASSWORD` 
 
 ### 🎭 Dados de demonstração
 
-O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV, cerca de quatro meses de avaliações até hoje, com comentários, pedidos de retorno e algumas avaliações interrompidas antes da nota de 0 a 10, e uma escala semanal confirmada da Internação e do Pronto Atendimento, com as avaliações ligadas à equipe do plantão (o detalhe da avaliação mostra quem estava lá). **Tudo é inventado**, os nomes e os registros dos profissionais também. Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
+O `pnpm db:demo` grava os 6 setores (a Maternidade desativada) com as perguntas de cada um, uma conta de cada perfil, duas telas de TV, cerca de quatro meses de avaliações até hoje, com comentários, pedidos de retorno (na fila, em atendimento e encerrados) e algumas avaliações interrompidas antes da nota de 0 a 10, e uma escala semanal confirmada da Internação e do Pronto Atendimento, com as avaliações ligadas à equipe do plantão (o detalhe da avaliação mostra quem estava lá). **Tudo é inventado**, os nomes e os registros dos profissionais também. Ele precisa do seed base antes e só roda com o nome do banco em `DEMO_CONFIRM`, na linha do comando (no `.env` não vale).
 
 | Conta | Perfil | Senha na sua máquina |
 | --- | --- | --- |
@@ -154,8 +154,8 @@ A TV abre em <http://localhost:5173/tv#demo-recepcao-fhdod> (o endereço do fron
 <details>
 <summary><b>Rodar de novo, homologação e por que nunca em produção</b></summary>
 
-- **Rodar de novo** substitui os dados de demonstração, sem duplicar nada: os setores, as contas e as telas voltam ao que eram, com os mesmos IDs, e as perguntas e as avaliações desses setores são geradas outra vez até hoje. As contas voltam com as senhas de demonstração, e as sessões abertas delas caem. A escala de demonstração sai e volta do zero, e os profissionais dela, achados pelo registro, ficam com os mesmos IDs. Outros setores, contas, telas e escalas, as categorias, os turnos e as configurações ficam como estão.
-- **As avaliações** saem com uma semente fixa por dia: no mesmo dia, o comando grava sempre as mesmas. A classificação usa a regra e os limites de nota baixa da API.
+- **Rodar de novo** substitui os dados de demonstração, sem duplicar nada: os setores, as contas e as telas voltam ao que eram, com os mesmos IDs, e as perguntas e as avaliações desses setores são geradas outra vez até hoje. As contas voltam com as senhas de demonstração, e as sessões abertas delas caem. A escala de demonstração sai e volta do zero, e os profissionais dela, achados pelo registro, ficam com os mesmos IDs. As sugestões do comentário voltam às da demonstração, e os tempos do totem, os limites de nota, até que nota perguntar o motivo e o tamanho dos textos, ao padrão. Outros setores, contas, telas e escalas, as categorias, os turnos e as outras configurações ficam como estão.
+- **As avaliações** saem com uma semente fixa por dia: no mesmo dia, o comando grava sempre as mesmas. A classificação usa a regra da API, com os limites de nota padrão, que cada avaliação guarda.
 - **Na homologação**, que fica na internet, as senhas do repositório não valem: com `NODE_ENV=production`, o comando exige as cinco variáveis `DEMO_PASSWORD_*`, uma por conta, e não as mostra no fim.
 - **Nunca rode em produção.** Os setores de demonstração são achados pelo endereço (`pronto-atendimento`, `internacao`...): num banco do hospital com setores de mesmo endereço, as avaliações deles seriam apagadas.
 
@@ -250,13 +250,13 @@ Como está montada:
 - **Banco:** projeto `fhdod-satisfacao` no Supabase, em `sa-east-1`, com o papel `fhdod_app` dono das tabelas e o RLS ligado em todas, sem política (a chave pública do Supabase não lê nada).
 - **Deploys:** os dois projetos só constroem a produção, e só com o `vercel.json` no commit; as prévias dos PRs são ignoradas.
 
-Para voltar os dados da demonstração ao começo (os visitantes mudam setores, perguntas e telas), rode os dados de demonstração contra o Supabase, com a `DATABASE_URL` do pooler de sessão (porta 5432) e a mesma `ENCRYPTION_KEY` da Vercel:
+Para voltar os dados da demonstração ao começo (os visitantes mudam setores, perguntas, telas e as configurações), rode os dados de demonstração contra o Supabase, com a `DATABASE_URL` do pooler de sessão (porta 5432) e a mesma `ENCRYPTION_KEY` da Vercel:
 
 ```bash
 DEMO_CONFIRM=postgres NODE_ENV=production DATABASE_URL=<sessão> ENCRYPTION_KEY=<a da Vercel>   CORS_ORIGIN=https://fhdod-satisfacao.vercel.app JWT_ACCESS_SECRET=<qualquer>   DEMO_PASSWORD_SUPER_ADMIN=<aleatória> DEMO_PASSWORD_GESTOR=<aleatória> DEMO_PASSWORD_OUVIDORIA=<aleatória>   DEMO_PASSWORD_VISUALIZADOR=<aleatória> DEMO_PASSWORD_PRIMEIRO_ACESSO=<aleatória> pnpm db:demo
 ```
 
-As senhas podem ser aleatórias e esquecidas: a entrada da demonstração não usa senha. Uma migration nova entra pelo `pnpm db:deploy` com a mesma URL de sessão.
+As senhas podem ser aleatórias e esquecidas: a entrada da demonstração não usa senha. Uma migration nova entra pelo `pnpm db:deploy` com a mesma URL de sessão; se ela cria uma tabela, ligue o RLS nela (`ALTER TABLE <tabela> ENABLE ROW LEVEL SECURITY;`), como nas outras.
 
 ### 🛠️ Passo a passo da homologação
 
@@ -329,7 +329,7 @@ nano infra/.env   # o resto, como na tabela abaixo
 | Variável | Na homologação |
 | --- | --- |
 | `DOMAIN` | `avaliacao-teste.exemplo.com.br` |
-| `CORS_ORIGIN` | `https://avaliacao-teste.exemplo.com.br` |
+| `CORS_ORIGIN` | `https://avaliacao-teste.exemplo.com.br`. Também é o endereço do card do link do convite no WhatsApp, que o compose passa ao build do front |
 | `DOCS_ENABLED` | `true`, para o Swagger em `/api/docs` |
 | `SEED_ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD` | O primeiro Super Admin. A senha, com pelo menos 10 caracteres, letras e números, é provisória |
 | `RATE_LIMIT_ALLOWLIST` | O IP público do hospital, por onde saem os totens, para o limite de envios não barrá-los |
@@ -381,7 +381,7 @@ Ele mostra as contas e o link da TV; as senhas são as das `DEMO_PASSWORD_*` (`g
 - [ ] Pesquisa geral, em `/avaliar` (o link que substitui o Google Forms): dois setores, com o comentário e o telefone no setor escolhido
 - [ ] Totem reiniciando sozinho, em `/totem/<setor>`
 - [ ] Painel com cada perfil: Super Admin, Gestor, Ouvidoria e Visualizador
-- [ ] TV em tela cheia, com o link criado em "Telas de TV"
+- [ ] TV em tela cheia, com o link criado em "Telas de TV" e, numa TV do hospital, com o código de 6 números digitado em `/tv`
 - [ ] Exportações em Excel e em PDF
 - [ ] Uma restauração de backup por mês, num banco à parte (caminho 🅰️, em "Restaurar um backup")
 

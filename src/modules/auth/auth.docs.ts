@@ -6,14 +6,20 @@ import {
 } from '../../shared/constants/demonstracao'
 import { documentarRota, EXIGE_LOGIN, respostaJson } from '../../shared/http/documentacao'
 import { envelope } from '../../shared/http/respond'
+import { HORAS_DO_CONVITE, TENTATIVAS_DO_CONVITE } from '../../shared/rules/convite'
 import {
+  aceitarConvite,
   CAMINHO_DO_COOKIE,
+  conferirConvite,
   contasDeDemonstracaoSchema,
+  conviteConferidoSchema,
   COOKIE_DO_REFRESH,
   entrarNaDemonstracao,
   login,
+  MENSAGEM_CONVITE_NAO_VALE,
   MENSAGEM_LOGIN_INVALIDO,
   MENSAGEM_SENHA_ATUAL_ERRADA,
+  mensagemDoCodigoErrado,
   sessaoSchema,
   tokenDeAcessoSchema,
   trocarSenha,
@@ -88,6 +94,23 @@ const SESSAO_DO_REFRESH = {
   codigo: 'NAO_AUTENTICADO',
   quando: 'sem o cookie, ou com o refresh vencido, revogado (já usado) ou de usuário inativo.',
 } as const
+
+/** Os erros das duas rotas do convite. */
+const CONVITE_QUE_NAO_VALE = {
+  codigo: 'NAO_ENCONTRADO',
+  quando:
+    'o token não existe, ou o convite venceu, foi bloqueado, já foi usado, foi trocado por outro ou é de uma conta ' +
+    'inativa, sempre com a mesma mensagem.',
+  mensagem: MENSAGEM_CONVITE_NAO_VALE,
+} as const
+
+const LIMITE_DO_CONVITE = {
+  codigo: 'LIMITE_ATINGIDO',
+  quando: 'depois de 20 falhas em 15 minutos no mesmo IP, somadas as duas rotas do convite.',
+  mensagem: 'Muitas tentativas. Espere 15 minutos e tente de novo.',
+} as const
+
+const CODIGO_ERRADO = [{ campo: 'codigoDeAcesso', mensagem: mensagemDoCodigoErrado(3) }]
 
 export function documentarAuth(registry: OpenAPIRegistry) {
   registry.registerComponent('securitySchemes', ESQUEMA_DO_COOKIE, {
@@ -243,6 +266,62 @@ export function documentarAuth(registry: OpenAPIRegistry) {
         quando: 'a conta é uma das da entrada de demonstração, com ela ligada no servidor.',
         mensagem: MENSAGEM_CONTA_DE_DEMONSTRACAO,
       },
+    ],
+  })
+
+  documentarRota(registry, {
+    method: 'post',
+    path: '/api/v1/auth/convite/conferir',
+    tags: TAGS,
+    summary: 'Confere o convite, sem gastá-lo',
+    description:
+      'Rota pública, para a tela de criar a senha: com o token do link e o código certos, devolve de quem é o ' +
+      `convite. Pode ser chamada várias vezes. O convite vale ${HORAS_DO_CONVITE} horas, e ` +
+      `${TENTATIVAS_DO_CONVITE} códigos errados, somados os das duas rotas, o bloqueiam. Nenhum dado da conta sai ` +
+      'antes do código certo.',
+    requisicao: conferirConvite,
+    respostas: {
+      200: respostaJson('O convite vale.', envelope(conviteConferidoSchema), {
+        data: {
+          nome: 'Ana Souza',
+          email: 'ana.souza@hospital.com.br',
+          expiraEm: '2026-11-23T11:42:05.120Z',
+        },
+      }),
+    },
+    erros: [
+      {
+        codigo: 'VALIDACAO',
+        quando:
+          'código errado, com as tentativas que restam, ou fora do formato, que não conta como tentativa.',
+        detalhes: CODIGO_ERRADO,
+      },
+      CONVITE_QUE_NAO_VALE,
+      LIMITE_DO_CONVITE,
+    ],
+  })
+
+  documentarRota(registry, {
+    method: 'post',
+    path: '/api/v1/auth/convite/aceitar',
+    tags: TAGS,
+    summary: 'Cria a senha pelo convite e entra',
+    description:
+      'Rota pública. Confere o token e o código de novo, grava a primeira senha da pessoa e abre a sessão como o ' +
+      'login, com o token de acesso no corpo e o refresh no cookie. O convite é gasto aqui, e só aqui. O aceite vai ' +
+      'para a auditoria, com a própria pessoa como autora.',
+    requisicao: aceitarConvite,
+    respostas: { 200: respostaComToken('Senha criada e sessão aberta.') },
+    erros: [
+      {
+        codigo: 'VALIDACAO',
+        quando:
+          'código errado, com as tentativas que restam (em `codigoDeAcesso`), ou senha fora da regra (em ' +
+          '`novaSenha`), que não gasta o convite nem conta como tentativa.',
+        detalhes: CODIGO_ERRADO,
+      },
+      CONVITE_QUE_NAO_VALE,
+      LIMITE_DO_CONVITE,
     ],
   })
 }

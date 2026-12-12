@@ -13,5 +13,6 @@ export type Canal = (typeof CANAIS)[number]
 /** O canal, no envio da pesquisa e nos filtros do painel: um schema só, o `Canal` do contrato. */
 export const canalSchema = z.enum(CANAIS, { error: 'Canal inválido' }).meta({
   id: 'Canal',
-  description: '`WEB` no celular ou no computador; `TOTEM` no aparelho fixo do setor.',
+  description:
+    '`WEB` no celular ou no computador; `TOTEM` no aparelho do hospital, de um setor ou da pesquisa geral.',
 })

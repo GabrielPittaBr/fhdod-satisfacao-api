@@ -7,6 +7,7 @@ export const ACOES_DA_AUDITORIA = [
   // Acesso de quem usa o painel.
   'login',
   'troca_de_senha',
+  'aceite_de_convite',
   // Perguntas do setor.
   'criacao_de_pergunta',
   'edicao_de_pergunta',
@@ -18,14 +19,19 @@ export const ACOES_DA_AUDITORIA = [
   'exportacao_de_resumo',
   'exportacao_de_resumo_em_pdf',
   'exportacao_de_respostas',
-  // Telefones dos pedidos de retorno.
+  // Pedidos de retorno: o telefone e o atendimento.
   'revelacao_de_telefone',
+  'assumiu_pedido_de_retorno',
+  'registrou_ligacao',
+  'devolveu_pedido_de_retorno',
+  'encerrou_pedido_de_retorno',
   // Usuários.
   'criacao_de_usuario',
   'alteracao_de_nome_do_usuario',
   'alteracao_de_perfil',
   'alteracao_de_status_de_usuario',
   'redefinicao_de_senha',
+  'geracao_de_convite',
   'alteracao_de_setores_do_usuario',
   // Setores.
   'criacao_de_setor',
@@ -40,6 +46,9 @@ export const ACOES_DA_AUDITORIA = [
   'criacao_de_tela_de_tv',
   'alteracao_de_status_de_tela_de_tv',
   'exclusao_de_tela_de_tv',
+  'geracao_de_codigo_de_tela_de_tv',
+  // Configurações do sistema.
+  'edicao_de_configuracoes',
   // Escalas.
   'importacao_de_escala',
   'confirmacao_de_escala',

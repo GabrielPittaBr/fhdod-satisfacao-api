@@ -14,8 +14,14 @@ export const CHAVES_OCULTAS = [
   'senhaProvisoria',
   'tokenAcesso',
   'tokenComplemento',
+  // O código do convite e o da tela de TV. O nome não é só `codigo` porque esse é o código de erro da API, que fica legível no log.
+  'codigoDeAcesso',
   'token',
   'telefone',
+  // O que foi conversado com o paciente num pedido de retorno: as ligações, a devolução e o encerramento.
+  'observacao',
+  'observacoes',
+  'mensagem',
 ] as const
 
 /** O pino não tem curinga recursivo: cada chave é ocultada na raiz e até quatro níveis abaixo dela. */

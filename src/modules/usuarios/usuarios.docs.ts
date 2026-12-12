@@ -3,11 +3,15 @@ import { z } from 'zod'
 import { documentarRota, EXIGE_LOGIN, respostaJson, type ErroDaRota } from '../../shared/http/documentacao'
 import { MENSAGEM_CONTA_DE_DEMONSTRACAO } from '../../shared/constants/demonstracao'
 import { envelope } from '../../shared/http/respond'
+import { HORAS_DO_CONVITE } from '../../shared/rules/convite'
 import {
   alterarStatusDoUsuario,
+  conviteDaContaSchema,
   criarUsuario,
   definirSetoresDoUsuario,
   editarUsuario,
+  gerarConviteDoUsuario,
+  MENSAGEM_CONVITE_DE_QUEM_JA_TEM_SENHA,
   MENSAGEM_DESATIVAR_A_PROPRIA_CONTA,
   MENSAGEM_EMAIL_REPETIDO,
   MENSAGEM_MUDAR_O_PROPRIO_PERFIL,
@@ -29,6 +33,7 @@ const ANA: Usuario = {
   perfil: 'GESTOR',
   ativo: true,
   trocarSenha: false,
+  convite: null,
   setorIds: [1, 4],
   ultimoLoginEm: '2026-11-20T11:42:05.120Z',
 }
@@ -42,6 +47,7 @@ const USUARIOS_DE_EXEMPLO: Usuario[] = [
     perfil: 'OUVIDORIA',
     ativo: true,
     trocarSenha: true,
+    convite: { situacao: 'PENDENTE', expiraEm: '2026-11-23T11:42:05.120Z' },
     setorIds: [],
     ultimoLoginEm: null,
   },
@@ -52,10 +58,17 @@ const USUARIOS_DE_EXEMPLO: Usuario[] = [
     perfil: 'VISUALIZADOR',
     ativo: false,
     trocarSenha: false,
+    convite: null,
     setorIds: [2],
     ultimoLoginEm: '2026-10-02T19:03:44.981Z',
   },
 ]
+
+const CONVITE_DE_EXEMPLO = {
+  token: '3f9a1c7e5b2d8046f1e3a5c7092b4d6e8f0a1b3c5d7e9f2041638597a0b2c4d6',
+  codigoDeAcesso: '048213',
+  expiraEm: '2026-11-23T11:42:05.120Z',
+}
 
 /** Só o Super Admin gerencia usuários; e, como em toda rota do painel, quem está com a senha provisória não entra. */
 const SEM_PERMISSAO: ErroDaRota = {
@@ -84,7 +97,9 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
     path: '/api/v1/usuarios',
     tags: TAGS,
     summary: 'Contas do painel',
-    description: 'Ativas e inativas, em ordem alfabética e sem paginação.',
+    description:
+      'Ativas e inativas, em ordem alfabética e sem paginação. O `convite` diz só a situação e o prazo: o token e ' +
+      'o código aparecem uma vez, na resposta que os cria.',
     security: EXIGE_LOGIN,
     respostas: {
       200: respostaJson('As contas, em ordem alfabética.', envelope(z.array(usuarioSchema)), {
@@ -98,18 +113,26 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
     method: 'post',
     path: '/api/v1/usuarios',
     tags: TAGS,
-    summary: 'Cria uma conta com senha provisória',
+    summary: 'Cria uma conta e o convite para a pessoa criar a senha',
     description:
-      'A conta nasce ativa, sem setores e com a troca de senha obrigatória no primeiro acesso. A senha ' +
-      'provisória só aparece nesta resposta, que não fica em cache (`Cache-Control: no-store`). Os setores ' +
-      'são definidos em `PUT /usuarios/{id}/setores`. A criação vai para a auditoria, sem a senha.',
+      'A conta nasce ativa, sem setores e sem senha: até a pessoa aceitar o convite, o login dela dá o 401 de ' +
+      `sempre. O convite vale ${HORAS_DO_CONVITE} horas e uma vez só, e o token e o código só aparecem nesta ` +
+      'resposta, que não fica em cache (`Cache-Control: no-store`). O sistema não envia nada: quem criou a conta ' +
+      'manda o link (`/convite#<token>`) e passa o código separado. Os setores são definidos em ' +
+      '`PUT /usuarios/{id}/setores`. A criação vai para a auditoria, sem o convite.',
     security: EXIGE_LOGIN,
     requisicao: criarUsuario,
     respostas: {
       201: respostaJson('Conta criada.', envelope(usuarioCriadoSchema), {
         data: {
-          usuario: { ...ANA, trocarSenha: true, setorIds: [], ultimoLoginEm: null },
-          senhaProvisoria: 'Kp7m-Qx3r-Tz9w',
+          usuario: {
+            ...ANA,
+            trocarSenha: true,
+            convite: { situacao: 'PENDENTE' as const, expiraEm: CONVITE_DE_EXEMPLO.expiraEm },
+            setorIds: [],
+            ultimoLoginEm: null,
+          },
+          convite: CONVITE_DE_EXEMPLO,
         },
       }),
     },
@@ -186,8 +209,8 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Ativa ou desativa uma conta',
     description:
-      'Nada é apagado. Desativar derruba na hora todas as sessões da pessoa, que não entra mais até ser ' +
-      'ativada de novo. A mudança vai para a auditoria.',
+      'Nada é apagado, a não ser o convite que a pessoa ainda não aceitou. Desativar derruba na hora todas as ' +
+      'sessões da pessoa, que não entra mais até ser ativada de novo. A mudança vai para a auditoria.',
     security: EXIGE_LOGIN,
     requisicao: alterarStatusDoUsuario,
     respostas: { 204: { description: 'Situação da conta atualizada.' } },
@@ -211,7 +234,7 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
     summary: 'Gera outra senha provisória',
     description:
       'Para quem esqueceu a senha: a senha de antes deixa de valer, a troca passa a ser obrigatória no próximo ' +
-      'acesso e as sessões da pessoa caem. A senha nova só aparece nesta resposta, que não fica em cache. A ' +
+      'acesso, as sessões da pessoa caem e o convite, se houver, deixa de valer. A senha nova só aparece nesta resposta, que não fica em cache. A ' +
       'redefinição vai para a auditoria, sem a senha.',
     security: EXIGE_LOGIN,
     requisicao: redefinirSenhaDoUsuario,
@@ -221,5 +244,33 @@ export function documentarUsuarios(registry: OpenAPIRegistry) {
       }),
     },
     erros: ['NAO_AUTENTICADO', SEM_PERMISSAO, USUARIO_INEXISTENTE, DEMONSTRACAO],
+  })
+
+  documentarRota(registry, {
+    method: 'post',
+    path: '/api/v1/usuarios/{id}/convite',
+    tags: TAGS,
+    summary: 'Gera outro convite',
+    description:
+      'Para quem ainda não criou a senha e perdeu o link ou o código, deixou o convite vencer ou o bloqueou. O ' +
+      'convite anterior e a senha provisória, se houver, deixam de valer, e as sessões da pessoa caem. O token e o ' +
+      'código só aparecem nesta resposta, que não fica em cache. Vai para a auditoria, sem nenhum dos dois.',
+    security: EXIGE_LOGIN,
+    requisicao: gerarConviteDoUsuario,
+    respostas: {
+      200: respostaJson('Convite gerado.', envelope(conviteDaContaSchema), {
+        data: { convite: CONVITE_DE_EXEMPLO },
+      }),
+    },
+    erros: [
+      'NAO_AUTENTICADO',
+      SEM_PERMISSAO,
+      USUARIO_INEXISTENTE,
+      {
+        codigo: 'CONFLITO',
+        quando: `a pessoa já criou a própria senha, a conta está desativada, ou ${CONTA_DE_DEMONSTRACAO}`,
+        mensagem: MENSAGEM_CONVITE_DE_QUEM_JA_TEM_SENHA,
+      },
+    ],
   })
 }

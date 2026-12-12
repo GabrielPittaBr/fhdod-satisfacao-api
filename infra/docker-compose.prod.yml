@@ -22,7 +22,13 @@ x-logs: &logs
 
 services:
   caddy:
-    build: ../../fhdod-satisfacao-web
+    build:
+      context: ../../fhdod-satisfacao-web
+      # O endereço do site, para o card do link do convite no WhatsApp (ticket 30 do front): o build do front o
+      # põe no og:url e no og:image do convite.html, que precisam do endereço completo. Vale o primeiro do
+      # CORS_ORIGIN, o mesmo endereço do front que a API usa.
+      args:
+        SITE_URL: ${CORS_ORIGIN:?defina o CORS_ORIGIN no infra/.env}
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:?defina o DOMAIN no infra/.env}

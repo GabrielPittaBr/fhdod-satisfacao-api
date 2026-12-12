@@ -8,6 +8,7 @@ import {
   criarUsuario,
   definirSetoresDoUsuario,
   editarUsuario,
+  gerarConviteDoUsuario,
   redefinirSenhaDoUsuario,
 } from './usuarios.schemas'
 
@@ -52,6 +53,13 @@ router.post(
   authorize('usuarios:gerenciar'),
   validate(redefinirSenhaDoUsuario),
   usuariosController.redefinirSenha,
+)
+router.post(
+  '/usuarios/:id/convite',
+  authenticate,
+  authorize('usuarios:gerenciar'),
+  validate(gerarConviteDoUsuario),
+  usuariosController.gerarConvite,
 )
 
 export default router

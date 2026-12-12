@@ -309,19 +309,22 @@ describe('POST /publico/respostas/:id/complemento', () => {
     }
   })
 
-  it('texto acima do limite das configurações: 400 em comentario.texto, sem gastar o token; no limite, passa', async () => {
-    await prisma.configuracao.create({ data: { chave: 'texto_limite_caracteres', valor: 20 } })
+  it('texto com mais de 1.000 caracteres: 400 em comentario.texto, sem gastar o token; até 1.000, passa', async () => {
+    // O limite das configurações só diz o que a pesquisa mostra: quem a abriu antes de ele baixar termina.
+    await prisma.configuracao.create({ data: { chave: 'texto_limite_caracteres', valor: 200 } })
     const { id, token } = await avaliacao()
 
-    const longo = await complementar(id, token, { comentario: { tipo: 'OUTRO', texto: 'x'.repeat(21) } })
+    const longo = await complementar(id, token, { comentario: { tipo: 'OUTRO', texto: 'x'.repeat(1001) } })
 
     expect(longo.status).toBe(400)
     expect(erroDe(longo).detalhes).toEqual([
-      { campo: 'comentario.texto', mensagem: 'O comentário pode ter até 20 caracteres' },
+      { campo: 'comentario.texto', mensagem: 'O comentário pode ter até 1000 caracteres' },
     ])
     await esperarNadaGravado()
     // Os espaços das pontas não contam.
-    await complementar(id, token, { comentario: { tipo: 'OUTRO', texto: ` ${'x'.repeat(20)} ` } }).expect(204)
+    await complementar(id, token, { comentario: { tipo: 'OUTRO', texto: ` ${'x'.repeat(1000)} ` } }).expect(
+      204,
+    )
   })
 
   it('corpo sem o comentário nem o telefone: 400 em body', async () => {

@@ -101,12 +101,25 @@ const DO_SETOR = [campo('nome'), campo('slug'), campo('descricao')]
 const DA_CATEGORIA = [campo('nome'), campo('ativa')]
 const DO_TURNO = [campo('nome'), campo('horaInicio'), campo('horaFim')]
 const DA_TELA = [campo('nome')]
+/** As configurações que mudam pelo painel, gravadas pela chave da tabela; todas são números. */
+const DAS_CONFIGURACOES = [
+  campo('totemReinicioSegundos', { chave: 'totem_reinicio_segundos' }),
+  campo('totemInatividadeSegundos', { chave: 'totem_inatividade_segundos' }),
+  campo('npsLimiteBaixa', { chave: 'nps_limite_baixa' }),
+  campo('npsLimiteBaixissima', { chave: 'nps_limite_baixissima' }),
+  campo('escalaLimiteBaixa', { chave: 'escala_limite_baixa' }),
+  campo('escalaLimiteBaixissima', { chave: 'escala_limite_baixissima' }),
+  campo('escalaMotivoAteNota', { chave: 'escala_motivo_ate_nota' }),
+  campo('textoLimiteCaracteres', { chave: 'texto_limite_caracteres' }),
+]
 
 /** Como ler as mudanças de cada ação. */
 type Leitura =
   /**
-   * Nada mudou num registro: o login, as senhas, a revelação do telefone. A exclusão de uma tela de TV também:
-   * o que a tela era fica em `dados`, e o nome dela, no alvo. Nas escalas, a importação e a confirmação guardam
+   * Nada mudou num registro: o login, as senhas, o convite, o código de uma tela de TV, a revelação do
+   * telefone. A exclusão de uma tela de TV também:
+   * o que a tela era fica em `dados`, e o nome dela, no alvo. O atendimento de um pedido de retorno guarda em
+   * `dados` os status e o resultado ou o desfecho, sem os textos; quem pode ver o pedido os lê no histórico dele. Nas escalas, a importação e a confirmação guardam
    * em `dados` o arquivo, o tipo, a data de início e as contagens, e os setores ficam nos setores da ação; as
    * mudanças nos turnos e nos setores que a confirmação aplica têm as linhas delas.
    */
@@ -128,6 +141,7 @@ const EXPORTACAO: Leitura = { tipo: 'exportacao' }
 const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   login: NADA,
   troca_de_senha: NADA,
+  aceite_de_convite: NADA,
   criacao_de_pergunta: { tipo: 'criacao', campos: DA_PERGUNTA },
   edicao_de_pergunta: { tipo: 'edicao', campos: DA_PERGUNTA },
   reordenacao_de_perguntas: { tipo: 'troca', campo: campo('ordem', { cadastro: 'perguntas' }) },
@@ -138,11 +152,16 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   exportacao_de_resumo_em_pdf: EXPORTACAO,
   exportacao_de_respostas: EXPORTACAO,
   revelacao_de_telefone: NADA,
+  assumiu_pedido_de_retorno: NADA,
+  registrou_ligacao: NADA,
+  devolveu_pedido_de_retorno: NADA,
+  encerrou_pedido_de_retorno: NADA,
   criacao_de_usuario: { tipo: 'criacao', campos: DO_USUARIO_CRIADO },
   alteracao_de_nome_do_usuario: { tipo: 'troca', campo: campo('nome') },
   alteracao_de_perfil: { tipo: 'troca', campo: campo('perfil') },
   alteracao_de_status_de_usuario: { tipo: 'situacao', campo: 'ativo' },
   redefinicao_de_senha: NADA,
+  geracao_de_convite: NADA,
   alteracao_de_setores_do_usuario: {
     tipo: 'troca',
     campo: campo('setores', { cadastro: 'setores', emOrdemAlfabetica: true }),
@@ -157,6 +176,8 @@ const LEITURAS: Record<AcaoDaAuditoria, Leitura> = {
   criacao_de_tela_de_tv: { tipo: 'criacao', campos: DA_TELA },
   alteracao_de_status_de_tela_de_tv: { tipo: 'situacao', campo: 'ativa' },
   exclusao_de_tela_de_tv: NADA,
+  geracao_de_codigo_de_tela_de_tv: NADA,
+  edicao_de_configuracoes: { tipo: 'edicao', campos: DAS_CONFIGURACOES },
   importacao_de_escala: NADA,
   confirmacao_de_escala: NADA,
 }
@@ -188,7 +209,8 @@ const CADASTRO_DO_ALVO: Record<TipoDoAlvo, Cadastro | 'usuarios' | null> = {
 
 /**
  * Sobre o que a ação foi, ainda sem o nome. A nova ordem das perguntas mexe em várias: o alvo é o setor delas. A
- * revelação do telefone fica na tabela dos pedidos de retorno, mas o alvo é a resposta do pedido, que o painel abre.
+ * revelação do telefone e o atendimento ficam na tabela dos pedidos de retorno, mas o alvo é a resposta do pedido,
+ * que o painel abre.
  */
 function alvoDaLinha({
   acao,
@@ -201,7 +223,7 @@ function alvoDaLinha({
     return id === null ? null : { tipo, id }
   }
   if (acao === 'reordenacao_de_perguntas') return doDado('setor', 'setorId')
-  if (acao === 'revelacao_de_telefone') return doDado('resposta', 'respostaId')
+  if (entidade === 'contatos_retorno') return doDado('resposta', 'respostaId')
 
   const tipo = ALVO_DA_ENTIDADE[entidade]
   const id = entidadeId !== null && /^[1-9]\d*$/.test(entidadeId) ? Number(entidadeId) : null

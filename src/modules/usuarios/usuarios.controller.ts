@@ -8,11 +8,12 @@ import {
   criarUsuario,
   definirSetoresDoUsuario,
   editarUsuario,
+  gerarConviteDoUsuario,
   redefinirSenhaDoUsuario,
 } from './usuarios.schemas'
 import { usuariosService } from './usuarios.service'
 
-/** A resposta com a senha provisória não fica em cache nenhum: ela aparece uma vez só. */
+/** A resposta com o convite ou com a senha provisória não fica em cache nenhum: eles aparecem uma vez só. */
 function semCache(res: Response) {
   res.set('Cache-Control', 'no-store')
 }
@@ -55,5 +56,12 @@ export const usuariosController = {
     )
     semCache(res)
     responder(res, { senhaProvisoria })
+  },
+
+  async gerarConvite(req: Request, res: Response) {
+    const { params } = validados(req, gerarConviteDoUsuario)
+    const gerado = await usuariosService.gerarConvite(usuarioLogado(req), params.id, ipDaRequisicao(req))
+    semCache(res)
+    responder(res, gerado)
   },
 }

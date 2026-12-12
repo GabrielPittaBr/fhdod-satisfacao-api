@@ -20,8 +20,9 @@ export const acaoDaAuditoriaSchema = z.enum(ACOES_DA_AUDITORIA, { error: MENSAGE
   id: 'AcaoDaAuditoria',
   description:
     'O que aconteceu. `login` e `troca_de_senha` são de quem usa o painel; as de pergunta e a das sugestões do ' +
-    'comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone`, do Super Admin e da Ouvidoria; as ' +
-    'de usuário, setor, categoria, turno e tela de TV, do Super Admin.',
+    'comentário, do Super Admin e do Gestor; as exportações, de quem pode exportar; `revelacao_de_telefone` ' +
+    'e as do atendimento dos pedidos de retorno (assumir, registrar a ligação, devolver e encerrar), do Super Admin ' +
+    'e da Ouvidoria; as de usuário, setor, categoria, turno, tela de TV e configurações, do Super Admin.',
 })
 
 /** Os campos que uma ação muda, com os mesmos nomes do contrato; o front dá um nome a cada um. */
@@ -46,6 +47,14 @@ export const CAMPOS_DAS_MUDANCAS = [
   'horaFim',
   'ativa',
   'ativo',
+  'totemReinicioSegundos',
+  'totemInatividadeSegundos',
+  'npsLimiteBaixa',
+  'npsLimiteBaixissima',
+  'escalaLimiteBaixa',
+  'escalaLimiteBaixissima',
+  'escalaMotivoAteNota',
+  'textoLimiteCaracteres',
 ] as const
 
 export type CampoDaMudanca = (typeof CAMPOS_DAS_MUDANCAS)[number]
@@ -56,7 +65,10 @@ export const campoDaMudancaSchema = z.enum(CAMPOS_DAS_MUDANCAS).meta({
     'O campo que mudou. `categoria`, `setores` e `ordem` vêm com os nomes (a ordem, com os textos das perguntas); ' +
     '`perfil` e `tipo`, com o código do contrato; `ativa` e `ativo`, a situação, com `true` para ativo. ' +
     '`sugestoes` são as do motivo da nota ruim de uma pergunta, e `sugestoesDeElogio`, `sugestoesDeReclamacao`, ' +
-    '`sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor.',
+    '`sugestoesDeSugestao` e `sugestoesDeOutro`, as de cada tipo de comentário do setor. `totemReinicioSegundos` ' +
+    'e `totemInatividadeSegundos` são os tempos do totem, em segundos. `npsLimiteBaixa`, `npsLimiteBaixissima`, ' +
+    '`escalaLimiteBaixa` e `escalaLimiteBaixissima` são os limites de nota; `escalaMotivoAteNota`, até que nota de 1 ' +
+    'a 5 perguntar o motivo; `textoLimiteCaracteres`, o tamanho máximo dos textos da pesquisa.',
 })
 
 export const valorDaMudancaSchema = z
@@ -102,7 +114,7 @@ export const alvoSchema = z
       id: 'TipoDoAlvo',
       description:
         'O registro da ação. A nova ordem das perguntas e as sugestões do comentário são sobre o `setor`; a ' +
-        'revelação do telefone, sobre a `resposta` do pedido de retorno.',
+        'revelação do telefone e o atendimento de um pedido de retorno, sobre a `resposta` do pedido.',
     }),
     id: z.number().int(),
     nome: z
@@ -170,9 +182,9 @@ export const acaoRegistradaSchema = z
       .meta({ description: 'Quando, em UTC; o front mostra no horário de Brasília.' }),
     acao: acaoDaAuditoriaSchema,
     autor: autorSchema.nullable().meta({ description: 'Quem fez; `null` só numa linha sem autor.' }),
-    alvo: alvoSchema
-      .nullable()
-      .meta({ description: 'Sobre o quê; `null` nas exportações, que não são de um registro.' }),
+    alvo: alvoSchema.nullable().meta({
+      description: 'Sobre o quê; `null` nas exportações e nas configurações, que não são de um registro.',
+    }),
     setores: z.array(setorDaAcaoSchema).meta({
       description:
         'Os setores que a ação envolve, em ordem alfabética; vazio na ação sem setor, como o login.',
@@ -180,8 +192,9 @@ export const acaoRegistradaSchema = z
     mudancas: z.array(mudancaSchema).meta({
       description:
         'Só os campos que mudaram, com o antes e o depois; numa criação, o que foi criado. Vazio no login, na ' +
-        'troca e na redefinição de senha, nas exportações e na revelação do telefone. Nunca traz senha, token, ' +
-        'telefone ou texto do paciente.',
+        'troca e na redefinição de senha, nas exportações, na revelação do telefone e no atendimento dos pedidos de ' +
+        'retorno, que têm o próprio histórico em `/contatos/{id}`. Nunca traz senha, token, telefone ou texto do ' +
+        'paciente.',
     }),
     exportacao: exportacaoAuditadaSchema
       .nullable()

@@ -4,7 +4,9 @@ import { validados } from '../../middlewares/validate'
 import { ipDaRequisicao } from '../../shared/http/ip'
 import { responder, responderSemConteudo } from '../../shared/http/respond'
 import {
+  aceitarConvite,
   CAMINHO_DO_COOKIE,
+  conferirConvite,
   COOKIE_DO_REFRESH,
   entrarNaDemonstracao,
   login,
@@ -88,5 +90,20 @@ export const authController = {
     const refresh = await authService.trocarSenha(usuarioLogado(req), body, ipDaRequisicao(req))
     gravarCookieDoRefresh(res, refresh)
     responderSemConteudo(res)
+  },
+
+  async conferirConvite(req: Request, res: Response) {
+    const { body } = validados(req, conferirConvite)
+    const convite = await authService.conferirConvite(body)
+    semCache(res)
+    responder(res, convite)
+  },
+
+  async aceitarConvite(req: Request, res: Response) {
+    const { body } = validados(req, aceitarConvite)
+    const { tokenAcesso, refresh } = await authService.aceitarConvite(body, ipDaRequisicao(req))
+    gravarCookieDoRefresh(res, refresh)
+    semCache(res)
+    responder(res, { tokenAcesso })
   },
 }
