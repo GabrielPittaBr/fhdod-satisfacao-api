@@ -271,17 +271,28 @@ export async function semearDemonstracao(
         data: { revogadoEm: agora },
       })
 
-      // Telas: achadas pelo hash do token, que é o que o banco guarda.
+      // Telas: achadas pelo hash do token, que é o que o banco guarda. Um código usado numa tela de demonstração
+      // troca o token dela (ticket 37): sem o token conhecido, ela é achada pelo nome, entre as do Super Admin da
+      // demonstração, a mais antiga. Volta com o token conhecido e sem código, e o link da apresentação abre de novo.
       const contaDoPerfil = (perfil: QuemAtende) =>
         usuarioIds.get(USUARIOS_DE_DEMONSTRACAO.find((usuario) => usuario.perfil === perfil)!)!
       const superAdminId = contaDoPerfil('SUPER_ADMIN')
       for (const { nome, token, ativa } of TELAS_DE_DEMONSTRACAO) {
         const tokenHash = hashDoToken(token)
-        await tx.tvTela.upsert({
-          where: { tokenHash },
-          create: { nome, tokenHash, ativa, criadoPorId: superAdminId },
-          update: { nome, ativa, ultimoAcessoEm: null, criadoPorId: superAdminId },
-        })
+        const existente =
+          (await tx.tvTela.findUnique({ where: { tokenHash }, select: { id: true } })) ??
+          (await tx.tvTela.findFirst({
+            where: { nome, criadoPorId: superAdminId },
+            orderBy: { id: 'asc' },
+            select: { id: true },
+          }))
+        const dados = { nome, tokenHash, ativa, criadoPorId: superAdminId }
+        await (existente
+          ? tx.tvTela.update({
+              where: { id: existente.id },
+              data: { ...dados, ultimoAcessoEm: null, codigoHash: null, codigoExpiraEm: null },
+            })
+          : tx.tvTela.create({ data: dados }))
       }
 
       // Avaliações: as das perguntas ativas, com a semente de cada dia.

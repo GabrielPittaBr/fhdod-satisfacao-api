@@ -4,6 +4,7 @@ import { limitesParaGravar } from '../../src/database/limites-da-avaliacao'
 import { prisma } from '../../src/database/prisma'
 import type { Prisma } from '../../src/generated/prisma/client'
 import { CONFIGURACOES_PADRAO } from '../../src/shared/constants/configuracoes'
+import { criarTelaTv } from '../factories/telas-tv'
 import { limparBanco } from '../helpers/banco'
 import { rodarPrisma } from '../helpers/prisma-cli'
 
@@ -227,6 +228,27 @@ describe('restrições do banco', () => {
 
       await prisma.resposta.delete({ where: { id: respostaId } })
       await expect(prisma.contatoHistorico.count()).resolves.toBe(0)
+    })
+  })
+
+  describe('código da tela de TV (ticket 37)', () => {
+    it('o código e a validade andam juntos, e o mesmo código não fica em duas telas', async () => {
+      const { tela } = await criarTelaTv()
+      const mudar = (data: Prisma.TvTelaUncheckedUpdateInput) =>
+        prisma.tvTela.update({ where: { id: tela.id }, data })
+
+      await expect(mudar({ codigoHash: 'a'.repeat(64) })).rejects.toThrow(/tv_telas_codigo_check/)
+      await expect(mudar({ codigoExpiraEm: new Date() })).rejects.toThrow(/tv_telas_codigo_check/)
+      await mudar({ codigoHash: 'a'.repeat(64), codigoExpiraEm: new Date() })
+
+      const outra = await criarTelaTv()
+      await expect(
+        prisma.tvTela.update({
+          where: { id: outra.tela.id },
+          data: { codigoHash: 'a'.repeat(64), codigoExpiraEm: new Date() },
+        }),
+      ).rejects.toMatchObject({ code: 'P2002' })
+      await mudar({ codigoHash: null, codigoExpiraEm: null })
     })
   })
 

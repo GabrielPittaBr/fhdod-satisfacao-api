@@ -3,18 +3,32 @@ import { z } from 'zod'
 import { documentarRota, EXIGE_LOGIN, respostaJson, type ErroDaRota } from '../../shared/http/documentacao'
 import { envelope } from '../../shared/http/respond'
 import {
+  FALHAS_DA_ATIVACAO,
+  MENSAGEM_LIMITE_DA_ATIVACAO,
+  MINUTOS_DO_CODIGO_DA_TELA,
+  MINUTOS_DO_LIMITE_DA_ATIVACAO,
+} from '../../shared/rules/codigo-da-tela'
+import {
   alterarStatusDaTela,
+  ativarTela,
   CABECALHO_DA_TELA,
+  codigoDaTelaGeradoSchema,
   criarTela,
   excluirTela,
+  gerarCodigoDaTela,
   indicadoresTvSchema,
+  MENSAGEM_CODIGO_DE_TELA_DESATIVADA,
+  MENSAGEM_CODIGO_NAO_VALE,
   MENSAGEM_TELA_INATIVA,
   MENSAGEM_TELA_NAO_ENCONTRADA,
   MINUTOS_ENTRE_ACESSOS,
+  telaTvAtivadaSchema,
   telaTvCriadaSchema,
   telaTvSchema,
+  type CodigoDaTelaGerado,
   type IndicadoresTv,
   type TelaTv,
+  type TelaTvAtivada,
   type TelaTvCriada,
 } from './tv-wall.schemas'
 
@@ -28,18 +42,44 @@ const RECEPCAO: TelaTv = {
   nome: 'Recepção principal',
   ativa: true,
   ultimoAcessoEm: '2026-11-24T14:55:02.318Z',
+  codigoExpiraEm: null,
 }
 
 const TELAS: TelaTv[] = [
-  { id: 2, nome: 'Corredor da Internação', ativa: false, ultimoAcessoEm: '2026-11-10T21:40:11.006Z' },
-  { id: 3, nome: 'Pronto Atendimento', ativa: true, ultimoAcessoEm: null },
+  {
+    id: 2,
+    nome: 'Corredor da Internação',
+    ativa: false,
+    ultimoAcessoEm: '2026-11-10T21:40:11.006Z',
+    codigoExpiraEm: null,
+  },
+  {
+    id: 3,
+    nome: 'Pronto Atendimento',
+    ativa: true,
+    ultimoAcessoEm: null,
+    codigoExpiraEm: '2026-11-24T15:52:40.511Z',
+  },
   RECEPCAO,
 ]
 
-const CRIADA: TelaTvCriada = {
-  tela: { id: 3, nome: 'Pronto Atendimento', ativa: true, ultimoAcessoEm: null },
-  token: 'jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs',
+const CODIGO: CodigoDaTelaGerado = {
+  codigo: { codigoDeAcesso: '048213', expiraEm: '2026-11-24T15:52:40.511Z' },
 }
+
+const CRIADA: TelaTvCriada = {
+  tela: {
+    id: 3,
+    nome: 'Pronto Atendimento',
+    ativa: true,
+    ultimoAcessoEm: null,
+    codigoExpiraEm: CODIGO.codigo.expiraEm,
+  },
+  token: 'jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs',
+  codigo: CODIGO.codigo,
+}
+
+const ATIVADA: TelaTvAtivada = { token: 'Qm3v8Yd0hT2rN6kLp1sWc9zXa4bE7fGj5uI0oR2yT8w' }
 
 const INDICADORES: IndicadoresTv = {
   tela: 'Recepção principal',
@@ -89,8 +129,9 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
     in: 'header',
     name: CABECALHO_DA_TELA,
     description:
-      'O token do link da tela, o que vem depois do `#` em `/tv#<token>`, devolvido uma vez só pelo ' +
-      '`POST /tv-telas`. Vale enquanto a tela estiver ativa.',
+      'O token da tela: o do link, o que vem depois do `#` em `/tv#<token>`, devolvido uma vez só pelo ' +
+      '`POST /tv-telas`, ou o que a TV recebeu do `POST /tv/ativacao`. Vale enquanto a tela estiver ativa e até ' +
+      'um código dela ser usado, que o troca por outro.',
   })
 
   documentarRota(registry, {
@@ -99,7 +140,8 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Telas de TV cadastradas',
     description:
-      'Ativas e desativadas, em ordem alfabética e sem paginação. O token não volta: ele só aparece na criação. ' +
+      'Ativas e desativadas, em ordem alfabética e sem paginação. O token e o código não voltam: só aparecem ' +
+      'na resposta que os cria; do código, a lista mostra só até quando ele vale (`codigoExpiraEm`). ' +
       `O \`ultimoAcessoEm\` mostra se a TV está ligada; ele é gravado no máximo a cada ${MINUTOS_ENTRE_ACESSOS} ` +
       'minutos, e a TV consulta os indicadores a cada 30 s.',
     security: EXIGE_LOGIN,
@@ -113,16 +155,20 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
     method: 'post',
     path: '/api/v1/tv-telas',
     tags: TAGS,
-    summary: 'Cria uma tela e devolve o token do link, uma única vez',
+    summary: 'Cria uma tela e devolve o token do link e um código de ativação, uma única vez',
     description:
-      'A tela nasce ativa. O `token` só aparece nesta resposta, que não fica em cache (`Cache-Control: ' +
-      'no-store`): o banco guarda o hash, e o link não pode ser mostrado de novo. O front monta o link ' +
-      '`/tv#<token>`, com o token depois do `#`, a parte da URL que o navegador não envia ao servidor. Perdido o ' +
-      'link, a tela é excluída (ou desativada) e outra é criada.',
+      'A tela nasce ativa. O `token` e o `codigo` só aparecem nesta resposta, que não fica em cache ' +
+      '(`Cache-Control: no-store`): o banco guarda os hashes, e nenhum dos dois pode ser mostrado de novo. Há dois ' +
+      'jeitos de pôr a tela no ar: abrir na TV o link `/tv#<token>` (o token depois do `#`, a parte da URL que o ' +
+      `navegador não envia ao servidor) ou digitar o código em \`/tv\`, que vale ${MINUTOS_DO_CODIGO_DA_TELA} ` +
+      'minutos e uma vez só. Perdido o link, gera-se outro código (`POST /tv-telas/{id}/codigo`). A auditoria ' +
+      'guarda só a criação, com o nome.',
     security: EXIGE_LOGIN,
     requisicao: criarTela,
     respostas: {
-      201: respostaJson('Tela criada, com o token do link.', envelope(telaTvCriadaSchema), { data: CRIADA }),
+      201: respostaJson('Tela criada, com o token do link e o código.', envelope(telaTvCriadaSchema), {
+        data: CRIADA,
+      }),
     },
     erros: [
       {
@@ -142,8 +188,9 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
     tags: TAGS,
     summary: 'Ativa ou desativa uma tela',
     description:
-      'Desativada, a tela para de abrir na consulta seguinte da TV, em até 30 s: o link recebe 401. Ativada de ' +
-      'novo, o mesmo link volta a abrir. Nada é apagado: para tirar a tela da lista, use o `DELETE`.',
+      'Desativada, a tela para de abrir na consulta seguinte da TV, em até 30 s: o link recebe 401, e o código ' +
+      'pendente, se houver, é apagado. Ativada de novo, o mesmo token volta a abrir, mas o código não volta. Nada ' +
+      'é apagado: para tirar a tela da lista, use o `DELETE`.',
     security: EXIGE_LOGIN,
     requisicao: alterarStatusDaTela,
     respostas: { 204: { description: 'Situação da tela atualizada.' } },
@@ -152,6 +199,73 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
       'NAO_AUTENTICADO',
       SEM_PERMISSAO_PARA_GERENCIAR,
       TELA_INEXISTENTE,
+    ],
+  })
+
+  documentarRota(registry, {
+    method: 'post',
+    path: '/api/v1/tv-telas/{id}/codigo',
+    tags: TAGS,
+    summary: 'Gera outro código de ativação para a tela',
+    description:
+      `O código vale ${MINUTOS_DO_CODIGO_DA_TELA} minutos e uma vez só, e só aparece nesta resposta, que não ` +
+      'fica em cache (`Cache-Control: no-store`). O código anterior da tela, se houver, deixa de valer na hora. ' +
+      'Gerar não derruba ninguém: o token de agora continua abrindo a TV até o código novo ser usado. Uma tela é ' +
+      'uma TV: trocar de aparelho, perder o link ou desconfiar de que ele vazou se resolve com outro código, sem ' +
+      'excluir a tela. A geração vai para a auditoria (`geracao_de_codigo_de_tela_de_tv`), sem o código.',
+    security: EXIGE_LOGIN,
+    requisicao: gerarCodigoDaTela,
+    respostas: {
+      200: respostaJson('O código novo.', envelope(codigoDaTelaGeradoSchema), { data: CODIGO }),
+    },
+    erros: [
+      'NAO_AUTENTICADO',
+      SEM_PERMISSAO_PARA_GERENCIAR,
+      TELA_INEXISTENTE,
+      {
+        codigo: 'CONFLITO',
+        quando: 'a tela está desativada: ela precisa ser ativada antes.',
+        mensagem: MENSAGEM_CODIGO_DE_TELA_DESATIVADA,
+      },
+    ],
+  })
+
+  documentarRota(registry, {
+    method: 'post',
+    path: '/api/v1/tv/ativacao',
+    tags: TAGS,
+    summary: 'A TV troca o código de 6 números pelo token dela',
+    description:
+      'Sem login: a TV manda o código gerado no painel e recebe um token novo, só dela, que manda no ' +
+      `\`${CABECALHO_DA_TELA}\` do \`GET /tv/indicadores\`, como o do link. O token novo toma o lugar do ` +
+      'anterior da tela, que para de abrir na consulta seguinte; o código é apagado e o último acesso passa para ' +
+      'agora, na mesma gravação. De dois usos do mesmo código ao mesmo tempo, só um entra. A resposta não fica em ' +
+      `cache (\`Cache-Control: no-store\`). Depois de ${FALHAS_DA_ATIVACAO} falhas em ` +
+      `${MINUTOS_DO_LIMITE_DA_ATIVACAO} minutos no mesmo IP, 429; a ativação que dá certo não conta. A ativação ` +
+      'não entra na auditoria, porque a TV não tem login: fica no log, com o ID da tela.',
+    requisicao: ativarTela,
+    respostas: {
+      200: respostaJson('A tela está no ar, com o token novo.', envelope(telaTvAtivadaSchema), {
+        data: ATIVADA,
+      }),
+    },
+    erros: [
+      {
+        codigo: 'VALIDACAO',
+        quando: 'o código não tem 6 algarismos (em `codigoDeAcesso`).',
+        detalhes: [{ campo: 'codigoDeAcesso', mensagem: 'Digite os 6 números do código' }],
+      },
+      {
+        codigo: 'NAO_ENCONTRADO',
+        quando:
+          'código que não existe, vencido, já usado ou de uma tela desativada: sempre a mesma resposta.',
+        mensagem: MENSAGEM_CODIGO_NAO_VALE,
+      },
+      {
+        codigo: 'LIMITE_ATINGIDO',
+        quando: `${FALHAS_DA_ATIVACAO} falhas em ${MINUTOS_DO_LIMITE_DA_ATIVACAO} minutos no mesmo IP.`,
+        mensagem: MENSAGEM_LIMITE_DA_ATIVACAO,
+      },
     ],
   })
 
@@ -190,7 +304,8 @@ export function documentarTvWall(registry: OpenAPIRegistry) {
       {
         codigo: 'NAO_AUTENTICADO',
         quando:
-          'sem o token, com um que não existe (também o de uma tela excluída) ou com o de uma tela desativada.',
+          'sem o token, com um que não existe (também o de uma tela excluída ou o que um código já trocou) ou com o ' +
+          'de uma tela desativada.',
         mensagem: MENSAGEM_TELA_INATIVA,
       },
     ],

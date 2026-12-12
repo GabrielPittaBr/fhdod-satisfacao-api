@@ -171,6 +171,7 @@ O plano previa registros curtos de decisão (ADRs) em `docs/adr/`. Eles não for
 | --- | --- |
 | Login, refresh rotativo, logout, sessão revogada, limite de tentativas | `tests/integration/auth.test.ts`, `src/shared/security/tokens.test.ts`, `password.test.ts` |
 | Convite: uso único, validade, bloqueio, códigos errados e aceites simultâneos, nada no log nem na auditoria | `tests/integration/convites.test.ts`, `src/shared/security/convite.test.ts` |
+| Código da tela de TV: uso único, validade, troca do token, usos simultâneos, número repetido, limite por IP, só HMAC no banco e nada no log nem na auditoria | `tests/integration/codigo-da-tela.test.ts`, `src/shared/security/codigo-da-tela.test.ts` |
 | Permissão por perfil e escopo de setor (401, 403, listas sem outro setor) | `tests/integration/permissoes.test.ts`, `src/shared/constants/permissoes.test.ts` e o teste de cada módulo |
 | Cadeia de middlewares, formato do erro, 404, corpo grande | `tests/integration/middlewares.test.ts`, `respostas-e-erros.test.ts` |
 | Limite de envios, isca, idempotência, token da avaliação e do complemento | `tests/integration/pesquisa.test.ts`, `pesquisa-geral.test.ts`, `complemento.test.ts`, `gravacao-de-cada-resposta.test.ts` |

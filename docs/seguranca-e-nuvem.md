@@ -61,7 +61,7 @@ O passo a passo completo está no README, em "Passo a passo da homologação". N
 
 A conta `banca_leitura`:
 
-- lê todas as tabelas, **menos as colunas de segredo**: `usuarios.senha_hash`, `respostas.token_complemento_hash` e `token_complemento_expira_em`, `contatos_retorno.telefone_cifrado` (fica o `telefone_final`), `tv_telas.token_hash` e as tabelas `refresh_tokens` e `convites` inteiras, e menos o que foi conversado com o paciente: `contatos_retorno.observacoes` e `contato_historico.observacao` (ticket 32);
+- lê todas as tabelas, **menos as colunas de segredo**: `usuarios.senha_hash`, `respostas.token_complemento_hash` e `token_complemento_expira_em`, `contatos_retorno.telefone_cifrado` (fica o `telefone_final`), `tv_telas.token_hash`, `codigo_hash` e `codigo_expira_em` (ticket 37) e as tabelas `refresh_tokens` e `convites` inteiras, e menos o que foi conversado com o paciente: `contatos_retorno.observacoes` e `contato_historico.observacao` (ticket 32);
 - não grava: não tem permissão de escrita, e toda transação dela é só de leitura (`default_transaction_read_only`);
 - deixa de entrar na data da validade (`VALID UNTIL`).
 

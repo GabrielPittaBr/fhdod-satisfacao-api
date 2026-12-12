@@ -518,7 +518,7 @@ model RespostaVinculo {
 
 // ---------- Sistema ----------
 
-/// Telas de TV Wall. O token do link só aparece ao criar a tela; aqui fica o hash. A tela excluída sai daqui de
+/// Telas de TV Wall. O token do link só aparece ao criar a tela ou ao usar um código; aqui fica o hash. A tela excluída sai daqui de
 /// verdade: nenhuma tabela aponta para ela.
 model TvTela {
   id             Int       @id @default(autoincrement())
@@ -526,6 +526,11 @@ model TvTela {
   tokenHash      String    @unique @map("token_hash") @db.VarChar(64)
   ativa          Boolean   @default(true)
   ultimoAcessoEm DateTime? @map("ultimo_acesso_em") @db.Timestamptz(3)
+  /// O código de 6 números que ativa a tela (ticket 37), em HMAC-SHA256 com uma chave do servidor; nulo sem código
+  /// pendente. Usado, trocado por outro ou com a tela desativada, volta a nulo.
+  codigoHash     String?   @unique @map("codigo_hash") @db.VarChar(64)
+  /// Até quando o código vale (1 hora depois de gerado). Anda junto com o `codigoHash` (CHECK na migration).
+  codigoExpiraEm DateTime? @map("codigo_expira_em") @db.Timestamptz(3)
   criadoPorId    Int       @map("criado_por_id")
   criadoEm       DateTime  @default(now()) @map("criado_em") @db.Timestamptz(3)
   atualizadoEm   DateTime  @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)

@@ -262,6 +262,7 @@ erDiagram
     tv_telas {
         int id PK
         varchar token_hash UK
+        varchar codigo_hash UK "nulo sem código"
         int criado_por_id FK
     }
     configuracoes {
@@ -345,7 +346,7 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 ### 4.3 Chaves primárias, únicas e restrições
 
 - **Chave primária** `id` inteira e autoincremental (`SERIAL`), com três exceções: `usuario_setores`, de chave composta (`usuario_id`, `setor_id`), `convites`, com o `usuario_id` (no máximo um por conta), e `configuracoes`, com a própria `chave`. As rotas públicas usam o slug do setor e tokens, então nenhum ID fica exposto ao paciente.
-- **Únicas:** `usuarios.email`, `setores.slug`, `respostas.chave_idempotencia`, `refresh_tokens.token_hash`, `refresh_tokens.substituido_por_id`, `convites.token_hash`, `tv_telas.token_hash`, `comentarios.resposta_id` e `contatos_retorno.resposta_id` (no máximo um de cada por avaliação) e (`resposta_id`, `pergunta_id`) em `resposta_itens` (um item por pergunta em cada avaliação). Em `resposta_vinculos`, (`resposta_id`, `plantao_id`) com `NULLS NOT DISTINCT`: um vínculo por plantão, e no máximo um `NAO_VINCULADA`, o do plantão nulo.
+- **Únicas:** `usuarios.email`, `setores.slug`, `respostas.chave_idempotencia`, `refresh_tokens.token_hash`, `refresh_tokens.substituido_por_id`, `convites.token_hash`, `tv_telas.token_hash`, `tv_telas.codigo_hash` (vários nulos convivem), `comentarios.resposta_id` e `contatos_retorno.resposta_id` (no máximo um de cada por avaliação) e (`resposta_id`, `pergunta_id`) em `resposta_itens` (um item por pergunta em cada avaliação). Em `resposta_vinculos`, (`resposta_id`, `plantao_id`) com `NULLS NOT DISTINCT`: um vínculo por plantão, e no máximo um `NAO_VINCULADA`, o do plantão nulo.
 - **Escritas à mão no fim da migration**, porque o Prisma não as declara:
 
 | Restrição | Regra |
@@ -357,6 +358,7 @@ Todas têm `ON UPDATE CASCADE`. Como setores, perguntas, categorias e usuários 
 | `turnos_hora_inicio_check` e `turnos_hora_fim_check` | Horário no formato `HH:mm`, de 00:00 a 23:59. Não há regra de início antes do fim: o turno da noite passa da meia-noite |
 | `escalas_confirmada_check` | A escala confirmada tem `vigente_desde` e `confirmado_em` |
 | `escalas_vigente_ate_check` | `vigente_ate` só na escala com datas, e não antes de `vigente_desde` |
+| `tv_telas_codigo_check` | `(codigo_hash IS NULL) = (codigo_expira_em IS NULL)`: o código de ativação e a validade andam juntos. Criada na migration `20261212120000_codigo_da_tela_de_tv` |
 | `plantoes_dia_da_semana_check` e `plantoes_dia_check` | O dia da semana de 1 (segunda) a 7 (domingo), o ISODOW do PostgreSQL, ou a data: um dos dois, nunca os dois |
 | `plantoes_inicio_check` e `plantoes_fim_check` | Horário no formato `HH:mm`, como nos turnos |
 | `resposta_vinculos_plantao_check` | `VINCULADA_EQUIPE` aponta um plantão; `NAO_VINCULADA`, nenhum |
@@ -588,9 +590,11 @@ Uma linha por passo, que nenhuma rota edita nem apaga; o `id` dá a ordem.
 | --- | --- | --- | --- | --- | --- |
 | `id` | `serial` | Não | | PK | |
 | `nome` | `text` | Não | | | |
-| `token_hash` | `varchar(64)` | Não | | UK | Hash do token do link, que só aparece ao criar a tela |
-| `ativa` | `boolean` | Não | `true` | | Desativar derruba o link; excluir a tela apaga a linha |
-| `ultimo_acesso_em` | `timestamptz(3)` | Sim | | | |
+| `token_hash` | `varchar(64)` | Não | | UK | Hash do token do link, que só aparece ao criar a tela; o código usado o troca por outro |
+| `ativa` | `boolean` | Não | `true` | | Desativar derruba o link e apaga o código pendente; excluir a tela apaga a linha |
+| `ultimo_acesso_em` | `timestamptz(3)` | Sim | | | A última vez que a TV abriu, no máximo a cada 5 minutos, e na ativação por código |
+| `codigo_hash` | `varchar(64)` | Sim | | UK, `CHECK` com a validade | HMAC-SHA256 do código de 6 números, com uma chave do servidor (ticket 37); nulo sem código pendente. Usado, trocado ou com a tela desativada, volta a nulo |
+| `codigo_expira_em` | `timestamptz(3)` | Sim | | `CHECK` com o código | 1 hora depois da geração. O código vencido não ocupa o número: ele é solto quando é sorteado de novo |
 | `criado_por_id` | `integer` | Não | | FK → `usuarios` | |
 | `criado_em`, `atualizado_em` | `timestamptz(3)` | Não | agora | | |
 

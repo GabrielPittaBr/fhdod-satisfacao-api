@@ -726,6 +726,45 @@ describe('dados de demonstração: rodar de novo', () => {
     }).toEqual(antes)
   })
 
+  it('a tela que trocou de token por um código volta com o link da apresentação, sem duplicar', async () => {
+    await instalar()
+    const superAdmin = await prisma.usuario.findUniqueOrThrow({ where: { email: 'admin@fhdod.example' } })
+    const telas = await prisma.tvTela.findMany({ orderBy: { id: 'asc' } })
+    const recepcao = telas.find(({ nome }) => nome === 'Recepção principal')!
+    // Um código gerado e usado na TV (ticket 37), e outro pendente, gerado depois.
+    await prisma.tvTela.update({
+      where: { id: recepcao.id },
+      data: {
+        tokenHash: hashDoToken('token-da-ativacao'),
+        codigoHash: 'f'.repeat(64),
+        codigoExpiraEm: new Date(Date.now() + 60_000),
+        ultimoAcessoEm: AGORA,
+      },
+    })
+    // Uma tela com o mesmo nome, criada por outra pessoa, e outra criada depois pelo Super Admin da demonstração.
+    const gestor = await criarUsuario({ perfil: 'GESTOR' })
+    const deOutraPessoa = await criarTelaTv({ nome: 'Recepção principal', criadoPorId: gestor.id })
+    const depois = await criarTelaTv({ nome: 'Recepção principal', criadoPorId: superAdmin.id })
+
+    await semearDemonstracao(prisma, { agora: AGORA })
+
+    expect(await prisma.tvTela.count()).toBe(telas.length + 2)
+    expect(await prisma.tvTela.findUniqueOrThrow({ where: { id: recepcao.id } })).toMatchObject({
+      tokenHash: hashDoToken(TOKEN_DA_TV),
+      codigoHash: null,
+      codigoExpiraEm: null,
+      ultimoAcessoEm: null,
+      ativa: true,
+    })
+    await expect(prisma.tvTela.findUnique({ where: { id: deOutraPessoa.tela.id } })).resolves.toEqual(
+      deOutraPessoa.tela,
+    )
+    await expect(prisma.tvTela.findUnique({ where: { id: depois.tela.id } })).resolves.toEqual(depois.tela)
+    const tv = await request(app).get('/api/v1/tv/indicadores').set('X-Tv-Token', TOKEN_DA_TV)
+    expect(tv.status).toBe(200)
+    expect(tv.body.data.tela).toBe('Recepção principal')
+  })
+
   it('uma avaliação respondida agora pela pesquisa pública entra nos números', async () => {
     await instalar({ agora: new Date() })
     const hoje = hojeEmBrasilia()

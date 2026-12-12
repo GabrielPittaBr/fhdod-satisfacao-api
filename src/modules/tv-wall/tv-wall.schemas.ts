@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { idParams } from '../../shared/http/parametros'
+import { ALGARISMOS_DO_CODIGO_DA_TELA, MINUTOS_DO_CODIGO_DA_TELA } from '../../shared/rules/codigo-da-tela'
 import { NOTA_BOA_A_PARTIR_DE } from '../../shared/rules/notas-da-escala'
 import { MINIMO_DE_NOTAS_DO_PONTO, SETORES_NOS_DESTAQUES } from '../../shared/rules/ranking-de-pontos'
 import {
@@ -19,6 +20,16 @@ export const CABECALHO_DA_TELA = 'X-Tv-Token'
 export const MENSAGEM_TELA_INATIVA = 'Esta tela não está ativa.'
 
 export const MENSAGEM_TELA_NAO_ENCONTRADA = 'Tela não encontrada.'
+
+/** O 409 de quem gera um código para uma tela desativada. */
+export const MENSAGEM_CODIGO_DE_TELA_DESATIVADA =
+  'Esta tela está desativada. Ative a tela antes de gerar um código.'
+
+/**
+ * O 404 da ativação, com um código que não existe, vencido, já usado ou de uma tela desativada: a mesma mensagem
+ * em todos, escrita para quem está na frente da TV.
+ */
+export const MENSAGEM_CODIGO_NAO_VALE = 'Código errado ou vencido. Confira os números ou peça outro código.'
 
 /**
  * Minutos entre duas gravações do último acesso de uma tela, no mínimo. A TV consulta a cada 30 s: gravar a cada
@@ -52,19 +63,54 @@ export const telaTvSchema = z
           `A última vez que a TV abriu os indicadores, em UTC, gravada no máximo a cada ${MINUTOS_ENTRE_ACESSOS} ` +
           'minutos; `null` se a tela nunca foi aberta.',
       }),
+    codigoExpiraEm: z.iso
+      .datetime()
+      .nullable()
+      .meta({
+        description:
+          'Até quando vale o código de ativação que ainda pode ser usado, em UTC; `null` sem código pendente ' +
+          '(nunca gerado, já usado, vencido, trocado ou com a tela desativada). O código em si só aparece na ' +
+          'resposta que o cria.',
+      }),
   })
   .meta({ id: 'TelaTv', description: 'Uma TV do hospital, com o seu link.' })
 
 export type TelaTv = z.output<typeof telaTvSchema>
+
+/** O formato do código, como a TV o manda: só os algarismos, com os zeros da esquerda. */
+const FORMATO_DO_CODIGO = new RegExp(`^\\d{${ALGARISMOS_DO_CODIGO_DA_TELA}}$`)
+
+export const codigoDaTelaTvSchema = z
+  .object({
+    codigoDeAcesso: z.string().meta({
+      description:
+        `Os ${ALGARISMOS_DO_CODIGO_DA_TELA} números que alguém digita na TV, em \`/tv\`. Texto, para não perder ` +
+        'os zeros da esquerda. Mostrado só nesta resposta: o banco guarda o HMAC.',
+      example: '048213',
+    }),
+    expiraEm: z.iso.datetime().meta({
+      description: `${MINUTOS_DO_CODIGO_DA_TELA} minutos depois da geração, em UTC. Vale uma vez só.`,
+    }),
+  })
+  .meta({
+    id: 'CodigoDaTelaTv',
+    description:
+      'O código que põe a tela no ar: digitado na TV, troca-se por um token novo, só daquela TV. O token ' +
+      'anterior da tela continua valendo até o código ser usado.',
+  })
+
+export type CodigoDaTelaTv = z.output<typeof codigoDaTelaTvSchema>
 
 export const telaTvCriadaSchema = z.object({
   tela: telaTvSchema,
   token: z.string().meta({
     description:
       'Aleatório e mostrado só nesta resposta: o banco guarda o hash. O front monta o link `/tv#<token>`, e a TV ' +
-      'o manda no cabeçalho `X-Tv-Token`. Perdido o link, a tela é excluída (ou desativada) e outra é criada.',
+      'o manda no cabeçalho `X-Tv-Token`. Perdido o link, gera-se um código para a tela (`POST ' +
+      '/tv-telas/{id}/codigo`).',
     example: 'jIWDi92T12y8w3ZdkfQFXBxKOtO28BLzEKAK84UyMNs',
   }),
+  codigo: codigoDaTelaTvSchema,
 })
 
 export type TelaTvCriada = z.output<typeof telaTvCriadaSchema>
@@ -101,6 +147,41 @@ export const alterarStatusDaTela = { params: idParams, body: alterarStatusBody }
 // ---------- DELETE /tv-telas/:id ----------
 
 export const excluirTela = { params: idParams }
+
+// ---------- POST /tv-telas/:id/codigo ----------
+
+export const gerarCodigoDaTela = { params: idParams }
+
+export const codigoDaTelaGeradoSchema = z.object({ codigo: codigoDaTelaTvSchema })
+
+export type CodigoDaTelaGerado = z.output<typeof codigoDaTelaGeradoSchema>
+
+// ---------- POST /tv/ativacao ----------
+
+const ativarTelaBody = z.object({
+  codigoDeAcesso: z
+    .string()
+    .regex(FORMATO_DO_CODIGO, `Digite os ${ALGARISMOS_DO_CODIGO_DA_TELA} números do código`)
+    .meta({
+      description: `Os ${ALGARISMOS_DO_CODIGO_DA_TELA} números gerados no painel, só os algarismos.`,
+      example: '048213',
+    }),
+})
+
+export const ativarTela = { body: ativarTelaBody }
+
+export const telaTvAtivadaSchema = z
+  .object({
+    token: z.string().meta({
+      description:
+        'O token novo da tela, só desta TV: ela o guarda e o manda no `X-Tv-Token`, como o do link. O token ' +
+        'anterior da tela deixa de valer na hora.',
+      example: 'Qm3v8Yd0hT2rN6kLp1sWc9zXa4bE7fGj5uI0oR2yT8w',
+    }),
+  })
+  .meta({ id: 'TelaTvAtivada', description: 'A tela no ar, com o token que a TV passa a usar.' })
+
+export type TelaTvAtivada = z.output<typeof telaTvAtivadaSchema>
 
 // ---------- GET /tv/indicadores ----------
 

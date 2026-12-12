@@ -14,7 +14,7 @@ export const CHAVES_OCULTAS = [
   'senhaProvisoria',
   'tokenAcesso',
   'tokenComplemento',
-  // O código do convite. O nome não é só `codigo` porque esse é o código de erro da API, que fica legível no log.
+  // O código do convite e o da tela de TV. O nome não é só `codigo` porque esse é o código de erro da API, que fica legível no log.
   'codigoDeAcesso',
   'token',
   'telefone',
