@@ -329,7 +329,7 @@ nano infra/.env   # o resto, como na tabela abaixo
 | Variável | Na homologação |
 | --- | --- |
 | `DOMAIN` | `avaliacao-teste.exemplo.com.br` |
-| `CORS_ORIGIN` | `https://avaliacao-teste.exemplo.com.br` |
+| `CORS_ORIGIN` | `https://avaliacao-teste.exemplo.com.br`. Também é o endereço do card do link do convite no WhatsApp, que o compose passa ao build do front |
 | `DOCS_ENABLED` | `true`, para o Swagger em `/api/docs` |
 | `SEED_ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD` | O primeiro Super Admin. A senha, com pelo menos 10 caracteres, letras e números, é provisória |
 | `RATE_LIMIT_ALLOWLIST` | O IP público do hospital, por onde saem os totens, para o limite de envios não barrá-los |
