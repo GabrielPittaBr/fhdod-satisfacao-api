@@ -14,6 +14,8 @@ Revisado em Dec 11, 2026, no ticket 35: os limites de nota, até qual nota pergu
 
 Revisado em Dec 11, 2026, no ticket 36: a conta nova deixou de nascer com uma senha provisória. O Super Admin recebe um convite, com um link de uso único e um código de 6 números, e a própria pessoa cria a primeira senha, pelas rotas `/auth/convite`. A senha provisória continua em “Redefinir senha” e no primeiro Super Admin.
 
+Revisado em Dec 12, 2026, no ticket 37: a tela de TV também entra no ar por um código de 6 números. O painel gera o código (`POST /tv-telas` e `POST /tv-telas/:id/codigo`), que vale 1 hora e uma vez só; a TV o digita em `/tv` e o troca por um token novo, só dela (`POST /tv/ativacao`). O link `/tv#<token>` continua valendo.
+
 ## Resumo
 
 O sistema será um monólito modular em TypeScript: uma API Node.js + Express 5 sobre PostgreSQL 18 e um front-end React + Vite, em dois repositórios separados. A primeira versão (MVP) fica pronta até Nov 27, 2026, em quatro semanas.
@@ -543,7 +545,7 @@ Um formato único deixa o front tratar erros num só lugar. O `requestId` liga a
 ### Logs e saúde
 
 - Logs em JSON pelo pino, com `requestId`, usuário, rota, status e duração.
-- Campos sempre ocultados: `authorization`, `cookie`, `x-tv-token`, `token`, `codigoDeAcesso`, `senha` e `telefone`.
+- Campos sempre ocultados: `authorization`, `cookie`, `x-tv-token`, `token`, `codigoDeAcesso` (o do convite e o da tela de TV), `senha` e `telefone`.
 - `GET /api/health` testa a conexão com o banco; serve para o Docker e para o monitoramento.
 
 ### Segurança
@@ -556,6 +558,7 @@ Um formato único deixa o front tratar erros num só lugar. O `requestId` liga a
 | Login limitado a 5 tentativas a cada 15 min por IP e e-mail | Força bruta |
 | Convite com link e código separados, validade de 72 horas, uso único e bloqueio em 5 códigos errados, contados no banco | Conta nova aberta por quem achou a mensagem ou tentou adivinhar o código |
 | Convite limitado a 20 falhas a cada 15 min por IP | Força bruta |
+| Código da tela de TV com validade de 1 hora, uso único, no banco só em HMAC-SHA256 com uma chave do servidor, e ativação limitada a 10 falhas a cada 15 min por IP | Alguém testando códigos até acertar, ou um código visto depois de usado |
 | Limite de envios na pesquisa pública e campo isca invisível | Robôs e envio em massa |
 | Chave de idempotência em cada envio | Respostas duplicadas por clique duplo ou rede instável |
 | Telefone cifrado com AES-256-GCM | Exposição de dados pessoais |
@@ -588,9 +591,9 @@ O MVP tem 14 tabelas, as escalas acrescentaram 4 (ticket 25), o atendimento dos 
 | resposta\_itens | Cada pergunta respondida | id, resposta\_id, pergunta\_id, categoria\_id, pergunta\_texto, tipo, valor\_numero, valor\_texto | Cópia do texto e da categoria no momento da resposta; um item por pergunta em cada resposta | MVP |
 | comentarios | Elogio, reclamação ou sugestão | id, resposta\_id (único), tipo, texto (até 500 caracteres, no padrão), categoria\_id | Tipos: ELOGIO, RECLAMACAO, SUGESTAO, OUTRO | MVP |
 | contatos\_retorno | Pedido de retorno | id, resposta\_id (único), telefone\_cifrado, telefone\_final, consentimento\_em, status, responsavel\_id, assumido\_em, desfecho, observacoes, resolvido\_em | Status: NOVO, PENDENTE, EM\_ATENDIMENTO, RESOLVIDO. Só o assumido e o encerrado têm responsável, e só o encerrado tem desfecho (CONTATO\_FEITO, SEM\_CONTATO ou NUMERO\_ERRADO), mensagem (`observacoes`) e hora (CHECKs) | MVP; o atendimento, ticket 32 |
-| tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar. A tela excluída sai do banco de verdade, e a auditoria guarda o que ela era | MVP |
+| tv\_telas | Telas de TV Wall | id, nome, token\_hash, ativa, ultimo\_acesso\_em, codigo\_hash (único), codigo\_expira\_em, criado\_por\_id | O link com o token aparece uma única vez, ao criar. O código de ativação (ticket 37) fica só em HMAC, com a validade; usado, ele troca o token da tela por outro. A tela excluída sai do banco de verdade, e a auditoria guarda o que ela era | MVP; o código, ticket 37 |
 | configuracoes | Parâmetros do sistema | chave (chave primária), valor (JSONB), atualizado\_por\_id, atualizado\_em | Limites de nota, tempos do totem e texto do NPS | MVP |
-| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, convites gerados (`geracao_de_convite`) e aceitos (`aceite_de_convite`), mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos, telas de TV e configurações, exportações, acesso a telefones, o atendimento dos pedidos de retorno (sem os textos) e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
+| auditoria | Ações sensíveis | id, usuario\_id, acao, entidade, entidade\_id, dados (JSONB), setores\_da\_acao (int[]), setores\_do\_autor (int[]), ip, criado\_em | Logins, convites gerados (`geracao_de_convite`) e aceitos (`aceite_de_convite`), mudanças em perguntas e nas sugestões do comentário, usuários, setores, categorias, turnos, telas de TV (com o código gerado, `geracao_de_codigo_de_tela_de_tv`, sem o código) e configurações, exportações, acesso a telefones, o atendimento dos pedidos de retorno (sem os textos) e a importação e a confirmação das escalas. Guarda os setores que a ação envolve e os de quem fez, no momento da ação, para o escopo do Gestor | MVP |
 | notificacoes | Fila de e-mails (outbox) | id, tipo, destinatario, payload (JSONB), status, tentativas, proxima\_tentativa\_em, enviado\_em, erro | O worker envia e reagenda as falhas | Fase 2 |
 | contato\_historico | Histórico de cada retorno | id, contato\_id, evento, status\_anterior, status\_novo, resultado, observacao, usuario\_id, criado\_em | Uma linha por passo. Eventos: ASSUMIU, LIGACAO, DEVOLVEU, ENCERROU. O resultado só na ligação: ATENDEU, NAO\_ATENDEU, CAIXA\_POSTAL ou NUMERO\_ERRADO | Ticket 32 |
 | escalas | Importação da planilha de escala | id, tipo (SEMANAL ou DATAS), status, vigente\_desde, vigente\_ate, arquivo\_nome, previa (JSONB), importado\_por\_id, importado\_em, confirmado\_em | Cobre os setores que estão na planilha: a semanal, a partir de `vigente_desde`; a com datas, de `vigente_desde` a `vigente_ate`. Reimportar cria outra, sem apagar a anterior, e vale a mais nova. Até a confirmação é um RASCUNHO, com a prévia em JSONB, porque ela pode citar setores e turnos que ainda não existem | Ticket 25 |
@@ -720,6 +723,7 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | POST | `/publico/respostas` | Público, com limite | Grava a nota de 0 a 10 na avaliação de um ou mais setores, numa transação só: conclui as que já nasceram e cria as outras; devolve a classificação e o token de cada uma | MVP |
 | POST | `/publico/respostas/:id/complemento` | Token da avaliação, depois da nota | Anexa comentário e/ou telefone para retorno | MVP |
 | GET | `/tv/indicadores` | Token da TV | Indicadores gerais agregados, sem comentários | MVP |
+| POST | `/tv/ativacao` | Público, com limite | A TV troca o código de 6 números por um token novo, só dela, que toma o lugar do anterior | Ticket 37 |
 | GET | `/setores` | Logado, com escopo | Setores visíveis ao usuário | MVP |
 | POST | `/setores` | setores:gerenciar | Cria o setor e o slug | MVP |
 | PATCH | `/setores/:id` | setores:gerenciar | Edita nome, slug ou descrição | MVP |
@@ -762,7 +766,8 @@ Todas as rotas ficam sob `/api/v1`, com os recursos em português e no plural. A
 | PATCH | `/usuarios/:id/status` | usuarios:gerenciar | Ativa ou desativa e revoga as sessões | MVP |
 | POST | `/usuarios/:id/redefinir-senha` | usuarios:gerenciar | Gera nova senha provisória | MVP |
 | GET | `/tv-telas` | tvwall:gerenciar | Telas cadastradas | MVP |
-| POST | `/tv-telas` | tvwall:gerenciar | Cria a tela e devolve o link com token, uma única vez | MVP |
+| POST | `/tv-telas` | tvwall:gerenciar | Cria a tela e devolve o link com token e um código de ativação, uma única vez | MVP; o código, ticket 37 |
+| POST | `/tv-telas/:id/codigo` | tvwall:gerenciar | Gera outro código de ativação; o anterior deixa de valer, e o token de agora vale até o código novo ser usado | Ticket 37 |
 | PATCH | `/tv-telas/:id/status` | tvwall:gerenciar | Desativa a tela; o link para de funcionar | MVP |
 | DELETE | `/tv-telas/:id` | tvwall:gerenciar | Exclui a tela, ativa ou desativada; o link para de funcionar e a exclusão fica na auditoria | MVP |
 | GET, PATCH | `/configuracoes` | configuracoes:gerenciar | Lê e altera os dois tempos do totem, cada um com o padrão e a faixa; a troca fica na auditoria | Ticket 34 |
@@ -859,6 +864,7 @@ Um único app React atende quatro áreas: pesquisa, totem, painel e TV Wall. Cad
 | `/totem` | Pesquisa geral em modo totem | Público, no aparelho do hospital que atende todos os setores | MVP |
 | `/totem/:setor` | Pesquisa em modo totem | Público, no aparelho fixo do setor | MVP |
 | `/tv#<token>` | TV Wall | Quem tem o link da tela | MVP |
+| `/tv` | Digitar o código de 6 números que põe a tela no ar | Quem tem o código | Ticket 31 do front |
 | `/login` | Entrada do painel | Público | MVP |
 | `/painel` | Dashboard | Todos os perfis | MVP |
 | `/painel/respostas` | Respostas e comentários | Super Admin, Gestor e Ouvidoria | MVP |
@@ -916,6 +922,7 @@ Gravar cada resposta na hora guarda o que a pessoa respondeu mesmo se ela desist
 - Alterna a cada 15 s entre visão geral (NPS e total dos últimos 30 dias), NPS por setor, evolução e destaques positivos. A janela de 30 dias, e não o mês corrente, deixa a TV com números também nos primeiros dias de cada mês.
 - Atualiza os dados a cada 30 s. Se a rede cair, mantém os últimos números e mostra a hora da última atualização.
 - Nunca mostra comentários, reclamações ou dados pessoais: o endpoint da TV nem devolve esses campos.
+- Entra no ar pelo link `/tv#<token>` ou por um código de 6 números digitado em `/tv` (ticket 37). Uma tela é uma TV: o código troca o token da tela por um novo, e a TV anterior para.
 
 ### Estado, dados e formulários
 
@@ -960,7 +967,8 @@ O login usa um token de acesso curto e um refresh token rotativo em cookie. Cada
 | Token de acesso (JWT) | Memória do navegador | 15 min | Se vazar, expira logo; a API valida sem consultar sessões no banco |
 | Refresh token | Cookie HttpOnly, com o hash no banco | 7 dias, trocado a cada uso | O JavaScript não lê o cookie, e o banco permite revogar na hora |
 | Convite de usuário | O token, no link (`/convite#<token>`), depois do `#`; o código de 6 números, mandado separado; no banco, só os hashes | 72 horas, um uso só; 5 códigos errados o bloqueiam | Quem acha ou recebe só o link não entra, e um link antigo não vira porta dos fundos |
-| Token da TV | Link da tela, depois do `#`, com o hash no banco | Até ser desativado | A TV não tem quem digite senha e só lê números agregados |
+| Token da TV | Link da tela, depois do `#`, ou guardado pela TV depois do código, com o hash no banco | Até a tela ser desativada ou um código dela ser usado | A TV não tem quem digite senha e só lê números agregados |
+| Código da tela de TV | Mostrado no painel, uma vez só; digitado na TV em `/tv`; no banco, só o HMAC-SHA256 com uma chave do servidor | 1 hora, um uso só; 10 falhas a cada 15 min por IP dão 429 | Quem instala a TV só precisa de 6 números, e não de um link de mais de 60 caracteres |
 | Token da avaliação (o antigo token de complemento) | Resposta da criação da avaliação, com o hash no banco | 30 min depois da última gravação; o complemento o gasta | Só quem está respondendo grava as respostas seguintes, a nota, o comentário e o telefone |
 
 Sessão guardada no servidor também funcionaria. O JWT foi escolhido porque o mesmo padrão atende integrações futuras, como o WhatsApp, sem depender de cookie. Provedores externos (Auth0, Keycloak) trariam custo e dependência sem ganho para um grupo pequeno de usuários internos.

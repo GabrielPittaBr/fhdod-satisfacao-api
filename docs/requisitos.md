@@ -209,10 +209,11 @@ Os valores que o sistema usa enquanto o hospital não confirma estão na seção
 
 | ID | Requisito e critério de aceite | Prior. | Origem | Rota da API / tela | Teste |
 | --- | --- | --- | --- | --- | --- |
-| RF-TV-01 | Cadastrar telas da TV (Super Admin). **Aceite:** o link com o token aparece uma única vez, ao criar | E | B-09 | `POST /tv-telas`, `GET /tv-telas` · `/painel/tv` | `tv-wall.test.ts` |
+| RF-TV-01 | Cadastrar telas da TV (Super Admin). **Aceite:** o link com o token e um código de ativação aparecem uma única vez, ao criar; a lista mostra só até quando o código vale | E | B-09 | `POST /tv-telas`, `GET /tv-telas` · `/painel/tv` | `tv-wall.test.ts`, `codigo-da-tela.test.ts` |
 | RF-TV-02 | Desativar uma tela. **Aceite:** o link para de funcionar na hora | E | B-09 | `PATCH /tv-telas/:id/status` | `tv-wall.test.ts` |
 | RF-TV-03 | Mostrar os indicadores gerais em tela cheia, legíveis de longe, alternando as visões sozinha. **Aceite:** nenhum comentário, reclamação ou dado pessoal; o endpoint nem devolve esses campos | E | B-09, RN-15 | `GET /tv/indicadores` · `/tv#<token>` | `tv-wall.test.ts`; front `tv-wall/visoes.test.ts` |
 | RF-TV-04 | Atualizar a cada 30 s e, se a rede cair, manter os últimos números com a hora da última atualização | E | B-09 | `/tv` | Front `tv-wall/api.test.ts`; a queda de rede, a conferir na homologação |
+| RF-TV-06 | Pôr a tela no ar com um código de 6 números (ticket 37). **Aceite:** o Super Admin gera o código (ao criar a tela ou depois), que vale 1 hora e uma vez só; a TV o digita e recebe um token novo, só dela, e o anterior para; gerar não derruba ninguém; código errado, vencido, usado ou de tela desativada dá sempre a mesma mensagem; tela desativada não gera código | D | B-09 | `POST /tv-telas/:id/codigo`, `POST /tv/ativacao` · `/tv` (ticket 31 do front) | `codigo-da-tela.test.ts` |
 | RF-TV-05 | Excluir uma tela, ativa ou desativada (Super Admin). **Aceite:** ela sai da lista, o link para na consulta seguinte da TV e a exclusão fica na auditoria, com o nome da tela | D | B-09 | `DELETE /tv-telas/:id` · `/painel/tv` (ticket 17 do front) | `tv-wall.test.ts`, `auditoria.test.ts` |
 
 #### Exportação e auditoria
@@ -264,7 +265,7 @@ As regras estão em [`escalas.md`](escalas.md). A tela é o ticket 23 do front.
 | RNF-CON-04 | Confiabilidade | A TV mantém os últimos números se a rede cair | Homologação |
 | RNF-SEG-01 | Segurança | Senhas com argon2id; nunca gravadas nem registradas em log | `password.test.ts` |
 | RNF-SEG-02 | Segurança | Token de acesso de 15 min; refresh de 7 dias, trocado a cada uso, em cookie `HttpOnly`, `Secure` e `SameSite=Strict`, revogável | `auth.test.ts`, `tokens.test.ts` |
-| RNF-SEG-03 | Segurança | Login limitado a 5 erros em 15 min por IP e e-mail; convite, a 5 códigos errados por convite e 20 falhas em 15 min por IP; pesquisa limitada a 30 envios em 15 min por IP | `auth.test.ts`, `convites.test.ts`, `pesquisa.test.ts` |
+| RNF-SEG-03 | Segurança | Login limitado a 5 erros em 15 min por IP e e-mail; convite, a 5 códigos errados por convite e 20 falhas em 15 min por IP; ativação da TV por código, a 10 falhas em 15 min por IP; pesquisa limitada a 30 envios em 15 min por IP | `auth.test.ts`, `convites.test.ts`, `codigo-da-tela.test.ts`, `pesquisa.test.ts` |
 | RNF-SEG-04 | Segurança | Permissão e escopo de setor conferidos no backend em toda rota; listagens nunca devolvem outro setor | `permissoes.test.ts` e os testes de cada módulo |
 | RNF-SEG-05 | Segurança | Telefone cifrado com AES-256-GCM, mascarado nas telas, revelado só com permissão e sempre auditado | `crypto.test.ts`, `contatos.test.ts` |
 | RNF-SEG-06 | Segurança | Toda entrada validada (Zod); SQL sempre parametrizado | `middlewares.test.ts`, `injecao.test.ts` |
@@ -333,7 +334,7 @@ As entidades, os atributos, as chaves e as restrições estão em [`modelo-de-da
 | B-06 | Cruzar a avaliação com a escala mensal (setor + data + turno) para saber a equipe envolvida | — | RF-PES-03, RF-TUR-01, RF-ESC-01..05 | A importação das escalas (`/escalas`) liga cada avaliação aos plantões do setor, do dia e do turno; o detalhe da avaliação mostra a equipe | ✅ Ticket 25 | O formato da planilha e as regras do vínculo estão em [`escalas.md`](escalas.md). A tela é o ticket 23 do front, e as notas por equipe no dashboard ficam para a fase 2. O cruzamento não atribui nota a um profissional sem evidência |
 | B-07 | Perfis: Super Admin, Admin de Setor, Gestão, Ouvidoria e Visualizador | RN-10 | RF-AUT-01..05, RF-AUT-07, RF-USU-01..04 | 4 perfis: `SUPER_ADMIN`, `GESTOR`, `OUVIDORIA`, `VISUALIZADOR` | 🟡 MVP | O plano definiu 4 perfis: as funções de "Admin de Setor" e de "Gestão" ficaram no `GESTOR`, que gerencia as perguntas e vê os indicadores e as avaliações dos seus setores. Permissões extras por usuário, para o que o perfil não cobrir, ficam para a fase 2 |
 | B-08 | Dashboard em tempo real, do hospital ao setor, ao turno e à equipe | — | RF-DSH-01..08 | Painel com filtros por setor, turno, canal e período; atualização a cada 60 s | 🟡 MVP | "Tempo real" por consulta a cada 60 s (SSE na fase 3); o nível da equipe vem com as escalas (fase 2) |
-| B-09 | TV Wall com indicadores para exibição em tela | RN-15 | RF-TV-01..05 | `/tv#<token>`, só números agregados | ✅ MVP | |
+| B-09 | TV Wall com indicadores para exibição em tela | RN-15 | RF-TV-01..06 | `/tv#<token>`, só números agregados | ✅ MVP | |
 | B-10 | Exportação dos dados em Excel | RN-14 | RF-EXP-01..02 | Excel com abas (resumo, avaliações, itens, comentários) | ✅ MVP | O PDF do resumo (RF-EXP-03) foi além do pedido |
 | L-01 | Substituir o link do Google Forms, em que a pessoa escolhia o setor (levantamento de 26/11) | RN-07 | RF-PES-02, RF-PES-10 | `/avaliar` | ✅ MVP | O telefone passou a ser oferecido a todos na web, como no Forms |
 

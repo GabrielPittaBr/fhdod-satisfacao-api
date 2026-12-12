@@ -68,7 +68,7 @@ O paciente avalia o atendimento pelo celular (o QR Code do setor) ou pelo totem,
     <td width="33%"><b>🔐 Perfis e setores</b><br><sub>Super Admin, Gestor, Ouvidoria e Visualizador, com a permissão e o setor conferidos em cada rota. O registro de ações mostra quem fez o quê: tudo para o Super Admin, a equipe para o Gestor.</sub></td>
   </tr>
   <tr>
-    <td><b>📺 TV Wall</b><br><sub>Só números agregados, por um link com token que o Super Admin cria e desativa.</sub></td>
+    <td><b>📺 TV Wall</b><br><sub>Só números agregados, por um link com token ou por um código de 6 números que o Super Admin gera, e que a TV digita em <code>/tv</code>.</sub></td>
     <td><b>📤 Exportações</b><br><sub>O resumo em Excel e em PDF e as respostas em Excel, com os filtros da tela e registro na auditoria.</sub></td>
     <td><b>🛡️ LGPD</b><br><sub>Telefone cifrado (AES-256-GCM), mascarado nas telas e revelado só com permissão e auditoria.</sub></td>
   </tr>
@@ -381,7 +381,7 @@ Ele mostra as contas e o link da TV; as senhas são as das `DEMO_PASSWORD_*` (`g
 - [ ] Pesquisa geral, em `/avaliar` (o link que substitui o Google Forms): dois setores, com o comentário e o telefone no setor escolhido
 - [ ] Totem reiniciando sozinho, em `/totem/<setor>`
 - [ ] Painel com cada perfil: Super Admin, Gestor, Ouvidoria e Visualizador
-- [ ] TV em tela cheia, com o link criado em "Telas de TV"
+- [ ] TV em tela cheia, com o link criado em "Telas de TV" e, numa TV do hospital, com o código de 6 números digitado em `/tv`
 - [ ] Exportações em Excel e em PDF
 - [ ] Uma restauração de backup por mês, num banco à parte (caminho 🅰️, em "Restaurar um backup")
 
