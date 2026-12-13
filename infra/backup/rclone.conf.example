@@ -19,6 +19,10 @@ provider = AWS
 region = sa-east-1
 access_key_id = troque-pela-chave-de-acesso
 secret_access_key = troque-pelo-segredo-da-chave
+# Só no AWS: os buckets novos têm os ACLs desligados e recusam qualquer ACL que não seja este, e a chave do
+# backup não cria buckets (o bucket já existe, criado no passo a passo do README). Fora do AWS, apague as duas.
+acl = bucket-owner-full-control
+no_check_bucket = true
 # Fora do AWS, o provider é Other (ou o nome do provedor, como Cloudflare ou Minio) e o endereço vai aqui:
 # endpoint = https://s3.exemplo.com.br
 
