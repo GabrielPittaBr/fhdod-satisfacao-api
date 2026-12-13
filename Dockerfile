@@ -1,7 +1,6 @@
 # Imagem da API: compila numa imagem completa do Node e roda numa imagem enxuta (Alpine), com um usuário sem
 # privilégios. Ao iniciar, aplica as migrations pendentes e o seed base e só então sobe o servidor.
-# Quem gera e roda a imagem é o compose de produção (infra/docker-compose.prod.yml): README, em "Produção e
-# homologação".
+# Quem gera e roda a imagem é o compose de produção (infra/docker-compose.prod.yml): README, em "Publicação".
 
 # Estágio 1: o build, numa imagem completa do Node 26, a mesma versão do .nvmrc e do CI.
 FROM node:26 AS build

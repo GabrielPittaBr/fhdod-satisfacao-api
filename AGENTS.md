@@ -4,7 +4,7 @@ Este arquivo vale para qualquer pessoa ou agente que mexa no `fhdod-satisfacao-a
 
 - **Regras de negócio:** o [Plano de Desenvolvimento](docs/Plano%20de%20Desenvolvimento%20-%20FHDOD.md), em `docs/`, é a fonte. Em caso de dúvida, vale o plano; se ele estiver errado ou incompleto, a correção entra num PR e fica explicada no registro da entrega.
 - **O que fazer:** os tickets de [`docs/tickets/`](docs/tickets/).
-- **Como trabalhar:** este arquivo. O Claude Code o carrega sozinho pelo `CLAUDE.md`.
+- **Como trabalhar:** este arquivo. O `CLAUDE.md` manda o Claude Code lê-lo antes de mudar o código; para só publicar o sistema, basta o README, em "Publicação".
 
 ## Sem coautoria nem assinatura
 
@@ -400,7 +400,7 @@ Node.js 26 (a versão fica no `.nvmrc`), pnpm 12 e Docker. O passo a passo para 
 
 ## Produção e homologação
 
-O sistema inteiro sobe num servidor com os dois repositórios lado a lado, pelo `infra/docker-compose.prod.yml` (ticket 19): `docker compose -f infra/docker-compose.prod.yml up -d --build --wait`, na pasta da API. O passo a passo da publicação, do backup e da restauração está no README, em "Produção e homologação".
+O sistema inteiro sobe num servidor com os dois repositórios lado a lado, pelo `infra/docker-compose.prod.yml` (ticket 19): `docker compose -f infra/docker-compose.prod.yml up -d --build --wait`, na pasta da API. A publicação (na Vercel com o Supabase, ou na AWS) está no README, em "Publicação"; o dia a dia do servidor, o backup e a restauração, no [`docs/servidor.md`](docs/servidor.md).
 
 - **Imagem da API** (`Dockerfile` e `.dockerignore`): o build no `node:26`; as dependências de produção instaladas de novo no `node:26-alpine`, porque o argon2 e o motor das migrations do Prisma têm um binário por sistema; e a imagem final no `node:26-alpine`, com o usuário `node`. Ao iniciar, roda o `prisma migrate deploy`, o `node dist/seed.js` e só então o `node dist/server.js`; se um dos dois primeiros falhar, a API não sobe. Por isso o `prisma` (o CLI) é dependência de produção, e o `pnpm build` gera também o seed e a demonstração. Nenhum `.env` entra na imagem.
 - **Variáveis:** vêm do `infra/.env` do servidor, que o compose lê sozinho por estar na pasta dele; o modelo é o `infra/.env.example`, com os comandos que geram os segredos. Cada container recebe só o que usa: os segredos da API não chegam ao Caddy nem ao backup. As obrigatórias usam `${NOME:?mensagem}`; as opcionais, `${NOME:-}`, e vazias valem o padrão do `env.ts`. Uma variável nova da API entra no `environment` da `api` e no `infra/.env.example`: o `tests/producao.test.ts` falha se uma variável do `env.ts` ou do `.env.example` não chegar à API, ou se o compose ler uma que o modelo não explica.
@@ -409,7 +409,7 @@ O sistema inteiro sobe num servidor com os dois repositórios lado a lado, pelo 
 - **Scripts:** POSIX `sh`, para o busybox do Alpine (sem bash), com fim de linha LF, que o `.gitattributes` garante também no Windows.
 - **Logs:** `json-file` com rotação, 5 arquivos de 10 MB por container, na âncora `x-logs`; um serviço novo usa `logging: *logs`.
 - **Nome do projeto:** `fhdod-satisfacao-prod`, diferente do compose de desenvolvimento (`fhdod-satisfacao`), para os dois rodarem na mesma máquina sem dividir containers nem volumes. Para testar o compose de produção na máquina, use `DOMAIN=:80` e um `--env-file` fora do repositório, como no registro do ticket 19.
-- **Demonstração pública na Vercel** (ticket 31): a API num projeto da Vercel, a partir do `vercel.json` (o bundle do `tsup.vercel.config.ts`, com o pdfmake dentro e a Roboto ao lado, na função `api/index.js`), e o banco no Supabase, pelo pooler de transação (6543) na função. Só a produção é construída, e só com o `vercel.json` no commit. O passo a passo está no README, em "Demonstração pública na Vercel".
+- **Demonstração pública na Vercel** (ticket 31): a API num projeto da Vercel, a partir do `vercel.json` (o bundle do `tsup.vercel.config.ts`, com o pdfmake dentro e a Roboto ao lado, na função `api/index.js`), e o banco no Supabase, pelo pooler de transação (6543) na função. Só a produção é construída, e só com o `vercel.json` no commit. Como ela está montada e como voltar os dados ao começo: [`docs/demonstracao.md`](docs/demonstracao.md). A publicação do hospital na Vercel usa o mesmo `vercel.json`, sem a entrada de demonstração e com o papel `fhdod_app` e o RLS no Supabase ([`infra/banco/ligar-rls.sql`](infra/banco/ligar-rls.sql)).
 - **Banco fora do servidor:** o `infra/docker-compose.banco-externo.yml` entra por cima do de produção (os dois no `-f`, ou no `COMPOSE_FILE`) quando o banco fica num serviço de fora, como o Supabase. A API usa o `DATABASE_URL` do `infra/.env`, sem esperar o `postgres`, e o `postgres` e o `backup` ficam no perfil `banco-local`, que ninguém liga. O `POSTGRES_PASSWORD` e o `BACKUP_DESTINO` continuam obrigatórios, porque o compose interpola o arquivo de produção inteiro antes de juntar os dois. No Supabase, a URL é a do Session pooler (a conexão direta é só IPv6), com `sslmode=no-verify`: o `pg` trata o `require` como `verify-full`, e o certificado do Supabase é de uma autoridade própria. O `tests/producao.test.ts` confere que o arquivo só troca a URL do banco.
 
 ## Onde estão as coisas
@@ -438,6 +438,7 @@ O sistema inteiro sobe num servidor com os dois repositórios lado a lado, pelo 
 | Documentos da entrega das disciplinas (ticket 22): requisitos e rastreabilidade, arquitetura, padrões de Git, testes, modelo de dados, padrões do banco, classes e consultas, nuvem e segurança | Os oito arquivos de [`docs/`](docs/) listados no README, em "Documentação". Uma mudança que os desatualiza (rota, tabela, coluna, índice, permissão, consulta do painel, regra de negócio) atualiza o documento no mesmo PR |
 | Conta só de leitura no banco, para a banca | [`infra/banco/leitura-da-banca.sql`](infra/banco/leitura-da-banca.sql); como usar em [`docs/seguranca-e-nuvem.md`](docs/seguranca-e-nuvem.md) |
 | Contrato da API (OpenAPI) | [`openapi.json`](openapi.json), montado em [`src/config/openapi.ts`](src/config/openapi.ts); com a API rodando, o Swagger em `/api/docs` |
+| Publicação (deploy) na Vercel ou na AWS | O README, em "Publicação"; o servidor, em [`docs/servidor.md`](docs/servidor.md); os dados e a entrada de demonstração, que nunca vão para o hospital, em [`docs/demonstracao.md`](docs/demonstracao.md) |
 | Imagem da API, compose de produção, banco fora do servidor e backup | [`Dockerfile`](Dockerfile), [`infra/docker-compose.prod.yml`](infra/docker-compose.prod.yml), [`infra/docker-compose.banco-externo.yml`](infra/docker-compose.banco-externo.yml), [`infra/.env.example`](infra/.env.example) e [`infra/backup/`](infra/backup/) |
 | CI e modelo de pull request | [`.github/`](.github/) |
 | Configuração do Claude Code para o time | [`.claude/settings.json`](.claude/settings.json) |

@@ -1,6 +1,6 @@
 # Banco em nuvem e segurança dos dados
 
-Onde o banco do Sistema de Satisfação Hospitalar roda, como a API se conecta a ele e como os dados ficam protegidos: controle de acesso, criptografia, restrição de rede, prevenção de injeção, backup e LGPD. O passo a passo da publicação está no [README](../README.md), em "Produção e homologação". As decisões vêm do [Plano de Desenvolvimento](Plano%20de%20Desenvolvimento%20-%20FHDOD.md) ("Segurança", "LGPD e dados pessoais", "Infraestrutura e deploy") e do registro [`2026-11-25-03-readme-e-homologacao.md`](registros/2026-11-25-03-readme-e-homologacao.md).
+Onde o banco do Sistema de Satisfação Hospitalar roda, como a API se conecta a ele e como os dados ficam protegidos: controle de acesso, criptografia, restrição de rede, prevenção de injeção, backup e LGPD. O passo a passo da publicação está no [README](../README.md), em "Publicação" (na Vercel com o Supabase, ou na AWS), e o dia a dia do servidor, no [`servidor.md`](servidor.md). As decisões vêm do [Plano de Desenvolvimento](Plano%20de%20Desenvolvimento%20-%20FHDOD.md) ("Segurança", "LGPD e dados pessoais", "Infraestrutura e deploy") e do registro [`2026-11-25-03-readme-e-homologacao.md`](registros/2026-11-25-03-readme-e-homologacao.md).
 
 > [!IMPORTANT]
 > **Situação em 26/11/2026:** os dois caminhos de hospedagem estão prontos e testados localmente, mas o banco **ainda não está no ar** na nuvem. A publicação é o [ticket 20](tickets/20-publicacao-em-homologacao.md), que depende do time (servidor, subdomínio e conversa com o hospital). As seções marcadas como **pendente** são preenchidas nele.
@@ -40,13 +40,14 @@ flowchart LR
 
 ## 3. Provisionamento
 
-O passo a passo completo está no README, em "Passo a passo da homologação". No Supabase, o passo 4 tem os ajustes de segurança que este documento usa:
+O passo a passo completo está no README, em "Publicação" (no Supabase, os passos A1 a A3), e o do servidor com o banco no Supabase, no [`servidor.md`](servidor.md). Os ajustes de segurança do Supabase que este documento usa:
 
 1. Projeto na região de São Paulo, com uma senha do banco forte.
 2. **Data API desligado** (*Integrations › Data API*): a API do sistema fala direto com o PostgreSQL, e com o Data API ligado as tabelas do schema `public` poderiam ficar expostas pela API REST do Supabase.
 3. **SSL obrigatório** (*Enforce SSL on incoming connections*).
-4. **Network Restrictions** só com o IP do servidor (`IP-DO-SERVIDOR/32`).
-5. A URL do Session pooler no `DATABASE_URL` do `infra/.env`, com `?sslmode=no-verify`.
+4. **Network Restrictions** só com o IP do servidor (`IP-DO-SERVIDOR/32`), quando a API roda num servidor; na Vercel, que não tem IP fixo, ficam abertas.
+5. Um papel próprio da API, o `fhdod_app`, dono das tabelas, com o RLS ligado em todas e sem política ([`infra/banco/ligar-rls.sql`](../infra/banco/ligar-rls.sql)): as chaves públicas do Supabase não têm permissão em nada.
+6. A URL do `fhdod_app` com `?sslmode=no-verify`: a do Session pooler nas migrations e no servidor, e a do Transaction pooler na Vercel.
 
 **Evidências:** pendente (ticket 20). Quando o banco subir, entram aqui as telas do projeto (região, SSL, Data API e Network Restrictions), a saída do `prisma migrate deploy` e o `/api/health` respondendo `{"data":{"status":"ok","banco":"ok"}}`, sem nenhum segredo à mostra.
 
@@ -56,7 +57,7 @@ O passo a passo completo está no README, em "Passo a passo da homologação". N
 
 | Conta | Quem usa | O que pode | Situação |
 | --- | --- | --- | --- |
-| Dona do banco (`app` no caminho 🅰️; `postgres` no Supabase) | A API: migrations ao iniciar e todas as consultas | Tudo no banco do sistema | Em uso |
+| Dona do banco (`app` no servidor com Docker; `fhdod_app` no Supabase) | A API: migrations ao iniciar e todas as consultas | Tudo no banco do sistema | Em uso |
 | `banca_leitura` | A banca e relatórios externos | Só `SELECT`, sem as colunas de segredo, com validade | Script pronto: [`infra/banco/leitura-da-banca.sql`](../infra/banco/leitura-da-banca.sql) |
 
 A conta `banca_leitura`:
