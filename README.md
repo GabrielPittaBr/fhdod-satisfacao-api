@@ -353,6 +353,15 @@ O CI roda lint, tipos, testes, contrato e build em todo pull request. Os outros 
 | [`docs/mapeamento-classes-e-consultas.md`](docs/mapeamento-classes-e-consultas.md) | As classes que acessam o banco e as consultas principais |
 | [`docs/seguranca-e-nuvem.md`](docs/seguranca-e-nuvem.md) | Banco em nuvem, controle de acesso, criptografia, backup e o acesso da banca |
 
+## 👥 Autores
+
+<div align="center">
+
+| <img src="https://github.com/GabrielPittaBr.png" width="110" alt=""><br>**Gabriel Fernandes Pitta**<br>[@GabrielPittaBr](https://github.com/GabrielPittaBr) | <img src="https://github.com/BeFinkler.png" width="110" alt=""><br>**Bernardo Pedroso Finkler**<br>[@BeFinkler](https://github.com/BeFinkler) |
+|:--:|:--:|
+
+</div>
+
 <div align="center">
 <br>
 <sub>Feito para a <b>Fundação Hospitalar Dr. Oswaldo Diesel</b> · as telas ficam no <a href="https://github.com/GabrielPittaBr/fhdod-satisfacao-web">fhdod-satisfacao-web</a></sub>
