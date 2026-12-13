@@ -7,7 +7,7 @@ import type { CATEGORIAS_INICIAIS } from '../base'
 // `.example`, que não recebe mensagens.
 //
 // As senhas e o token da TV daqui estão no repositório, então são públicos: valem na máquina de quem desenvolve.
-// A homologação, que fica na internet, troca as senhas pelas variáveis DEMO_PASSWORD_* (ver o README).
+// Um servidor de teste, na internet, troca as senhas pelas variáveis DEMO_PASSWORD_* (docs/demonstracao.md).
 
 /** Uma categoria do seed base, pelo nome: a demonstração usa as sete etapas do plano. */
 export type NomeDaCategoria = (typeof CATEGORIAS_INICIAIS)[number]

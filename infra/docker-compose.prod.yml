@@ -1,6 +1,6 @@
 # Produção e homologação: o sistema inteiro num servidor, com um único comando, na pasta da API:
 #   docker compose -f infra/docker-compose.prod.yml up -d --build --wait
-# O passo a passo está no README, em "Produção e homologação".
+# O passo a passo está no README, em "Publicação", e o dia a dia, no docs/servidor.md.
 #
 #   caddy     o front, com HTTPS, e o /api repassado para a API; a imagem sai do repositório do front, ao lado
 #   api       a API; ao iniciar, aplica as migrations e o seed base e só então sobe o servidor
@@ -90,7 +90,7 @@ services:
     image: postgres:18
     restart: unless-stopped
     # Em UTC e UTF-8, como o de desenvolvimento. O usuário e a senha só valem na criação do volume: para trocar
-    # a senha depois, mude-a também no banco (README, em "Produção e homologação").
+    # a senha depois, mude-a também no banco (docs/servidor.md, em "No dia a dia").
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina o POSTGRES_PASSWORD no infra/.env}

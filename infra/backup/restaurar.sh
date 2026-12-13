@@ -1,6 +1,6 @@
 #!/bin/sh
 # Restaura uma cópia do backup num banco vazio, com o pg_restore. Na pasta da API (o passo a passo, com o que
-# fazer antes e depois, está no README, em "Restaurar um backup"):
+# fazer antes e depois, está no docs/servidor.md, em "Restaurar um backup"):
 #   docker compose -f infra/docker-compose.prod.yml run --rm backup restaurar.sh <cópia> [banco]
 #
 # <cópia> é o caminho dentro do container, como /backups/diarios/fhdod-2026-11-25.dump. O banco padrão é o da
@@ -34,7 +34,7 @@ if [ "$existe" = 1 ]; then
   tabelas=$(psql -d "$banco" -tA -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')") ||
     parar "não deu para ler o banco $banco."
   [ "$tabelas" = 0 ] ||
-    parar "o banco $banco não está vazio (tem $tabelas tabelas). Restaure num banco novo, ou apague este antes, como diz o README."
+    parar "o banco $banco não está vazio (tem $tabelas tabelas). Restaure num banco novo, ou apague este antes, como diz o docs/servidor.md."
 else
   createdb "$banco" || parar "não deu para criar o banco $banco."
   echo "Banco $banco criado."

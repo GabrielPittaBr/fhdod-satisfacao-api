@@ -1,6 +1,6 @@
 # Imagem do backup: o pg_dump e o pg_restore do PostgreSQL 18 (a mesma versão do banco) e o rclone, que manda a
 # cópia para fora do servidor. O processo do container é o agendar.sh, que roda o backup.sh todo dia às 3h.
-# Os scripts estão nesta pasta, e o passo a passo, no README da API, em "Backup".
+# Os scripts estão nesta pasta, e o passo a passo, no docs/servidor.md da API, em "Backup".
 FROM postgres:18-alpine
 
 RUN apk add --no-cache rclone
