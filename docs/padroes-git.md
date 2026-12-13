@@ -173,4 +173,4 @@ Uma tarefa só está pronta quando:
 ## 10. Versões
 
 1. A `develop` vai para a `main` nos dois repositórios, com o CI verde e uma tag de versão. Se o contrato mudou, a API vai primeiro.
-2. O servidor atualiza os dois repositórios e sobe a versão com um comando, como no README, em "Produção e homologação".
+2. Na Vercel, o merge na `main` já publica a versão (README, em "Publicação"); num servidor com Docker, ele atualiza os dois repositórios e sobe a versão com um comando, como no [`docs/servidor.md`](servidor.md), em "No dia a dia".
