@@ -6,7 +6,7 @@
 
 ## O que foi feito
 
-- **README reescrito como roteiro de publicação**, para uma pessoa ou um agente seguirem do começo ao fim: as regras (a `main`, nunca os dados nem a entrada de demonstração, nada da demonstração do autor, segredos novos), o que perguntar ao dono, os dois caminhos (🅰️ Vercel e Supabase; 🅱️ AWS, no Lightsail ou no EC2, com Docker e a cópia do backup no S3), o primeiro acesso, a conferência, a mensagem de entrega e como as melhorias entram depois. Caiu de 536 para 345 linhas (de 36 KB para 25 KB), sem as badges, e o que é consulta saiu para dois documentos.
+- **README reescrito como roteiro de publicação**, para uma pessoa ou um agente seguirem do começo ao fim: as regras (a `main`, nunca os dados nem a entrada de demonstração, nada da demonstração do autor, segredos novos), o que perguntar ao dono, os dois caminhos (🅰️ Vercel e Supabase; 🅱️ AWS, no Lightsail ou no EC2, com Docker e a cópia do backup no S3), o primeiro acesso, a conferência, a mensagem de entrega e como as melhorias entram depois. Caiu de 536 para cerca de 360 linhas, com as badges das tecnologias, e o que é consulta saiu para dois documentos.
 - **`docs/servidor.md`, novo:** o dia a dia do servidor com Docker, o domínio do hospital, o backup, a restauração e o banco no Supabase com o servidor, que estavam no README.
 - **`docs/demonstracao.md`, novo:** os dados de demonstração, as contas locais e a demonstração pública na Vercel, com o aviso de que nada disso vai para o hospital.
 - **`infra/banco/ligar-rls.sql`, novo:** liga o RLS em todas as tabelas do `public`, rodado com o papel dono das tabelas pelo `prisma db execute`, depois de cada `pnpm db:deploy` no Supabase.
